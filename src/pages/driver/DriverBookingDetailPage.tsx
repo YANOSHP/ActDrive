@@ -37,6 +37,10 @@ import {
   ShieldCheck,
   Navigation,
   ExternalLink,
+  Banknote,
+  QrCode,
+  Check,
+  Copy,
 } from 'lucide-react'
 
 function ConfirmModal({
@@ -194,14 +198,231 @@ function StartRideModal({
   )
 }
 
+function CompleteRidePaymentModal({
+  driverPay,
+  driverName,
+  initialUpiId,
+  onConfirmComplete,
+  onCancel,
+  loading,
+}: {
+  driverPay: number
+  driverName: string
+  initialUpiId?: string
+  onConfirmComplete: (settlement: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }) => void
+  onCancel: () => void
+  loading: boolean
+}) {
+  const [method, setMethod] = useState<'cash' | 'upi'>('cash')
+  const [amount, setAmount] = useState<number>(driverPay)
+  const [upiId, setUpiId] = useState<string>(initialUpiId || '')
+  const [notes, setNotes] = useState<string>('')
+  const [copied, setCopied] = useState<boolean>(false)
+
+  const effectiveUpi = upiId.trim() || 'driver@upi'
+  const upiPayUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpi)}&pn=${encodeURIComponent(driverName)}&am=${amount}&cu=INR&tn=ActDrive Trip Payment`
+  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiPayUrl)}`
+
+  const handleCopyUpi = () => {
+    if (!effectiveUpi) return
+    navigator.clipboard.writeText(effectiveUpi)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+    toast.success('UPI ID copied!')
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-4 pb-70 sm:pb-0"
+      style={{ background: 'rgba(21, 34, 22, 0.65)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-5 w-full max-w-sm rounded-3xl animate-in fade-in slide-in-from-bottom-6 duration-200 space-y-4 max-h-[100vh] overflow-y-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-full bg-linear-to-br from-emerald-400 to-[#84cc16] flex items-center justify-center text-[#15220f] shadow-xs">
+              <CheckCircle2 size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-[#142216]">Complete Trip & Collect Payment</h3>
+              <p className="text-[10px] text-[#526353]">Settle fare with car owner</p>
+            </div>
+          </div>
+          <button
+            id="btn-close-payment-modal"
+            type="button"
+            onClick={onCancel}
+            className="w-7 h-7 rounded-full bg-white/70 border border-white flex items-center justify-center text-[#142216] hover:bg-white cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        {/* Fare Card */}
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#daf83c]/35 to-white/90 border border-white shadow-xs text-center space-y-1">
+          <span className="text-[11px] text-[#526353] font-semibold uppercase tracking-wider block">
+            Total Driver Fare to Collect
+          </span>
+          <p className="text-3xl font-extrabold font-editorial text-[#142216]">
+            ₹{amount}
+          </p>
+          <p className="text-[10px] text-emerald-800 font-semibold">
+            Direct settlement from car owner
+          </p>
+        </div>
+
+        {/* Method Toggle */}
+        <div className="space-y-1.5">
+          <label className="text-xs font-bold text-[#142216] block">
+            Select How Customer Paid:
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {/* Cash in Hand */}
+            <button
+              type="button"
+              id="opt-pay-cash"
+              onClick={() => setMethod('cash')}
+              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${method === 'cash'
+                ? 'bg-white border-emerald-500 ring-2 ring-emerald-500/40 shadow-sm'
+                : 'bg-white/60 border-white/80 opacity-75'
+                }`}
+            >
+              <div className="flex items-center gap-1.5 mb-1">
+                <Banknote size={16} className={method === 'cash' ? 'text-emerald-700' : 'text-[#526353]'} />
+                <span className="font-bold text-xs text-[#142216]">Cash by Hand</span>
+              </div>
+              <p className="text-[10px] text-[#526353] leading-tight">
+                Physical cash received directly
+              </p>
+            </button>
+
+            {/* UPI / QR */}
+            <button
+              type="button"
+              id="opt-pay-upi"
+              onClick={() => setMethod('upi')}
+              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${method === 'upi'
+                ? 'bg-white border-emerald-500 ring-2 ring-emerald-500/40 shadow-sm'
+                : 'bg-white/60 border-white/80 opacity-75'
+                }`}
+            >
+              <div className="flex items-center gap-1.5 mb-1">
+                <QrCode size={16} className={method === 'upi' ? 'text-emerald-700' : 'text-[#526353]'} />
+                <span className="font-bold text-xs text-[#142216]">UPI / QR Transfer</span>
+              </div>
+              <p className="text-[10px] text-[#526353] leading-tight">
+                GPay, PhonePe, Paytm QR
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {/* UPI Details & Dynamic QR Code (if UPI chosen) */}
+        {method === 'upi' && (
+          <div className="p-3 rounded-2xl bg-white/85 border border-white space-y-2.5 animate-in fade-in">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-bold text-[#142216]">Your UPI ID / Number:</label>
+                {effectiveUpi && (
+                  <button
+                    type="button"
+                    onClick={handleCopyUpi}
+                    className="text-[10px] text-emerald-800 font-semibold flex items-center gap-0.5 cursor-pointer"
+                  >
+                    {copied ? <Check size={10} /> : <Copy size={10} />}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                placeholder="e.g. 9876543210@upi or yourname@okaxis"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                className="input-field !min-h-0 !py-1.5 !px-2.5 text-xs font-mono"
+              />
+            </div>
+
+            {/* Dynamic QR Code display so owner can point and scan */}
+            {effectiveUpi && (
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-center space-y-1.5">
+                <p className="text-[10px] font-bold text-[#142216]">
+                  Show this QR to Customer to Scan & Pay:
+                </p>
+                <div className="flex justify-center">
+                  <img
+                    src={qrCodeUrl}
+                    alt="UPI Payment QR Code"
+                    className="w-36 h-36 rounded-xl border border-slate-100 shadow-2xs"
+                  />
+                </div>
+                <p className="text-[9px] text-[#526353]">
+                  Works with Google Pay, PhonePe, Paytm, BHIM, Cred
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Optional notes */}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-[#526353] block">
+            Driver Note / Remarks (Optional):
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. Paid in full, customer gave ₹50 extra tip"
+            className="input-field !min-h-0 !py-1.5 !px-2.5 text-xs"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </div>
+
+        {/* Confirm and Submit Button */}
+        <div className="pt-2">
+          <button
+            type="button"
+            id="btn-confirm-payment-complete"
+            disabled={loading || amount <= 0}
+            onClick={() =>
+              onConfirmComplete({
+                method,
+                amount,
+                notes: notes.trim(),
+                driverUpiId: method === 'upi' ? effectiveUpi : undefined,
+              })
+            }
+            className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
+          >
+            {loading ? (
+              <div className="w-4 h-4 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
+            ) : (
+              <>
+                <CheckCircle2 size={16} />
+                <span>Confirm {method === 'cash' ? 'Cash Received' : 'UPI Payment'} & Finish</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function DriverBookingDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { user } = useAuth()
+  const { user, driverDoc } = useAuth()
   const { booking, loading } = useBooking(id)
   const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [showStartModal, setShowStartModal] = useState(false)
+  const [showCompletePaymentModal, setShowCompletePaymentModal] = useState(false)
   const [ownerUser, setOwnerUser] = useState<UserDoc | null>(null)
 
   useEffect(() => {
@@ -286,6 +507,45 @@ export default function DriverBookingDetailPage() {
       setActionLoading(false)
       setShowCancelConfirm(false)
       setShowStartModal(false)
+    }
+  }
+
+  const handleCompleteWithPayment = async (settlement: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }) => {
+    if (!id || !booking) return
+    setActionLoading(true)
+    try {
+      const updatedFareSummary = {
+        ...(booking.fareSummary || {}),
+        paymentSettlement: {
+          method: settlement.method,
+          amount: settlement.amount,
+          collectedAt: new Date().toISOString(),
+          collectedByDriverId: user?.uid,
+          collectedByDriverName: booking.driverName || 'Driver',
+          driverUpiId: settlement.driverUpiId,
+          notes: settlement.notes || '',
+        },
+      }
+
+      await updateBookingStatus(id, 'completed', {
+        fareSummary: updatedFareSummary,
+        paymentMethod: settlement.method,
+        paymentStatus: 'collected',
+        collectedAmount: settlement.amount,
+        collectedAt: new Date().toISOString(),
+      })
+
+      toast.success('Payment recorded & Ride completed successfully!')
+      setShowCompletePaymentModal(false)
+    } catch {
+      toast.error(T.errorGeneric)
+    } finally {
+      setActionLoading(false)
     }
   }
 
@@ -755,15 +1015,71 @@ export default function DriverBookingDetailPage() {
                 id="btn-complete-ride"
                 className="btn-brand"
                 disabled={actionLoading}
-                onClick={() => handleAction('complete')}
+                onClick={() => setShowCompletePaymentModal(true)}
               >
                 <CheckCircle2 size={18} />
-                {T.completeRide}
+                <span>Collect Payment & Complete Ride</span>
               </button>
             </>
           )}
+
+          {booking.status === 'completed' && (
+            <div className="glass !p-4 space-y-3 border-emerald-400/50 shadow-md bg-emerald-500/10">
+              <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                <span className="text-xs text-[#142216] font-bold flex items-center gap-1.5">
+                  <CheckCircle2 size={15} className="text-emerald-700" />
+                  <span>Trip Completed & Payment Settled</span>
+                </span>
+                <span className="badge badge-completed text-[10px] font-bold">
+                  {booking.paymentMethod === 'cash' ? '💵 Cash Collected' : '📱 UPI Received'}
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#526353]">Total Driver Earnings:</span>
+                  <span className="font-editorial font-extrabold text-base text-[#142216]">
+                    ₹{booking.collectedAmount || booking.driverPay}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#526353]">Payment Method:</span>
+                  <strong className="text-[#142216] capitalize">
+                    {booking.paymentMethod === 'cash'
+                      ? 'Direct Cash by Hand'
+                      : `UPI Transfer (${booking.paymentSettlement?.driverUpiId || 'UPI'})`}
+                  </strong>
+                </div>
+                {booking.collectedAt && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#526353]">Settlement Time:</span>
+                    <span className="text-[#142216] font-medium">
+                      {formatDateTime12h(booking.collectedAt)}
+                    </span>
+                  </div>
+                )}
+                {booking.paymentSettlement?.notes && (
+                  <p className="text-[11px] text-[#526353] italic pt-1 border-t border-white/60">
+                    "{booking.paymentSettlement.notes}"
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Complete Ride & Payment Settlement Modal */}
+      {showCompletePaymentModal && (
+        <CompleteRidePaymentModal
+          driverPay={booking.driverPay}
+          driverName={booking.driverName || 'Driver'}
+          initialUpiId={driverDoc?.payout?.upiId}
+          onConfirmComplete={handleCompleteWithPayment}
+          onCancel={() => setShowCompletePaymentModal(false)}
+          loading={actionLoading}
+        />
+      )}
 
       {/* Start Ride Guidance Modal with Owner Pickup Details & Live Maps Navigation */}
       {showStartModal && (

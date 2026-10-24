@@ -77,6 +77,12 @@ export function mapDbRowToBooking(row: any): Booking {
     driverPay: Number(row.driver_pay ?? 0),
     fareSummary: row.fare_summary,
 
+    paymentSettlement: row.fare_summary?.paymentSettlement,
+    paymentMethod: row.fare_summary?.paymentSettlement?.method,
+    paymentStatus: row.fare_summary?.paymentSettlement ? 'collected' : undefined,
+    collectedAmount: row.fare_summary?.paymentSettlement?.amount,
+    collectedAt: row.fare_summary?.paymentSettlement?.collectedAt,
+
     mealsAcknowledged: Boolean(row.meals_acknowledged),
     returnTransportAcknowledged: Boolean(row.return_transport_acknowledged),
     shelterNoteShown: Boolean(row.shelter_note_shown),

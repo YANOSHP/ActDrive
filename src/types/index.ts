@@ -331,9 +331,26 @@ export interface Booking {
   extensions?: TripExtension[]
   isExtended?: boolean
 
+  // Payment & Settlement
+  paymentMethod?: 'cash' | 'upi'
+  paymentStatus?: 'pending' | 'collected'
+  collectedAmount?: number
+  collectedAt?: string
+  paymentSettlement?: PaymentSettlement
+
   createdAt: Timestamp
   updatedAt: Timestamp
   rating?: number
+}
+
+export interface PaymentSettlement {
+  method: 'cash' | 'upi'
+  amount: number
+  collectedAt: string
+  collectedByDriverId?: string
+  collectedByDriverName?: string
+  driverUpiId?: string
+  notes?: string
 }
 
 export interface BookingPrivate {

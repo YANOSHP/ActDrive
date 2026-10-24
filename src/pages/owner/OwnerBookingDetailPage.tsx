@@ -902,6 +902,45 @@ export default function OwnerBookingDetailPage() {
 
         {/* Primary Action Buttons */}
         <div className="space-y-3 pt-1 pb-20">
+          {booking.status === 'completed' && (
+            <div className="glass !p-4 space-y-2.5 border-emerald-400/50 shadow-md bg-emerald-500/10">
+              <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                <span className="text-xs text-[#142216] font-bold flex items-center gap-1.5">
+                  <CheckCircle2 size={15} className="text-emerald-700" />
+                  <span>Trip Completed & Fare Settled</span>
+                </span>
+                <span className="badge badge-completed text-[10px] font-bold">
+                  {booking.paymentMethod === 'cash' ? '💵 Cash Paid' : '📱 UPI Paid'}
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#526353]">Driver Pay Settled:</span>
+                  <span className="font-editorial font-extrabold text-base text-[#142216]">
+                    ₹{booking.collectedAmount || booking.driverPay}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#526353]">Payment Method:</span>
+                  <strong className="text-[#142216] capitalize">
+                    {booking.paymentMethod === 'cash'
+                      ? 'Cash in Hand (Paid to Driver)'
+                      : `UPI Transfer to Driver (${booking.paymentSettlement?.driverUpiId || 'UPI'})`}
+                  </strong>
+                </div>
+                {booking.collectedAt && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#526353]">Settlement Time:</span>
+                    <span className="text-[#142216] font-medium">
+                      {formatDateTime12h(booking.collectedAt)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Extend Trip button for Round Trips */}
           {canExtend && (
             <button

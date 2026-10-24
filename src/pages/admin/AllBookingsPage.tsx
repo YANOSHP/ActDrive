@@ -461,6 +461,14 @@ export default function AllBookingsPage() {
                       Formula: {(selectedBooking.fareSummary as any).formula}
                     </p>
                   )}
+                  {selectedBooking.paymentMethod && (
+                    <div className="pt-1.5 mt-1 border-t border-white/60 flex items-center justify-between text-emerald-900 font-semibold">
+                      <span>Payment Settlement:</span>
+                      <span className="badge badge-completed text-[10px]">
+                        {selectedBooking.paymentMethod === 'cash' ? '💵 Cash Collected' : '📱 UPI Received'} (₹{selectedBooking.collectedAmount || selectedBooking.driverPay})
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
