@@ -1,0 +1,793 @@
+import { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
+import { useAuth } from '@/hooks/useAuth'
+import {
+  useBooking,
+  updateBookingStatus,
+  driverCancelBooking,
+  getBookingPrivate,
+  acknowledgeExtension,
+} from '@/hooks/useBookings'
+import { T } from '@/constants/text'
+import { PRICING } from '@/config/pricing'
+import { Header } from '@/components/layout/Header'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { StatusBadge } from '@/components/booking/StatusBadge'
+import { BookingPrivate, UserDoc } from '@/types'
+import { fetchSupabaseUser } from '@/services/supabaseService'
+import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import toast from 'react-hot-toast'
+import {
+  Phone,
+  CheckCircle2,
+  Play,
+  X,
+  Compass,
+  ArrowRightLeft,
+  Calendar,
+  Clock,
+  Car,
+  Fuel,
+  MapPin,
+  Sparkles,
+  History,
+  Bus,
+  Star,
+  User,
+  ShieldCheck,
+  Navigation,
+  ExternalLink,
+} from 'lucide-react'
+
+function ConfirmModal({
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  message: string
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-8"
+      style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
+        <p className="text-[#142216] font-bold text-center text-base mb-6">{message}</p>
+        <div className="flex gap-3">
+          <button id="btn-cancel-no" className="btn-liquid-glass flex-1" onClick={onCancel}>
+            {T.no}
+          </button>
+          <button id="btn-cancel-yes" className="btn-danger flex-1" onClick={onConfirm}>
+            {T.yes}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StartRideModal({
+  pickupAddress,
+  landmark,
+  notes,
+  ownerName,
+  ownerPhone,
+  onGetDirections,
+  onConfirmStart,
+  onCancel,
+  loading,
+}: {
+  pickupAddress: string
+  landmark?: string
+  notes?: string
+  ownerName: string
+  ownerPhone?: string
+  onGetDirections: () => void
+  onConfirmStart: () => void
+  onCancel: () => void
+  loading: boolean
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-4 pb-6 sm:pb-0"
+      style={{ background: 'rgba(21, 34, 22, 0.55)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-5 w-full max-w-sm rounded-3xl animate-in fade-in slide-in-from-bottom-6 duration-200 space-y-4">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-full bg-linear-to-br from-[#daf83c] to-[#84cc16] flex items-center justify-center text-[#15220f] shadow-xs">
+              <Navigation size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-[#142216]">Reach Owner Location</h3>
+              <p className="text-[10px] text-[#526353]">Pickup guidance before starting ride</p>
+            </div>
+          </div>
+          <button
+            id="btn-close-start-modal"
+            type="button"
+            onClick={onCancel}
+            className="w-7 h-7 rounded-full bg-white/70 border border-white flex items-center justify-center text-[#142216] hover:bg-white cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        {/* Owner's Pickup Directions & Address */}
+        <div className="p-3.5 rounded-2xl bg-white/80 border border-white space-y-2 text-xs">
+          <div className="flex items-start gap-2">
+            <MapPin size={15} className="text-[#84cc16] shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] text-[#526353] font-semibold">Exact Pickup Address</p>
+              <p className="text-sm font-bold text-[#142216] leading-snug">{pickupAddress}</p>
+              {landmark && (
+                <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] text-amber-900 font-semibold">
+                  <span>Landmark: {landmark}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {notes && (
+            <div className="pt-2 border-t border-white/60">
+              <p className="text-[10px] text-[#526353] font-semibold">Owner's Directions / Notes:</p>
+              <p className="text-xs text-[#142216] italic mt-0.5">"{notes}"</p>
+            </div>
+          )}
+
+          {ownerPhone && (
+            <div className="pt-2 border-t border-white/60 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] text-[#526353]">Owner Contact</p>
+                <p className="text-xs font-bold text-[#142216]">{ownerPhone}</p>
+              </div>
+              <a
+                href={`tel:${ownerPhone}`}
+                className="btn-liquid-glass !w-auto !py-1 !px-2.5 text-[11px] font-bold flex items-center gap-1 border-emerald-600/30 text-emerald-800"
+              >
+                <Phone size={11} />
+                <span>Call Owner</span>
+              </a>
+            </div>
+          )}
+        </div>
+
+        {/* Action 1: Get Directions Button */}
+        <button
+          id="btn-modal-get-directions"
+          type="button"
+          onClick={onGetDirections}
+          className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
+        >
+          <Navigation size={15} className="text-emerald-700" />
+          <span>Get Exact Directions in Google Maps</span>
+          <ExternalLink size={13} className="text-emerald-700" />
+        </button>
+
+        {/* Action 2: Start Trip Confirmation */}
+        <div className="space-y-2 pt-1 border-t border-white/60">
+          <p className="text-[11px] text-[#526353] text-center">
+            With <strong>{ownerName}</strong> and ready to drive?
+          </p>
+          <button
+            id="btn-modal-confirm-start"
+            type="button"
+            className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
+            disabled={loading}
+            onClick={onConfirmStart}
+          >
+            {loading ? (
+              <div className="w-4 h-4 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
+            ) : (
+              <>
+                <Play size={16} />
+                <span>Confirm & Start Ride</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function DriverBookingDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const { user } = useAuth()
+  const { booking, loading } = useBooking(id)
+  const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
+  const [actionLoading, setActionLoading] = useState(false)
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false)
+  const [showStartModal, setShowStartModal] = useState(false)
+  const [ownerUser, setOwnerUser] = useState<UserDoc | null>(null)
+
+  useEffect(() => {
+    if (booking?.ownerId) {
+      fetchSupabaseUser(booking.ownerId).then(setOwnerUser)
+    }
+  }, [booking?.ownerId])
+
+  useEffect(() => {
+    if (booking?.id && booking.driverId === user?.uid) {
+      getBookingPrivate(booking.id).then(setPrivateDetails)
+    }
+  }, [booking, user?.uid])
+
+  const handleGetDirectionsToPickup = () => {
+    const lat = booking?.pickup?.lat
+    const lng = booking?.pickup?.lng
+    const address = privateDetails?.pickupAddress || booking?.pickup?.address || booking?.pickupArea
+    const city = booking?.city || ''
+
+    let url = ''
+    if (lat && lng && (lat !== 0 || lng !== 0)) {
+      url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+    } else if (address) {
+      const fullQuery = city && !address.toLowerCase().includes(city.toLowerCase())
+        ? `${address}, ${city}`
+        : address
+      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
+    }
+
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } else {
+      toast.error('Pickup location address is unavailable.')
+    }
+  }
+
+  const handleGetDirectionsToDropoff = () => {
+    const isReturn = booking?.tripType === 'round_trip' || booking?.subTripMode === 'round_trip'
+    const targetPoint = isReturn ? booking?.pickup : booking?.drop
+    const lat = targetPoint?.lat
+    const lng = targetPoint?.lng
+    const address = isReturn
+      ? (privateDetails?.pickupAddress || booking?.pickup?.address || booking?.pickupArea)
+      : (privateDetails?.dropoffAddress || booking?.drop?.address || booking?.dropoffArea)
+    const city = booking?.city || ''
+
+    let url = ''
+    if (lat && lng && (lat !== 0 || lng !== 0)) {
+      url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+    } else if (address) {
+      const fullQuery = city && !address.toLowerCase().includes(city.toLowerCase())
+        ? `${address}, ${city}`
+        : address
+      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
+    }
+
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } else {
+      toast.error('Destination location address is unavailable.')
+    }
+  }
+
+  const handleAction = async (action: 'start' | 'complete' | 'cancel') => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      if (action === 'start') {
+        await updateBookingStatus(id, 'started')
+        toast.success('Ride started!')
+      } else if (action === 'complete') {
+        await updateBookingStatus(id, 'completed')
+        toast.success('Ride completed!')
+      } else {
+        await driverCancelBooking(id)
+        toast.success('Ride cancelled. Booking is back to open.')
+      }
+    } catch {
+      toast.error(T.errorGeneric)
+    } finally {
+      setActionLoading(false)
+      setShowCancelConfirm(false)
+      setShowStartModal(false)
+    }
+  }
+
+  const handleAcknowledge = async (extId: string) => {
+    if (!id) return
+    try {
+      await acknowledgeExtension(id, extId)
+      toast.success('Extension acknowledged!')
+    } catch {
+      toast.error(T.errorGeneric)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="page">
+        <Header title="Ride Details" showBack />
+        <div className="page-content px-4 py-20 flex flex-col items-center justify-center text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-[#15220f]/30 border-t-[#15220f] animate-spin mb-3" />
+          <p className="text-sm font-bold text-[#142216]">Loading ride details…</p>
+          <p className="text-xs text-[#526353] mt-1">Please wait while we retrieve the booking information</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!booking) {
+    return (
+      <div className="page">
+        <Header title="Ride Details" showBack />
+        <div className="page-content flex items-center justify-center py-20 px-4">
+          <div className="glass p-6 text-center">
+            <p className="text-[#526353]">Booking not found.</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const isOneWay = Boolean(
+    booking.subTripMode === 'one_way' ||
+    booking.tripType === 'one_way' ||
+    booking.returnTransportAcknowledged ||
+    (booking.drop && booking.pickup && booking.drop.address && booking.drop.address !== booking.pickup.address && booking.tripType !== 'round_trip')
+  )
+  const isRoundTrip = !isOneWay
+  const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+
+  const endDateStr = booking.endDatetime
+    ? new Date(booking.endDatetime).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    : null
+
+  const unacknowledgedExt = (booking.extensions || []).find((e) => !e.acknowledgedByDriver)
+
+  return (
+    <div className="page">
+      <Header title="Ride Details" showBack />
+
+      <div className="page-content px-4 py-3 space-y-4">
+        {/* Status Header with Trip Type and Extended Badge */}
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <StatusBadge status={booking.status} />
+            <span className="badge badge-open text-[10px] flex items-center gap-1">
+              {isRoundTrip ? <ArrowRightLeft size={10} /> : <Compass size={10} />}
+              <span>{isRoundTrip ? 'Round Trip' : 'One Way'}</span>
+            </span>
+            {booking.isExtended && (
+              <span className="badge badge-completed text-[10px] animate-pulse">
+                {T.tripExtended}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[#526353] font-mono">ID: {booking.id.slice(0, 8)}…</p>
+        </div>
+
+        {/* Real-Time Extension Notification Banner for Driver */}
+        {booking.isExtended && unacknowledgedExt && (
+          <div className="glass !p-3.5 border-lime-400 shadow-md animate-in fade-in duration-200 bg-lime-500/10">
+            <div className="flex items-center gap-2 mb-1.5">
+              <Sparkles size={16} className="text-[#84cc16]" />
+              <p className="text-xs font-bold text-[#142216]">Trip Has Been Extended!</p>
+            </div>
+            <p className="text-xs text-[#354833] leading-relaxed mb-3">
+              The customer extended the return date to{' '}
+              <span className="font-bold">
+                {new Date(unacknowledgedExt.newEnd).toLocaleDateString('en-IN', {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+              . You earn an extra{' '}
+              <span className="font-bold text-[#2b3e02]">
+                +{PRICING.currency}{unacknowledgedExt.extraDriverPay}
+              </span>
+              .
+            </p>
+            <button
+              type="button"
+              onClick={() => handleAcknowledge(unacknowledgedExt.id)}
+              className="btn-brand !py-2 text-xs font-bold w-full"
+            >
+              Acknowledge New Schedule
+            </button>
+          </div>
+        )}
+
+        {/* Route Card */}
+        <div className="glass space-y-3">
+          <div className="flex gap-3">
+            <div className="flex flex-col items-center gap-1 pt-1">
+              <div className="w-3 h-3 rounded-full bg-[#daf83c] border border-white shadow-xs" />
+              <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+              <div className="w-3 h-3 rounded-full bg-emerald-600 border border-white shadow-xs" />
+            </div>
+            <div className="flex-1 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-[#526353] font-medium mb-0.5">{T.pickupAddress}</p>
+                  <p className="text-[#142216] font-semibold text-sm">
+                    {privateDetails ? privateDetails.pickupAddress : booking.pickupArea}
+                  </p>
+                  {privateDetails?.landmark && (
+                    <p className="text-[11px] text-[#6e806f] mt-0.5">
+                      Landmark: {privateDetails.landmark}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  id="btn-pickup-route-directions"
+                  onClick={handleGetDirectionsToPickup}
+                  className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#daf83c]/35 hover:bg-[#daf83c]/60 border border-[#84cc16]/50 text-[#142216] text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
+                  title="Get exact directions to owner"
+                >
+                  <Navigation size={12} className="text-[#2b3e02]" />
+                  <span>Directions</span>
+                </button>
+              </div>
+              <div>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">{T.dropoffAddress}</p>
+                <p className="text-[#142216] font-semibold text-sm">
+                  {isRoundTrip ? 'Return to pickup location' : booking.dropoffArea}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* One-Way Return Transport Notice for Driver */}
+        {isOneWay && (
+          <div
+            id="driver-return-transport-banner"
+            className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-300/80 space-y-1"
+          >
+            <div className="flex items-center gap-1.5 text-[#142216] font-bold text-xs">
+              <Bus size={15} className="text-amber-700 shrink-0" />
+              <span>One-Way Trip: Return Transport Notice</span>
+            </div>
+            <p className="text-[11px] text-[#526353] leading-relaxed">
+              Once you complete the drop-off at the destination, the vehicle owner is responsible for booking or arranging your return transport back home at their own expense (not included in the trip fare).
+            </p>
+          </div>
+        )}
+
+        {/* Schedule & Car Specifications */}
+        <div className="glass space-y-2.5">
+          <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+            <span className="text-[#526353] flex items-center gap-1">
+              <Calendar size={13} />
+              <span>Start Date & Time</span>
+            </span>
+            <span className="text-[#142216] font-semibold">
+              {formatDate(booking.date)} · {formatTime12h(booking.time)}
+            </span>
+          </div>
+
+          {isRoundTrip && (booking.endDatetime || endDateStr) && (
+            <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+              <span className="text-[#526353] flex items-center gap-1">
+                <Clock size={13} />
+                <span>Return Date & Time</span>
+              </span>
+              <span className="text-[#142216] font-semibold">
+                {formatDateTime12h(booking.endDatetime)}
+              </span>
+            </div>
+          )}
+
+          <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+            <span className="text-[#526353]">Duration</span>
+            <span className="text-[#142216] font-semibold">
+              {isRoundTrip
+                ? `${booking.durationDays || 1} Days`
+                : `${booking.durationHours || 2} Hours`}
+            </span>
+          </div>
+
+          <div className="flex justify-between items-center text-sm py-1">
+            <span className="text-[#526353] flex items-center gap-1">
+              <Car size={13} />
+              <span>Car Details</span>
+            </span>
+            <span className="text-[#142216] font-semibold capitalize">
+              {booking.car?.name || booking.carType} · {booking.car?.fuelType || 'Petrol'} ·{' '}
+              {booking.transmission}
+            </span>
+          </div>
+
+          {booking.notes && (
+            <div className="flex justify-between text-xs py-1 border-t border-white/50 pt-2">
+              <span className="text-[#526353]">{T.notes}:</span>
+              <span className="text-[#142216] font-medium text-right max-w-[65%]">
+                {booking.notes}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Customer & Vehicle Owner Profile Card */}
+        <div className="glass !p-4 space-y-3 border-emerald-400/40 shadow-md">
+          <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+            <span className="text-xs text-[#526353] font-bold flex items-center gap-1.5">
+              <ShieldCheck size={15} className="text-emerald-700" />
+              <span>Vehicle Owner & Customer</span>
+            </span>
+            <span className="badge badge-completed text-[10px] font-bold flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+              <span>Verified Customer</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="relative shrink-0">
+              {ownerUser?.avatarUrl ? (
+                <img
+                  src={ownerUser.avatarUrl}
+                  alt={booking.ownerName}
+                  className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-2xl bg-[#15220f] text-[#daf83c] flex items-center justify-center font-bold text-base shadow-xs">
+                  {booking.ownerName.charAt(0).toUpperCase()}
+                </div>
+              )}
+              <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#84cc16] border-2 border-white" />
+            </div>
+
+            <div className="flex-1 min-w-0">
+              <h3 className="text-sm font-bold text-[#142216] truncate">
+                {booking.ownerName}
+              </h3>
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                {/* Essential Rating */}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
+                  <Star size={10} className="fill-amber-500 text-amber-500" />
+                  <span>5.0</span>
+                  <span className="text-[10px] text-[#526353] font-normal">
+                    Owner Rating
+                  </span>
+                </span>
+                <span className="text-[10px] text-[#526353]">
+                  📍 {ownerUser?.city || booking.city}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Direct Phone & Contact Details */}
+          {(privateDetails?.ownerPhone || booking.ownerPhone) && (
+            <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 flex items-center justify-center">
+                  <Phone size={13} />
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#526353]">Owner Contact Phone</p>
+                  <p className="text-xs font-bold text-[#142216]">
+                    {privateDetails?.ownerPhone || booking.ownerPhone}
+                  </p>
+                </div>
+              </div>
+
+              <a
+                href={`tel:${privateDetails?.ownerPhone || booking.ownerPhone}`}
+                className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
+              >
+                <Phone size={12} />
+                <span>Call Owner</span>
+              </a>
+            </div>
+          )}
+        </div>
+
+        {/* Earnings Card */}
+        <div className="glass flex justify-between items-center">
+          <div>
+            <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
+            <p className="text-3xl font-extrabold font-editorial text-[#142216]">
+              {PRICING.currency}
+              {booking.driverPay}
+            </p>
+          </div>
+          <span className="badge badge-completed text-xs">Direct Payout</span>
+        </div>
+
+        {/* Extension History (if modified) */}
+        {booking.extensions && booking.extensions.length > 0 && (
+          <div className="glass !p-4 space-y-2">
+            <div className="flex items-center gap-1.5 border-b border-white/60 pb-2">
+              <History size={14} className="text-[#84cc16]" />
+              <h4 className="text-xs font-bold text-[#142216]">Extension History</h4>
+            </div>
+            {booking.extensions.map((ext, idx) => (
+              <div key={ext.id || idx} className="text-xs text-[#526353] space-y-0.5">
+                <div className="flex justify-between font-semibold text-[#142216]">
+                  <span>Extension #{idx + 1}</span>
+                  <span className="text-[#2b3e02] font-editorial">+₹{ext.extraDriverPay}</span>
+                </div>
+                <p className="text-[11px]">
+                  New End: {formatDateTime12h(ext.newEnd)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Owner Directions & Location Card for Reaching Owner */}
+        {booking.status === 'booked' && (
+          <div className="glass !p-4 space-y-3 border-emerald-400/50 shadow-md">
+            <div className="flex items-center justify-between border-b border-white/60 pb-2">
+              <span className="text-xs text-[#142216] font-bold flex items-center gap-1.5">
+                <Navigation size={14} className="text-emerald-700" />
+                <span>Reach Owner (Pickup Directions)</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-900 border border-emerald-400/40 text-[10px] font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span>En Route to Owner</span>
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div>
+                <p className="text-[10px] text-[#526353] font-semibold">Exact Pickup Location</p>
+                <p className="text-sm font-bold text-[#142216]">
+                  {privateDetails ? privateDetails.pickupAddress : booking.pickupArea}
+                </p>
+              </div>
+
+              {(privateDetails?.landmark || booking.pickup?.landmark) && (
+                <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 text-amber-950 border border-amber-300 text-xs font-medium">
+                  <MapPin size={11} className="text-amber-700" />
+                  <span>Landmark: {privateDetails?.landmark || booking.pickup?.landmark}</span>
+                </div>
+              )}
+
+              {booking.notes && (
+                <div className="p-2.5 rounded-xl bg-white/70 border border-white text-xs space-y-0.5 mt-1">
+                  <p className="text-[10px] font-bold text-[#526353]">Directions / Note from Owner:</p>
+                  <p className="text-[#142216] italic">"{booking.notes}"</p>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                id="btn-reach-owner-directions"
+                type="button"
+                onClick={handleGetDirectionsToPickup}
+                className="btn-brand !py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <Navigation size={13} />
+                <span>Get Directions</span>
+              </button>
+              {(privateDetails?.ownerPhone || booking.ownerPhone) ? (
+                <a
+                  href={`tel:${privateDetails?.ownerPhone || booking.ownerPhone}`}
+                  className="btn-liquid-glass !py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 border-white bg-white/80 shadow-xs"
+                >
+                  <Phone size={13} className="text-emerald-700" />
+                  <span>Call Owner</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="btn-liquid-glass !py-2.5 text-xs font-bold opacity-60 cursor-not-allowed"
+                >
+                  No Phone
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Action Capsule Buttons */}
+        <div className="space-y-3 pt-1 pb-20">
+          {booking.status === 'booked' && (
+            <>
+              {/* Primary Direction Action to Reach Owner */}
+              <button
+                id="btn-get-directions-owner"
+                type="button"
+                onClick={handleGetDirectionsToPickup}
+                className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3.5 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
+              >
+                <Navigation size={16} className="text-emerald-700 fill-emerald-600/30" />
+                <span>Get Exact Directions to Owner (Google Maps)</span>
+                <ExternalLink size={13} className="text-emerald-700" />
+              </button>
+
+              {/* Start Ride Button with Direction & Pickup Guidance */}
+              <button
+                id="btn-start-ride"
+                className="btn-brand"
+                disabled={actionLoading}
+                onClick={() => setShowStartModal(true)}
+              >
+                <Play size={18} />
+                {T.startRide}
+              </button>
+
+              <button
+                id="btn-driver-cancel"
+                className="btn-danger"
+                disabled={actionLoading}
+                onClick={() => setShowCancelConfirm(true)}
+              >
+                <X size={18} />
+                {T.cancelRide}
+              </button>
+            </>
+          )}
+
+          {booking.status === 'started' && (
+            <>
+              {/* Navigation to Destination once ride has started */}
+              <button
+                id="btn-navigate-dropoff"
+                type="button"
+                onClick={handleGetDirectionsToDropoff}
+                className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3.5 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
+              >
+                <Compass size={16} className="text-emerald-700" />
+                <span>
+                  {isRoundTrip
+                    ? 'Navigate Return to Pickup (Google Maps)'
+                    : 'Navigate to Destination (Google Maps)'}
+                </span>
+                <ExternalLink size={13} className="text-emerald-700" />
+              </button>
+
+              <button
+                id="btn-complete-ride"
+                className="btn-brand"
+                disabled={actionLoading}
+                onClick={() => handleAction('complete')}
+              >
+                <CheckCircle2 size={18} />
+                {T.completeRide}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Start Ride Guidance Modal with Owner Pickup Details & Live Maps Navigation */}
+      {showStartModal && (
+        <StartRideModal
+          pickupAddress={privateDetails ? privateDetails.pickupAddress : (booking.pickup?.address || booking.pickupArea)}
+          landmark={privateDetails?.landmark || booking.pickup?.landmark}
+          notes={booking.notes}
+          ownerName={booking.ownerName}
+          ownerPhone={privateDetails?.ownerPhone || booking.ownerPhone}
+          onGetDirections={handleGetDirectionsToPickup}
+          onConfirmStart={() => handleAction('start')}
+          onCancel={() => setShowStartModal(false)}
+          loading={actionLoading}
+        />
+      )}
+
+      {showCancelConfirm && (
+        <ConfirmModal
+          message={T.confirmCancelDriver}
+          onConfirm={() => handleAction('cancel')}
+          onCancel={() => setShowCancelConfirm(false)}
+        />
+      )}
+      <BottomNav />
+    </div>
+  )
+}

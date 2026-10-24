@@ -1,0 +1,357 @@
+import { useEffect, useState } from 'react'
+import { isSupabaseConfigured } from '@/config/supabase'
+import {
+  fetchSupabaseDriver,
+  subscribeToSupabaseDriver,
+  saveSupabaseDriver,
+  fetchAllSupabaseDrivers,
+  saveSupabaseDriverDocument,
+  fetchSupabaseDriverDocuments,
+  subscribeToSupabaseDriverDocuments,
+} from '@/services/supabaseService'
+import { DriverDoc, UserDoc, DriverDocumentItem, DocumentStatus, DriverStatus } from '@/types'
+import { logAdminAction } from '@/lib/audit'
+
+// In-memory driver store for offline/demo mode when Supabase is not configured
+let mockDrivers: Record<string, DriverDoc> = {}
+let mockDriverDocs: Record<string, Record<string, DriverDocumentItem>> = {}
+
+/**
+ * Hook to listen to a specific driver's profile document.
+ */
+export function useDriverProfile(uid?: string | null) {
+  const [driver, setDriver] = useState<DriverDoc | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!uid) {
+      setDriver(null)
+      setLoading(false)
+      return
+    }
+
+    if (isSupabaseConfigured) {
+      let active = true
+      const load = () => {
+        fetchSupabaseDriver(uid)
+          .then((d) => {
+            if (active) {
+              setDriver(d)
+              setLoading(false)
+            }
+          })
+          .catch((err) => {
+            console.warn('Supabase fetch driver error:', err)
+            if (active) setLoading(false)
+          })
+      }
+
+      load()
+      const unsub = subscribeToSupabaseDriver(uid, load)
+      return () => {
+        active = false
+        unsub()
+      }
+    }
+
+    setDriver(mockDrivers[uid] || null)
+    setLoading(false)
+  }, [uid])
+
+  return { driver, loading }
+}
+
+/**
+ * Hook to listen to a driver's documents.
+ */
+export function useDriverDocuments(uid?: string | null) {
+  const [documents, setDocuments] = useState<Record<string, DriverDocumentItem>>({})
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!uid) {
+      setDocuments({})
+      setLoading(false)
+      return
+    }
+
+    if (isSupabaseConfigured) {
+      let active = true
+      const load = () => {
+        fetchSupabaseDriverDocuments(uid)
+          .then((docs) => {
+            if (active) {
+              setDocuments(docs)
+              setLoading(false)
+            }
+          })
+          .catch((err) => {
+            console.warn('Supabase fetch driver documents error:', err)
+            if (active) setLoading(false)
+          })
+      }
+
+      load()
+      const unsub = subscribeToSupabaseDriverDocuments(uid, (docs) => {
+        if (active) setDocuments(docs)
+      })
+      return () => {
+        active = false
+        unsub()
+      }
+    }
+
+    setDocuments(mockDriverDocs[uid] || {})
+    setLoading(false)
+  }, [uid])
+
+  return { documents, loading }
+}
+
+/**
+ * Autosaves driver onboarding progress.
+ */
+export async function saveDriverDraft(uid: string, data: Partial<DriverDoc>) {
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriver(uid, {
+      ...data,
+      status: data.status || 'draft',
+      approved: false,
+      online: false,
+    }).catch((e) => console.warn('Supabase saveDriverDraft warning:', e))
+    return
+  }
+
+  mockDrivers[uid] = {
+    ...(mockDrivers[uid] || {}),
+    ...data,
+    uid,
+    status: data.status || 'draft',
+    approved: false,
+    online: false,
+  } as DriverDoc
+}
+
+/**
+ * Saves a document record to driver documents.
+ */
+export async function saveDriverDocument(uid: string, item: DriverDocumentItem) {
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriverDocument(uid, item)
+    return
+  }
+
+  if (!mockDriverDocs[uid]) mockDriverDocs[uid] = {}
+  mockDriverDocs[uid][item.docType] = item
+}
+
+/**
+ * Submits the driver application for review.
+ */
+export async function submitDriverApplication(uid: string, overallData?: Partial<DriverDoc>) {
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriver(uid, {
+      ...(overallData || {}),
+      status: 'submitted',
+      approved: false,
+      rejectionReason: null,
+    })
+    return
+  }
+
+  if (mockDrivers[uid]) {
+    mockDrivers[uid].status = 'submitted'
+    mockDrivers[uid].approved = false
+    mockDrivers[uid].rejectionReason = null
+  }
+}
+
+/**
+ * Re-uploads a rejected document and updates the driver status to under_review.
+ */
+export async function reuploadDriverDocument(
+  uid: string,
+  docType: string,
+  docItem: Partial<DriverDocumentItem>
+) {
+  const item: DriverDocumentItem = {
+    docType: docType as any,
+    storagePath: docItem.storagePath || '',
+    fileName: docItem.fileName || '',
+    status: 'pending',
+    reviewerComment: undefined,
+    uploadedAt: new Date().toISOString(),
+    ...docItem,
+  }
+
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriverDocument(uid, item)
+    await saveSupabaseDriver(uid, { status: 'under_review' })
+    return
+  }
+
+  if (!mockDriverDocs[uid]) mockDriverDocs[uid] = {}
+  mockDriverDocs[uid][docType] = item
+  if (mockDrivers[uid]) mockDrivers[uid].status = 'under_review'
+}
+
+/**
+ * Hook for Admin: List all drivers filtered by status and search term.
+ */
+export function useAllDrivers(statusFilter = 'all', searchTerm = '') {
+  const [drivers, setDrivers] = useState<(DriverDoc & { user?: UserDoc })[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (isSupabaseConfigured) {
+      let active = true
+      fetchAllSupabaseDrivers(statusFilter, searchTerm)
+        .then((res) => {
+          if (active) {
+            setDrivers(res)
+            setLoading(false)
+          }
+        })
+        .catch((err) => {
+          console.warn('Supabase fetchAllDrivers error:', err)
+          if (active) setLoading(false)
+        })
+      return () => {
+        active = false
+      }
+    }
+
+    setDrivers([])
+    setLoading(false)
+  }, [statusFilter, searchTerm])
+
+  return { drivers, loading }
+}
+
+/**
+ * Admin action: Review a specific document (Approve or Reject with comment).
+ */
+export async function adminReviewDocument(
+  driverUid: string,
+  docType: string,
+  status: DocumentStatus,
+  comment = '',
+  adminInfo: { uid: string; nameOrEmail: string }
+) {
+  if (isSupabaseConfigured) {
+    const existing = await fetchSupabaseDriverDocuments(driverUid)
+    const current = existing[docType]
+    if (current) {
+      await saveSupabaseDriverDocument(driverUid, {
+        ...current,
+        status,
+        reviewerComment: comment.trim() || undefined,
+      })
+    }
+  }
+
+  await logAdminAction(
+    adminInfo.uid,
+    adminInfo.nameOrEmail,
+    `DOCUMENT_${status.toUpperCase()}`,
+    driverUid,
+    { docType, comment }
+  )
+}
+
+/**
+ * Admin action: Set overall driver status (Approve or Reject with reason).
+ */
+export async function adminSetDriverStatus(
+  driverUid: string,
+  status: DriverStatus,
+  reason = '',
+  adminInfo: { uid: string; nameOrEmail: string }
+) {
+  const isApproved = status === 'approved'
+
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriver(driverUid, {
+      status,
+      approved: isApproved,
+      rejectionReason: isApproved ? null : reason.trim(),
+    }).catch((e) => console.warn('Supabase adminSetDriverStatus warning:', e))
+
+    // If approving, also mark all pending documents approved
+    if (isApproved) {
+      const docs = await fetchSupabaseDriverDocuments(driverUid)
+      for (const [key, item] of Object.entries(docs)) {
+        if (item.status === 'pending') {
+          await saveSupabaseDriverDocument(driverUid, { ...item, status: 'approved' })
+        }
+      }
+    }
+  }
+
+  await logAdminAction(
+    adminInfo.uid,
+    adminInfo.nameOrEmail,
+    `DRIVER_${status.toUpperCase()}`,
+    driverUid,
+    { reason }
+  )
+}
+
+/**
+ * Toggle driver availability online/offline.
+ */
+export async function toggleDriverOnline(uid: string, online: boolean) {
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriver(uid, { online }).catch((e) =>
+      console.warn('Supabase toggleDriverOnline warning:', e)
+    )
+  }
+  if (mockDrivers[uid]) {
+    mockDrivers[uid].online = online
+  }
+}
+
+/**
+ * Backward compatibility helper for legacy pending drivers page.
+ */
+export function usePendingDrivers() {
+  return useAllDrivers('submitted')
+}
+
+export async function approveDriver(uid: string) {
+  await adminSetDriverStatus(uid, 'approved', '', { uid: 'admin', nameOrEmail: 'Admin' })
+}
+
+export async function rejectDriver(uid: string) {
+  await adminSetDriverStatus(uid, 'rejected', 'Verification failed', {
+    uid: 'admin',
+    nameOrEmail: 'Admin',
+  })
+}
+
+export async function createDriverDoc(
+  uid: string,
+  data: Partial<DriverDoc>
+) {
+  if (isSupabaseConfigured) {
+    await saveSupabaseDriver(uid, {
+      ...data,
+      status: 'draft',
+      approved: false,
+      online: false,
+      rating: 5.0,
+      totalRides: 0,
+    })
+    return
+  }
+
+  mockDrivers[uid] = {
+    ...data,
+    uid,
+    status: 'draft',
+    approved: false,
+    online: false,
+    rating: 5.0,
+    totalRides: 0,
+  } as DriverDoc
+}

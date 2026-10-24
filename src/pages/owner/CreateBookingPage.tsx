@@ -1,0 +1,1283 @@
+import { useState, useEffect, useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { updateSupabaseUserProfile } from '@/services/supabaseService'
+import { useAuth } from '@/hooks/useAuth'
+import { createBooking, saveUserCar, getUserSavedCars } from '@/hooks/useBookings'
+import { T } from '@/constants/text'
+import { useRates } from '@/hooks/useRates'
+import { Header } from '@/components/layout/Header'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { MapLocationPicker, calculateDistanceKm } from '@/components/booking/MapLocationPicker'
+import { SearchableSelect } from '@/components/common/SearchableSelect'
+import {
+  ALL_STATES,
+  getCitiesForState,
+  findStateForCity,
+} from '@/data/indiaLocations'
+import { VEHICLE_BODY_TYPES } from '@/constants/vehicleBodyTypes'
+import toast from 'react-hot-toast'
+import {
+  TripType,
+  BoardType,
+  CarType,
+  FuelType,
+  Transmission,
+  LocationPoint,
+  SavedCar,
+} from '@/types'
+import { requestNotificationPermission } from '@/lib/fcm'
+import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import {
+  Calendar,
+  Clock,
+  Car,
+  Bookmark,
+  Sparkles,
+  ArrowRight,
+  Utensils,
+  Home,
+  MapPin,
+  Check,
+  Receipt,
+  AlertCircle,
+  Compass,
+  ArrowRightLeft,
+  Navigation,
+  RotateCcw,
+  Bus,
+} from 'lucide-react'
+
+const FUEL_TYPES: { type: FuelType; label: string }[] = [
+  { type: 'petrol', label: 'Petrol' },
+  { type: 'diesel', label: 'Diesel' },
+  { type: 'cng', label: 'CNG' },
+  { type: 'hybrid', label: 'Hybrid' },
+  { type: 'electric', label: 'Electric' },
+  { type: 'other', label: 'Other' },
+]
+
+const TRANSMISSIONS: { type: Transmission; label: string }[] = [
+  { type: 'manual', label: 'Manual' },
+  { type: 'automatic', label: 'Automatic' },
+]
+
+const CAR_MODEL_SUGGESTIONS = [
+  'Suzuki - Swift',
+  'Hyundai - Creta',
+  'Honda - City',
+  'Tata - Nexon',
+  'Toyota - Innova',
+  'Mahindra - Scorpio',
+  'Mahindra - Thar',
+  'Suzuki - Baleno',
+  'Kia - Seltos',
+  'Toyota - Fortuner',
+]
+
+const HOURS_LIST = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const DAYS_PRESETS = [1, 2, 3, 4, 5, 7, 10, 14]
+
+export default function CreateBookingPage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { user, userDoc } = useAuth()
+
+  // 1. Main Trip Type from URL: 'local' vs 'long' (Strict isolation)
+  const rawTripType = (searchParams.get('tripType') as TripType) || 'local'
+  const isMainLong = rawTripType === 'long' || rawTripType === 'round_trip'
+  const mainTripType: 'local' | 'long' = isMainLong ? 'long' : 'local'
+
+  // 2. Sub Selector: One Way vs Round Trip inside the chosen flow
+  const initialMode =
+    rawTripType === 'round_trip'
+      ? 'round_trip'
+      : (searchParams.get('mode') as 'one_way' | 'round_trip') || 'one_way'
+  const [subTripMode, setSubTripMode] = useState<'one_way' | 'round_trip'>(initialMode)
+
+  // 3. Hours Selector (1 to 12 hrs): Used for Local (all) & Long One Way
+  const [tripHours, setTripHours] = useState<number>(3)
+
+  // 4. Days Selector: Used for Long Round Trip
+  const initialDays = parseInt(searchParams.get('durationDays') || '2', 10)
+  const [durationDays, setDurationDays] = useState<number>(Math.max(1, initialDays))
+
+  // 5. Board Type: ONLY for Long Trips (Own Board vs T Board)
+  const initialBoard = (searchParams.get('boardType') as BoardType) || 'own'
+  const [boardType, setBoardType] = useState<BoardType>(initialBoard)
+
+  // 6. Rates from configuration
+  const { rates } = useRates()
+  const ownBoardLongRate = rates.long.own || 1500
+  const tBoardLongRate = rates.long.t || 1200
+  const ownBoardLocalRate = rates.local.own || 1300
+  const tBoardLocalRate = rates.local.t || 1000
+
+  // Board Type is shown for Long trips & for Local Round Trip (Local One Way uses prorated 1300/12*hr)
+  const shouldShowBoardType = mainTripType === 'long' || subTripMode === 'round_trip'
+
+  const activeDailyRate =
+    mainTripType === 'local'
+      ? (boardType === 'own' ? ownBoardLocalRate : tBoardLocalRate)
+      : (boardType === 'own' ? ownBoardLongRate : tBoardLongRate)
+
+  // Effective days: Long Round Trip uses durationDays; Local and One Way are 1 day
+  const effectiveDays =
+    mainTripType === 'long' && subTripMode === 'round_trip' ? durationDays : 1
+
+  // 7. Pricing Calculation Engine
+  // - Local One Way: ₹1300 / 12h * hrs (1 to 12 hrs)
+  // - Long One Way: prorated = default price / 12 * hours
+  // - Local Round Trip: standard 1-day duty rate (no days selector)
+  // - Long Round Trip: daily rate * durationDays
+  let driverFare = 0
+  let driverFareFormula = ''
+
+  if (subTripMode === 'one_way') {
+    if (mainTripType === 'local') {
+      const baseDailyRate = ownBoardLocalRate || 1300
+      driverFare = Math.round((baseDailyRate / 12) * tripHours)
+      driverFareFormula = `₹${baseDailyRate}/12h × ${tripHours} hr${tripHours > 1 ? 's' : ''}`
+    } else {
+      driverFare = Math.round((activeDailyRate / 12) * tripHours)
+      driverFareFormula = `₹${activeDailyRate} / 12h × ${tripHours} hr${tripHours > 1 ? 's' : ''}`
+    }
+  } else if (mainTripType === 'local') {
+    // Local Round Trip: single day 12h duty
+    driverFare = activeDailyRate
+    driverFareFormula = `₹${activeDailyRate} (12h duty day)`
+  } else {
+    // Long Round Trip: multi-day duty
+    driverFare = activeDailyRate * durationDays
+    driverFareFormula = `₹${activeDailyRate}/day × ${durationDays} day${durationDays > 1 ? 's' : ''}`
+  }
+
+  // Exactly three fixed fees: 49 / 29 / 19 = 97
+  const applicationFee = 49
+  const secureFee = 29
+  const convenienceFee = 19
+  const fixedFeesTotal = applicationFee + secureFee + convenienceFee // 97
+  const totalPayable = driverFare + fixedFeesTotal
+
+  // 8. All-India State and Dependent City Dropdowns (Start with empty placeholders)
+  const [selectedState, setSelectedState] = useState<string>('')
+  const [selectedCity, setSelectedCity] = useState<string>('')
+
+  const cityOptions = useMemo(() => {
+    if (!selectedState) return []
+    return getCitiesForState(selectedState)
+  }, [selectedState])
+
+  const handleStateChange = (newState: string) => {
+    setSelectedState(newState)
+    setSelectedCity('')
+  }
+
+  // 9. Locations
+  const [pickupLoc, setPickupLoc] = useState<LocationPoint>({
+    lat: 19.076,
+    lng: 72.8777,
+    address: '',
+    landmark: '',
+  })
+
+  const [dropLoc, setDropLoc] = useState<LocationPoint | null>({
+    lat: 19.1136,
+    lng: 72.8697,
+    address: '',
+    landmark: '',
+  })
+
+  // 10. Dates & Times Schedule
+  const today = new Date().toISOString().split('T')[0]
+  const [startDate, setStartDate] = useState(today)
+  const [startTime, setStartTime] = useState('09:00')
+
+  const calculateReturnDate = (start: string, days: number) => {
+    const d = new Date(start)
+    d.setDate(d.getDate() + Math.max(1, days))
+    return d.toISOString().split('T')[0]
+  }
+
+  const [returnDate, setReturnDate] = useState(() => calculateReturnDate(today, durationDays))
+  const [returnTime, setReturnTime] = useState('18:00')
+
+  useEffect(() => {
+    if (subTripMode === 'round_trip') {
+      setReturnDate(calculateReturnDate(startDate, durationDays))
+    }
+  }, [startDate, durationDays, subTripMode])
+
+  // 11. Car Details with Car Images
+  const [carType, setCarType] = useState<CarType>('sedan')
+  const [carName, setCarName] = useState('City')
+  const [fuelType, setFuelType] = useState<FuelType>('petrol')
+  const [transmission, setTransmission] = useState<Transmission>('manual')
+  const [saveThisCar, setSaveThisCar] = useState(true)
+
+  // Saved Cars
+  const [savedCars, setSavedCars] = useState<SavedCar[]>([])
+  const [selectedSavedCarId, setSelectedSavedCarId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (user?.uid) {
+      const localCars = getUserSavedCars(user.uid)
+      const savedAccountCars = userDoc?.savedCars || []
+      const merged = [...savedAccountCars]
+      localCars.forEach((lc) => {
+        if (!merged.find((m) => m.name === lc.name && m.type === lc.type)) {
+          merged.push(lc)
+        }
+      })
+      setSavedCars(merged)
+    }
+  }, [user?.uid, userDoc?.savedCars])
+
+  const handleSelectSavedCar = (car: SavedCar) => {
+    setSelectedSavedCarId(car.id)
+    setCarType(car.type)
+    setCarName(car.name)
+    setFuelType(car.fuelType)
+    setTransmission(car.transmission)
+  }
+
+  // 12. Obligations & Form Submission
+  const [mealsAcknowledged, setMealsAcknowledged] = useState(false)
+  const [returnTransportAcknowledged, setReturnTransportAcknowledged] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  // Form Validation
+  const isPickupValid = Boolean(pickupLoc && pickupLoc.address.trim().length > 2)
+  const isDropValid =
+    subTripMode === 'round_trip'
+      ? true
+      : Boolean(
+        dropLoc &&
+        dropLoc.address.trim().length > 2 &&
+        pickupLoc.address.trim().toLowerCase() !== dropLoc.address.trim().toLowerCase()
+      )
+  const isCarValid = Boolean(carName.trim().length > 0)
+  const isLocationValid = Boolean(selectedState && selectedCity)
+  const isBoardValid = shouldShowBoardType ? Boolean(boardType) : true
+  const isReturnTransportValid = subTripMode === 'one_way' ? returnTransportAcknowledged : true
+
+  const isFormValid =
+    isLocationValid &&
+    isPickupValid &&
+    isDropValid &&
+    isCarValid &&
+    isBoardValid &&
+    mealsAcknowledged &&
+    isReturnTransportValid
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!user || !userDoc) return
+
+    if (!isLocationValid) {
+      toast.error('Please select both State and City')
+      return
+    }
+
+    if (!isPickupValid) {
+      toast.error('Please enter a valid pickup address')
+      return
+    }
+
+    if (subTripMode === 'one_way' && !isDropValid) {
+      toast.error('Please enter a valid drop-off address distinct from pickup')
+      return
+    }
+
+    if (!isCarValid) {
+      toast.error('Please enter your car name / model')
+      return
+    }
+
+    if (!mealsAcknowledged) {
+      toast.error(T.mealsAcknowledgementError)
+      return
+    }
+
+    if (subTripMode === 'one_way' && !returnTransportAcknowledged) {
+      toast.error(T.returnTransportAcknowledgementError)
+      return
+    }
+
+    setLoading(true)
+    try {
+      if (selectedCity && userDoc.city !== selectedCity) {
+        await updateSupabaseUserProfile(user.uid, {
+          city: selectedCity,
+          state: selectedState,
+        }).catch((e) => console.warn('Could not update user profile city:', e))
+      }
+
+      if (saveThisCar && !selectedSavedCarId) {
+        await saveUserCar(user.uid, {
+          type: carType,
+          name: carName.trim(),
+          fuelType,
+          transmission,
+        })
+      }
+
+      const pickupArea = pickupLoc.address.split(',')[0]?.trim() || pickupLoc.address
+      const dropoffArea =
+        subTripMode === 'round_trip'
+          ? 'Returns to pickup'
+          : dropLoc?.address.split(',')[0]?.trim() || dropLoc?.address || 'Destination'
+
+      const effectiveDrop = subTripMode === 'round_trip' ? pickupLoc : dropLoc
+      const startIso = `${startDate}T${startTime}`
+      const endIso =
+        mainTripType === 'long' && subTripMode === 'round_trip'
+          ? `${returnDate}T${returnTime}`
+          : startIso
+
+      // Map trip type for backward compatibility
+      const recordedTripType: TripType =
+        subTripMode === 'round_trip'
+          ? mainTripType === 'long'
+            ? 'round_trip'
+            : 'local'
+          : mainTripType === 'long'
+            ? 'long'
+            : 'one_way'
+
+      await createBooking(
+        {
+          ownerId: user.uid,
+          ownerName: userDoc.name || 'Owner',
+          driverId: null,
+          driverName: null,
+          driverPhone: null,
+
+          tripType: recordedTripType,
+          subTripMode: subTripMode,
+          ...(shouldShowBoardType ? { boardType } : {}),
+          days: effectiveDays,
+          durationDays: effectiveDays,
+          durationHours:
+            subTripMode === 'round_trip'
+              ? effectiveDays * 12
+              : tripHours,
+
+          ratePerDay: subTripMode === 'round_trip' || mainTripType === 'long' ? activeDailyRate : ownBoardLocalRate,
+          totalPay: driverFare,
+          price: totalPayable,
+          driverPay: driverFare,
+
+          fareSummary: {
+            driverFare,
+            applicationFee,
+            secureFee,
+            convenienceFee,
+            totalPayable,
+            formula: driverFareFormula,
+          } as any,
+
+          mealsAcknowledged: true,
+          ...(subTripMode === 'one_way' ? { returnTransportAcknowledged: true } : {}),
+          shelterNoteShown: mainTripType === 'long' && durationDays > 1 && subTripMode === 'round_trip',
+
+          pickup: pickupLoc,
+          drop: effectiveDrop,
+
+          startDatetime: startIso,
+          endDatetime: endIso,
+          date: startDate,
+          time: startTime,
+
+          car: {
+            type: carType,
+            name: carName.trim(),
+            fuelType,
+            transmission,
+          },
+
+          pickupArea,
+          dropoffArea,
+          carType,
+          transmission,
+
+          notes: notes.trim(),
+          status: 'open',
+          city: selectedCity,
+          state: selectedState,
+        },
+        {
+          pickupAddress: pickupLoc.address,
+          dropoffAddress: subTripMode === 'round_trip' ? pickupLoc.address : dropLoc?.address || '',
+          ownerPhone: userDoc.phone || '',
+          landmark: pickupLoc.landmark || '',
+        }
+      )
+
+      toast.success(T.bookingCreated)
+      if (
+        user.uid &&
+        'Notification' in window &&
+        Notification.permission === 'default'
+      ) {
+        requestNotificationPermission(user.uid)
+      }
+      navigate('/bookings')
+    } catch (err: any) {
+      console.error(err)
+      toast.error(err?.message || T.errorGeneric)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="page pb-24 md:pb-36">
+      <Header title="Book a Driver" showBack showLogout />
+
+      <div className="page-content px-4 py-3">
+        <form id="form-create-booking" onSubmit={handleSubmit} className="space-y-4">
+          {/* ══════════════════════════════════════════════════════════════
+              1. MAIN TRIP BANNER & STRICT FLOW ISOLATION
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/60 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#daf83c] shadow-xs" />
+                <span className="text-xs font-bold uppercase tracking-wider text-[#142216]">
+                  {mainTripType === 'long' ? 'Long Trip Booking' : 'Local Trip Booking'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/trip-type')}
+                className="text-xs font-bold text-[#2b3e02] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>← Change trip type</span>
+              </button>
+            </div>
+
+            {/* Main trip info capsule */}
+            <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="liquid-icon-bubble !w-10 !h-10 text-[#2b3e02]">
+                  {mainTripType === 'long' ? <ArrowRightLeft size={20} /> : <Compass size={20} />}
+                </div>
+                <div>
+                  <h3 className="font-bold text-xs text-[#142216]">
+                    {mainTripType === 'long'
+                      ? 'Outstation Long Trip'
+                      : 'Local City Travel'}
+                  </h3>
+                  <p className="text-[10px] text-[#526353]">
+                    {mainTripType === 'long'
+                      ? 'Accompanied journey outside city limits'
+                      : subTripMode === 'one_way'
+                        ? 'Flexible hourly booking (₹1,300/12h)'
+                        : 'Full day city duty (12 hours per day)'}
+                  </p>
+                </div>
+              </div>
+              <span className="badge badge-completed text-[10px] font-bold">
+                {mainTripType === 'long'
+                  ? 'Outstation'
+                  : subTripMode === 'one_way'
+                    ? '₹1,300 / 12h'
+                    : 'Daily Duty'}
+              </span>
+            </div>
+
+            {/* ══════════════════════════════════════════════════════════════
+                SUB-SELECTOR: ONE WAY vs ROUND TRIP (INSIDE FLOW)
+               ══════════════════════════════════════════════════════════════ */}
+            <div>
+              <label className="text-[11px] font-bold text-[#142216] block mb-1.5">
+                Trip Direction *
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  id="btn-sub-one-way"
+                  onClick={() => setSubTripMode('one_way')}
+                  className={`py-2.5 px-3 rounded-2xl border text-left transition-all cursor-pointer ${subTripMode === 'one_way'
+                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-2 ring-[#daf83c]'
+                    : 'bg-white/60 border-white text-[#526353]'
+                    }`}
+                >
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="font-bold text-xs text-[#142216] flex items-center gap-1">
+                      <Navigation size={13} className="text-[#84cc16]" />
+                      <span>One Way</span>
+                    </span>
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full border ${subTripMode === 'one_way'
+                        ? 'border-[#84cc16] bg-[#daf83c]'
+                        : 'border-slate-300 bg-white'
+                        }`}
+                    />
+                  </div>
+                  <span className="text-[10px] text-[#526353] block leading-tight">
+                    Different drop-off point
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-sub-round-trip"
+                  onClick={() => setSubTripMode('round_trip')}
+                  className={`py-2.5 px-3 rounded-2xl border text-left transition-all cursor-pointer ${subTripMode === 'round_trip'
+                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-2 ring-[#daf83c]'
+                    : 'bg-white/60 border-white text-[#526353]'
+                    }`}
+                >
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="font-bold text-xs text-[#142216] flex items-center gap-1">
+                      <RotateCcw size={13} className="text-[#84cc16]" />
+                      <span>Round Trip</span>
+                    </span>
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full border ${subTripMode === 'round_trip'
+                        ? 'border-[#84cc16] bg-[#daf83c]'
+                        : 'border-slate-300 bg-white'
+                        }`}
+                    />
+                  </div>
+                  <span className="text-[10px] text-[#526353] block leading-tight">
+                    Returns to pickup point
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              2. DURATION SELECTOR
+                 - One Way: Hours (1 to 12 hrs) [Local @ 1300/12*hr, Long prorated]
+                 - Round Trip: Days (1, 2, 3...) daily rate [both Local & Long]
+             ══════════════════════════════════════════════════════════════ */}
+          {subTripMode === 'one_way' ? (
+            /* HOURLY SELECTOR (1 to 12 hrs) */
+            <div className="glass !p-4 space-y-2.5 animate-in fade-in">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
+                  <Clock size={14} className="text-[#84cc16]" />
+                  <span>Select Hours (1 to 12 hrs) *</span>
+                </label>
+                <span className="badge badge-completed text-xs font-bold">
+                  {tripHours} Hour{tripHours > 1 ? 's' : ''}
+                </span>
+              </div>
+
+              {mainTripType === 'local' ? (
+                <p className="text-[11px] text-[#526353]">
+                  Local rate is <strong>₹{ownBoardLocalRate}/12h (₹{Math.round(ownBoardLocalRate / 12)}/hr)</strong> for {tripHours} hrs = <strong>₹{driverFare}</strong>
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#526353]">
+                  Prorated outstation duty: <strong>{driverFareFormula} = ₹{driverFare}</strong>
+                </p>
+              )}
+
+              {/* Hours Grid (1 to 12 hrs) */}
+              <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 pt-1">
+                {HOURS_LIST.map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() => setTripHours(h)}
+                    className={`py-2 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer ${tripHours === h
+                      ? 'bg-[#daf83c] border-[#daf83c] text-[#15220f] shadow-xs'
+                      : 'bg-white/70 border-white text-[#526353] hover:bg-white'
+                      }`}
+                  >
+                    {h}h
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : mainTripType === 'long' ? (
+            /* DAYS SELECTOR (Long Round Trip only) */
+            <div className="glass !p-4 space-y-2.5 animate-in fade-in">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
+                  <Calendar size={14} className="text-[#84cc16]" />
+                  <span>Trip Duration (Days) *</span>
+                </label>
+                <span className="badge badge-completed text-xs font-bold">
+                  {durationDays} Day{durationDays > 1 ? 's' : ''} (12h/day)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {DAYS_PRESETS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDurationDays(d)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${durationDays === d
+                      ? 'bg-[#daf83c] border-[#daf83c] text-[#15220f] shadow-xs'
+                      : 'bg-white/70 border-white text-[#526353] hover:bg-white'
+                      }`}
+                  >
+                    {d} {d === 1 ? 'Day' : 'Days'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {/* ══════════════════════════════════════════════════════════════
+              3. VEHICLE BOARD TYPE
+                 - Hidden for Local One Way (uses standard Local 1300/12*hr)
+                 - Shown for Local Round Trip and Long Trips
+             ══════════════════════════════════════════════════════════════ */}
+          {shouldShowBoardType && (
+            <div className="glass !p-4 space-y-3 animate-in fade-in">
+              <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                <label className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
+                  <Car size={14} className="text-[#84cc16]" />
+                  <span>Vehicle Board Type *</span>
+                </label>
+                <span className="text-[10px] font-bold text-red-600 uppercase">Required</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {/* Own Board */}
+                <button
+                  type="button"
+                  id="opt-board-own"
+                  onClick={() => setBoardType('own')}
+                  className={`p-3 rounded-2xl border text-left transition-all relative cursor-pointer ${boardType === 'own'
+                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-md ring-2 ring-[#daf83c]'
+                    : 'bg-white/60 border-white text-[#526353]'
+                    }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold text-xs text-[#142216]">{T.ownBoard}</span>
+                    <span className="w-2.5 h-2.5 rounded-full border border-slate-400 bg-white shadow-2xs" />
+                  </div>
+                  <p className="text-[10px] text-[#526353] leading-tight">
+                    Private-plate vehicle (White / Green)
+                  </p>
+
+                  {/* Show ONLY the price for Own Board when Own Board is selected */}
+                  {boardType === 'own' && (
+                    <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
+                      <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
+                      <span className="font-editorial font-bold text-xs text-[#142216]">
+                        {subTripMode === 'one_way'
+                          ? `₹${ownBoardLongRate} / 12h (₹${driverFare} for ${tripHours}h)`
+                          : `₹${mainTripType === 'local' ? ownBoardLocalRate : ownBoardLongRate}/day`}
+                      </span>
+                    </div>
+                  )}
+                </button>
+
+                {/* T Board */}
+                <button
+                  type="button"
+                  id="opt-board-t"
+                  onClick={() => setBoardType('t_board')}
+                  className={`p-3 rounded-2xl border text-left transition-all relative cursor-pointer ${boardType === 't_board'
+                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-md ring-2 ring-[#daf83c]'
+                    : 'bg-white/60 border-white text-[#526353]'
+                    }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold text-xs text-[#142216]">{T.tBoard}</span>
+                    <span className="w-2.5 h-2.5 rounded-full border border-amber-500 bg-amber-400 shadow-2xs" />
+                  </div>
+                  <p className="text-[10px] text-[#526353] leading-tight">
+                    Commercial / taxi plate (Yellow)
+                  </p>
+
+                  {/* Show ONLY the price for T Board when T Board is selected */}
+                  {boardType === 't_board' && (
+                    <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
+                      <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
+                      <span className="font-editorial font-bold text-xs text-[#142216]">
+                        {subTripMode === 'one_way'
+                          ? `₹${tBoardLongRate} / 12h (₹${driverFare} for ${tripHours}h)`
+                          : `₹${mainTripType === 'local' ? tBoardLocalRate : tBoardLongRate}/day`}
+                      </span>
+                    </div>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════
+              4. LOCATION SECTION (FIXED LAYOUT BUG & FULL WIDTH DROPDOWNS)
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3 relative z-30 overflow-visible">
+            <div className="flex items-center gap-2 border-b border-white/60 pb-2">
+              <MapPin size={16} className="text-[#84cc16]" />
+              <h3 className="font-bold text-sm text-[#142216]">Location (All India) *</h3>
+            </div>
+
+            {/* Stacked Full-Width Dropdowns with Proper Stacking Context */}
+            <div className="space-y-3 relative overflow-visible">
+              <div className="relative z-40">
+                <SearchableSelect
+                  id="select-state"
+                  label="State / Union Territory"
+                  placeholder="Search or select state (e.g. Maharashtra, Karnataka…)"
+                  options={ALL_STATES}
+                  value={selectedState}
+                  onChange={handleStateChange}
+                  required
+                />
+              </div>
+
+              <div className="relative z-30">
+                <SearchableSelect
+                  id="select-city"
+                  label="City / Town"
+                  placeholder={
+                    selectedState
+                      ? `Search city in ${selectedState}…`
+                      : 'Select a State first…'
+                  }
+                  options={cityOptions}
+                  value={selectedCity}
+                  onChange={setSelectedCity}
+                  disabled={!selectedState}
+                  disabledPlaceholder="Select a State first"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              5. PICKUP AND DROP FIELDS
+                 - One Way: Show both Pickup and Drop
+                 - Round Trip: Show only Pickup (Drop is auto-set to Pickup)
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="space-y-3 relative z-10">
+            {/* Pickup Location is always shown */}
+            <MapLocationPicker
+              label="Pickup Location *"
+              location={pickupLoc}
+              onChange={setPickupLoc}
+              placeholder="Search pickup address or tap map…"
+              color="brand"
+              routeDestination={subTripMode === 'one_way' ? dropLoc : null}
+            />
+
+            {/* Drop-off is shown ONLY for One Way */}
+            {subTripMode === 'one_way' ? (
+              <MapLocationPicker
+                label="Drop-off Destination *"
+                location={dropLoc}
+                onChange={setDropLoc}
+                placeholder="Search drop-off address or tap map…"
+                color="rose"
+                routeDestination={pickupLoc}
+              />
+            ) : (
+              /* Round Trip: auto-returns to pickup banner */
+              <div className="liquid-capsule-input !bg-white/60 !border-dashed">
+                <div className="liquid-icon-bubble">
+                  <RotateCcw size={16} className="text-[#2b3e02]" />
+                </div>
+                <div className="flex-1 min-w-0 py-1">
+                  <p className="text-xs font-bold text-[#142216]">
+                    Drop-off: Returns to Pickup Location
+                  </p>
+                  <p className="text-[11px] text-[#526353]">
+                    Your assigned driver brings you and your vehicle back to your starting point.
+                  </p>
+                </div>
+                <span className="badge badge-completed text-[9px]">Auto Included</span>
+              </div>
+            )}
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              6. SCHEDULE: DATE & TIME
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3">
+            <div className="flex items-center gap-2 border-b border-white/60 pb-2">
+              <Calendar size={16} className="text-[#84cc16]" />
+              <h3 className="font-bold text-sm text-[#142216]">Trip Schedule *</h3>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className="text-[11px] font-semibold text-[#526353] block mb-1">
+                  Pickup Date
+                </span>
+                <div className="liquid-capsule-input !pr-2">
+                  <div className="liquid-icon-bubble !w-8 !h-8">
+                    <Calendar size={14} />
+                  </div>
+                  <input
+                    type="date"
+                    min={today}
+                    className="liquid-inner-input text-xs"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-semibold text-[#526353] block mb-1">
+                  Pickup Time <strong className="text-[#142216]">({formatTime12h(startTime)})</strong>
+                </span>
+                <div className="liquid-capsule-input !pr-2">
+                  <div className="liquid-icon-bubble !w-8 !h-8">
+                    <Clock size={14} />
+                  </div>
+                  <input
+                    type="time"
+                    className="liquid-inner-input text-xs"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Long Round Trip return date & time */}
+            {mainTripType === 'long' && subTripMode === 'round_trip' && (
+              <div className="p-3 rounded-2xl bg-white/70 border border-white space-y-2 mt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#142216]">
+                    Estimated Return Schedule
+                  </span>
+                  <span className="text-[10px] text-[#526353]">{durationDays} days duty</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-[10px] text-[#6e806f] block mb-0.5">Return Date</span>
+                    <input
+                      type="date"
+                      min={startDate}
+                      className="input-field !min-h-0 !py-1.5 !px-2.5 text-xs"
+                      value={returnDate}
+                      onChange={(e) => setReturnDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6e806f] block mb-0.5">
+                      Return Time <strong className="text-[#142216]">({formatTime12h(returnTime)})</strong>
+                    </span>
+                    <input
+                      type="time"
+                      className="input-field !min-h-0 !py-1.5 !px-2.5 text-xs"
+                      value={returnTime}
+                      onChange={(e) => setReturnTime(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              7. VEHICLE BODY TYPE WITH IMAGES
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/60 pb-2">
+              <div className="flex items-center gap-2">
+                <Car size={16} className="text-[#84cc16]" />
+                <h3 className="font-bold text-sm text-[#142216]">Vehicle Body Type *</h3>
+              </div>
+              <span className="text-[10px] font-bold text-red-600 uppercase">Required</span>
+            </div>
+
+            {/* Saved Cars Quick Select */}
+            {savedCars.length > 0 && (
+              <div>
+                <span className="text-xs font-semibold text-[#526353] block mb-1.5 flex items-center gap-1">
+                  <Bookmark size={12} className="text-[#84cc16]" />
+                  <span>Choose from Saved Cars:</span>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {savedCars.map((sc) => {
+                    const isSelected = selectedSavedCarId === sc.id
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => handleSelectSavedCar(sc)}
+                        className={`liquid-pill-opt !py-1.5 !px-3 text-xs flex items-center gap-1.5 ${isSelected ? 'active' : 'inactive'
+                          }`}
+                      >
+                        <Car size={13} />
+                        <span>{sc.name}</span>
+                        <span className="text-[10px] opacity-75 capitalize">({sc.type})</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Visual Body Type Cards with High-Quality Car Vector Images */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {VEHICLE_BODY_TYPES.map((bt) => {
+                const isSelected = carType === bt.type
+                return (
+                  <button
+                    key={bt.type}
+                    type="button"
+                    onClick={() => {
+                      setCarType(bt.type)
+                      setSelectedSavedCarId(null)
+                    }}
+                    className={`rounded-2xl p-2.5 border text-left transition-all cursor-pointer relative overflow-hidden group ${isSelected
+                      ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-md ring-2 ring-[#daf83c]'
+                      : 'bg-white/60 hover:bg-white/80 border-white text-[#526353]'
+                      }`}
+                  >
+                    {isSelected && (
+                      <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#84cc16] text-[#15220f] flex items-center justify-center shadow-xs">
+                        <Check size={11} strokeWidth={3} />
+                      </div>
+                    )}
+
+                    <div className="w-full h-14 flex items-center justify-center mb-1">
+                      {bt.renderImage(isSelected)}
+                    </div>
+
+                    <div className="pt-1 border-t border-white/60">
+                      <p className="font-bold text-xs text-[#142216]">{bt.label}</p>
+                      <div className="flex items-center justify-between text-[10px] text-[#526353] mt-0.5">
+                        <span>{bt.seats}</span>
+                        <span className="opacity-75">{bt.subtitle}</span>
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Car Name / Model input with quick suggestions */}
+            <div>
+              <label htmlFor="car-name-input" className="text-xs font-semibold text-[#526353] block mb-1">
+                Car Model / Name *
+              </label>
+              <input
+                id="car-name-input"
+                className="input-field text-xs"
+                placeholder="e.g. Toyato - Glanza"
+                value={carName}
+                onChange={(e) => {
+                  setCarName(e.target.value)
+                  setSelectedSavedCarId(null)
+                }}
+                required
+              />
+
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {CAR_MODEL_SUGGESTIONS.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => {
+                      setCarName(sug)
+                      setSelectedSavedCarId(null)
+                    }}
+                    className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/70 hover:bg-white text-[#142216] font-medium border border-white/80 shadow-2xs cursor-pointer transition-all active:scale-95"
+                  >
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Fuel & Transmission */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="text-xs font-semibold text-[#526353] block mb-1">
+                  Fuel Type
+                </label>
+                <select
+                  value={fuelType}
+                  onChange={(e) => setFuelType(e.target.value as FuelType)}
+                  className="w-full bg-white/80 text-xs font-bold rounded-2xl px-3 py-2 border border-white outline-none text-[#142216]"
+                >
+                  {FUEL_TYPES.map((ft) => (
+                    <option key={ft.type} value={ft.type}>
+                      {ft.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#526353] block mb-1">
+                  Transmission
+                </label>
+                <select
+                  value={transmission}
+                  onChange={(e) => setTransmission(e.target.value as Transmission)}
+                  className="w-full bg-white/80 text-xs font-bold rounded-2xl px-3 py-2 border border-white outline-none text-[#142216]"
+                >
+                  {TRANSMISSIONS.map((tr) => (
+                    <option key={tr.type} value={tr.type}>
+                      {tr.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Save car for future */}
+            <div className="pt-2 border-t border-white/60">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-[#142216]">
+                <input
+                  type="checkbox"
+                  checked={saveThisCar}
+                  onChange={(e) => setSaveThisCar(e.target.checked)}
+                  className="rounded text-[#84cc16] focus:ring-0 w-4 h-4 cursor-pointer"
+                />
+                <span>Save this vehicle to profile for future bookings</span>
+              </label>
+            </div>
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              8. FARE SUMMARY: EXACTLY 4 LINES AS INSTRUCTED
+                 - Driver fare
+                 - Application fee: ₹49
+                 - Secure fee: ₹29
+                 - Convenience fee: ₹19
+                 - Total payable = driver fare + ₹97
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3">
+            <div className="flex justify-between items-center border-b border-white/60 pb-2">
+              <div className="flex items-center gap-2">
+                <Receipt size={16} className="text-[#84cc16]" />
+                <h3 className="font-bold text-sm text-[#142216]">Fare Summary</h3>
+              </div>
+              <span className="text-xs font-bold text-[#526353]">
+                {subTripMode === 'one_way' ? 'Hourly Duty' : 'Daily Duty'}
+              </span>
+            </div>
+
+            {/* Exact fee lines */}
+            <div className="space-y-2 text-xs">
+              {/* 1. Driver fare */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[#142216] font-bold block">Driver Fare</span>
+                  <span className="text-[10px] text-[#526353] font-mono">
+                    {driverFareFormula}
+                  </span>
+                </div>
+                <span className="font-bold text-sm text-[#142216]">₹{driverFare}</span>
+              </div>
+
+              {/* 2. Application fee */}
+              <div className="flex items-center justify-between text-[#526353]">
+                <span>Application Fee</span>
+                <span className="font-semibold text-[#142216]">₹{applicationFee}</span>
+              </div>
+
+              {/* 3. Secure fee */}
+              <div className="flex items-center justify-between text-[#526353]">
+                <span>Secure Fee</span>
+                <span className="font-semibold text-[#142216]">₹{secureFee}</span>
+              </div>
+
+              {/* 4. Convenience fee */}
+              <div className="flex items-center justify-between text-[#526353]">
+                <span>Convenience Fee</span>
+                <span className="font-semibold text-[#142216]">₹{convenienceFee}</span>
+              </div>
+
+              {/* 5. Total payable */}
+              <div className="pt-2 border-t border-[#142216]/15 flex items-baseline justify-between">
+                <div>
+                  <span className="font-bold text-sm text-[#142216]">Total Payable:</span>
+                  <span className="text-[10px] text-[#526353] block">
+                    Driver fare + ₹97 fees
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-2xl font-extrabold font-editorial text-[#142216]">
+                    ₹{totalPayable}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Informational callout on One Way trips: Driver return transport is NOT included in fare */}
+            {subTripMode === 'one_way' && (
+              <div
+                id="fare-notice-return-transport"
+                className="p-3 rounded-2xl bg-amber-500/10 border border-amber-300/70 flex items-start gap-2.5"
+              >
+                <Bus size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-[#142216]">
+                    Driver Return Transport: Not Included in Fare
+                  </p>
+                  <p className="text-[11px] text-[#526353] leading-relaxed">
+                    This fare covers driving your vehicle one way to the destination only. Since the driver needs to return to their place after the drop, the vehicle owner must arrange or book the driver's return transport on their own.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ══════════════════════════════════════════════════════════════
+              9. OWNER OBLIGATIONS & MANDATORY ACKNOWLEDGEMENT
+             ══════════════════════════════════════════════════════════════ */}
+          <div className="glass !p-4 space-y-3">
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-300/60 flex items-start gap-2.5">
+              <Utensils size={18} className="text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-bold text-xs text-[#142216]">Owner Obligation: Meals</h4>
+                <p className="text-xs text-[#526353] mt-0.5 leading-relaxed">
+                  Driver meals must be provided by the vehicle owner during the duty period.
+                </p>
+              </div>
+            </div>
+
+            {durationDays > 1 && subTripMode === 'round_trip' && (
+              <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-300/60 flex items-start gap-2.5">
+                <Home size={18} className="text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="font-bold text-xs text-[#142216]">Driver Rest / Shelter Area</h4>
+                  <p className="text-xs text-[#526353] mt-0.5 leading-relaxed">
+                    Recommended: Provide safe rest area or allowance for outstation overnight stays.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Meals Acknowledgement Checkbox */}
+            <div className="p-3 rounded-2xl bg-white/70 border border-amber-300/80 shadow-xs">
+              <label
+                id="label-meals-acknowledgement"
+                className="flex items-start gap-3 cursor-pointer select-none"
+              >
+                <input
+                  id="checkbox-meals-acknowledged"
+                  type="checkbox"
+                  checked={mealsAcknowledged}
+                  onChange={(e) => setMealsAcknowledged(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer shrink-0"
+                  required
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-[#142216] leading-snug">
+                    "{T.mealsAcknowledgementCheckbox}"
+                  </p>
+                  <p className="text-[10px] text-[#526353] mt-0.5">
+                    Required to confirm booking. Driver meals will be provided directly by you.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {/* Driver Return Transport Obligation & Mandatory Checkbox for One Way Trips */}
+            {subTripMode === 'one_way' && (
+              <>
+                <div
+                  id="card-return-transport-obligation"
+                  className="p-3 rounded-2xl bg-amber-500/10 border border-amber-300/70 flex items-start gap-2.5"
+                >
+                  <Bus size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="font-bold text-xs text-[#142216]">
+                        Owner Obligation: Driver Return Transport
+                      </h4>
+                      <span className="badge text-[9px] bg-amber-100 text-amber-800 border-amber-300 font-bold">
+                        Mandatory
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#526353] mt-0.5 leading-relaxed">
+                      On one-way trips, after the driver drops you at the drop location, they need to return to their place. The owner takes responsibility to book or arrange transport on their own — this is <strong>not included in the driver fare</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-white/70 border border-amber-300/80 shadow-xs">
+                  <label
+                    id="label-return-transport-acknowledgement"
+                    className="flex items-start gap-3 cursor-pointer select-none"
+                  >
+                    <input
+                      id="checkbox-return-transport-acknowledged"
+                      type="checkbox"
+                      checked={returnTransportAcknowledged}
+                      onChange={(e) => setReturnTransportAcknowledged(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer shrink-0"
+                      required
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-[#142216] leading-snug">
+                        "{T.returnTransportCheckbox}"
+                      </p>
+                      <p className="text-[10px] text-[#526353] mt-0.5">
+                        Required for one-way trips. Driver return transport must be arranged by the owner.
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Form Notes */}
+          <div>
+            <label htmlFor="booking-notes" className="input-label ml-1">
+              Special Instructions / Notes (Optional)
+            </label>
+            <textarea
+              id="booking-notes"
+              rows={2}
+              className="input-field text-xs resize-none"
+              placeholder="e.g. Please come on time, Thankyou…"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+
+          {/* Form-Level Confirm & Book Now button */}
+          <div className="pt-2">
+            <button
+              type="submit"
+              id="btn-book-now"
+              className="btn-brand"
+              disabled={loading || !isFormValid}
+            >
+              {loading ? (
+                <div className="w-5 h-5 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
+              ) : (
+                <>
+                  <span>Confirm & {T.bookNow} (₹{totalPayable})</span>
+                  <ArrowRight size={18} />
+                </>
+              )}
+            </button>
+            {!isFormValid && (
+              <p className="text-[11px] text-amber-800 text-center mt-2 flex items-center justify-center gap-1 font-semibold">
+                <AlertCircle size={13} />
+                <span>
+                  {subTripMode === 'one_way' && !returnTransportAcknowledged
+                    ? 'Fill required fields & acknowledge meals and driver return transport'
+                    : 'Fill required fields & acknowledge driver meals to book'}
+                </span>
+              </p>
+            )}
+          </div>
+        </form>
+      </div>
+
+      <BottomNav />
+    </div>
+  )
+}

@@ -1,0 +1,125 @@
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/hooks/useAuth'
+import { usePendingDrivers } from '@/hooks/useDrivers'
+import { useAllBookings } from '@/hooks/useBookings'
+import { T } from '@/constants/text'
+import { Header } from '@/components/layout/Header'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt } from 'lucide-react'
+
+export default function AdminDashboardPage() {
+  const navigate = useNavigate()
+  const { userDoc } = useAuth()
+  const { drivers: pendingDrivers } = usePendingDrivers()
+  const { bookings } = useAllBookings()
+
+  const stats = [
+    { label: 'Total Bookings', value: bookings.length, icon: <BookOpen size={18} />, tag: 'All' },
+    { label: 'Pending Drivers', value: pendingDrivers.length, icon: <AlertCircle size={18} />, tag: 'Review' },
+    { label: 'Completed Rides', value: bookings.filter(b => b.status === 'completed').length, icon: <CheckCircle2 size={18} />, tag: 'Success' },
+    { label: 'Active Bookings', value: bookings.filter(b => ['open','booked','started'].includes(b.status)).length, icon: <TrendingUp size={18} />, tag: 'Live' },
+  ]
+
+  return (
+    <div className="page">
+      <Header title={T.adminDashboard} showLogout />
+      
+      <div className="page-content px-4 py-3">
+        {/* Admin Header */}
+        <div className="glass !p-4 mb-4">
+          <p className="text-[#142216] font-bold text-base">
+            Admin Console
+          </p>
+          <p className="text-xs text-[#526353] mt-0.5">
+            Logged in as {userDoc?.name || 'Administrator'}
+          </p>
+        </div>
+
+        {/* Stats Grid */}
+        <div className="grid grid-cols-2 gap-3 mb-6">
+          {stats.map((s) => (
+            <div key={s.label} className="glass !p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-2">
+                <div className="liquid-icon-bubble !w-8 !h-8">
+                  {s.icon}
+                </div>
+                <span className="badge badge-open text-[9px] !py-0.5 !px-2">
+                  {s.tag}
+                </span>
+              </div>
+              <p className="text-2xl font-extrabold font-editorial text-[#142216]">{s.value}</p>
+              <p className="text-[11px] font-semibold text-[#526353] mt-0.5">{s.label}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Quick Actions */}
+        <div className="flex items-center justify-between mb-3 px-1">
+          <p className="text-xs font-bold text-[#1f3021] uppercase tracking-wider">
+            Management
+          </p>
+          <span className="text-[11px] text-[#526353]">Quick links</span>
+        </div>
+
+        <div className="space-y-2.5">
+          {[
+            {
+              label: T.pendingDrivers,
+              count: pendingDrivers.length,
+              path: '/admin/drivers',
+              icon: <Users size={18} />,
+              urgent: pendingDrivers.length > 0,
+            },
+            {
+              label: T.allBookings,
+              count: bookings.length,
+              path: '/admin/bookings',
+              icon: <BookOpen size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Fees & Taxes Settings',
+              count: 'Live GST & Charges',
+              path: '/admin/fees',
+              icon: <Receipt size={18} />,
+              urgent: false,
+            },
+          ].map((item) => (
+            <button
+              key={item.path}
+              id={`admin-nav-${item.label.replace(/\s/g, '-').toLowerCase()}`}
+              className="w-full flex items-center gap-3.5 p-3.5 rounded-3xl text-left transition-all border border-white/90 hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+              style={{
+                background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(240, 248, 242, 0.5) 100%)',
+                backdropFilter: 'blur(20px)',
+                boxShadow: '0 4px 14px rgba(70, 95, 80, 0.08), inset 0 1.5px 2px #fff',
+              }}
+              onClick={() => navigate(item.path)}
+            >
+              <div className="liquid-icon-bubble">
+                {item.icon}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold text-[#142216]">{item.label}</p>
+                <p className="text-xs text-[#526353]">{item.count} total</p>
+              </div>
+              {item.urgent && typeof item.count === 'number' && item.count > 0 && (
+                <span
+                  className="text-xs font-bold px-2.5 py-0.5 rounded-full shadow-sm"
+                  style={{
+                    background: 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)',
+                    color: '#15220f',
+                  }}
+                >
+                  {item.count} new
+                </span>
+              )}
+              <ChevronRight size={18} className="text-[#6e806f]" />
+            </button>
+          ))}
+        </div>
+      </div>
+      <BottomNav />
+    </div>
+  )
+}

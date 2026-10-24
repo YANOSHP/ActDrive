@@ -1,0 +1,968 @@
+import { useState, useEffect } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { useAuth } from '@/hooks/useAuth'
+import {
+  useBooking,
+  updateBookingStatus,
+  getBookingPrivate,
+  rateDriver,
+  extendBooking,
+  shortenBooking,
+} from '@/hooks/useBookings'
+import { calculateExtensionPrice, PRICING } from '@/config/pricing'
+import { T } from '@/constants/text'
+import { Header } from '@/components/layout/Header'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { StatusBadge } from '@/components/booking/StatusBadge'
+import { BookingPrivate, TripType, UserDoc } from '@/types'
+import { useDriverProfile } from '@/hooks/useDrivers'
+import { fetchSupabaseUser } from '@/services/supabaseService'
+import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import toast from 'react-hot-toast'
+import {
+  Phone,
+  X,
+  Star,
+  Calendar,
+  Clock,
+  Car,
+  Fuel,
+  Compass,
+  ArrowRightLeft,
+  Sparkles,
+  AlertTriangle,
+  History,
+  CheckCircle2,
+  MapPin,
+  Utensils,
+  Home,
+  Tag,
+  FileText,
+  Bus,
+  ShieldCheck,
+  User,
+} from 'lucide-react'
+
+// ─── Confirm Cancel Modal ────────────────────────────────────────────────────
+function ConfirmModal({
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  message: string
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-8"
+      style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
+        <p className="text-[#142216] font-bold text-center text-base mb-6">{message}</p>
+        <div className="flex gap-3">
+          <button id="btn-confirm-no" className="btn-liquid-glass flex-1" onClick={onCancel}>
+            {T.no}
+          </button>
+          <button id="btn-confirm-yes" className="btn-danger flex-1" onClick={onConfirm}>
+            {T.yes}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Rating Modal ────────────────────────────────────────────────────────────
+function RatingModal({
+  onSubmit,
+  onCancel,
+}: {
+  onSubmit: (r: number) => void
+  onCancel: () => void
+}) {
+  const [rating, setRating] = useState(0)
+  const [hover, setHover] = useState(0)
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-8"
+      style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
+        <h3 className="text-[#142216] font-bold text-center text-xl font-editorial mb-1">
+          {T.rateDriver}
+        </h3>
+        <p className="text-[#526353] text-xs text-center mb-6">How was your journey experience?</p>
+        <div className="flex justify-center gap-2 mb-6">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <button
+              key={star}
+              type="button"
+              className="star-btn cursor-pointer transition-transform hover:scale-110 active:scale-95"
+              id={`star-${star}`}
+              onClick={() => setRating(star)}
+              onMouseEnter={() => setHover(star)}
+              onMouseLeave={() => setHover(0)}
+            >
+              <Star
+                size={34}
+                className={
+                  star <= (hover || rating) ? 'text-amber-400 fill-amber-400' : 'text-[#8ea290]'
+                }
+              />
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-3">
+          <button className="btn-liquid-glass flex-1" onClick={onCancel}>
+            Skip
+          </button>
+          <button
+            id="btn-submit-rating"
+            className="btn-brand flex-1"
+            disabled={!rating}
+            onClick={() => onSubmit(rating)}
+          >
+            {T.submitRating}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Extend Trip Modal ───────────────────────────────────────────────────────
+function ExtendTripModal({
+  currentEnd,
+  tripType,
+  onConfirm,
+  onCancel,
+}: {
+  currentEnd: string
+  tripType: TripType
+  onConfirm: (params: {
+    newEnd: string
+    extraFare: number
+    extraDriverPay: number
+    reason?: string
+    forceReassign?: boolean
+  }) => Promise<{ success: boolean; conflict?: boolean; message?: string }>
+  onCancel: () => void
+}) {
+  const currentEndDate = currentEnd.split('T')[0]
+  const currentEndTime = currentEnd.includes('T') ? currentEnd.split('T')[1].slice(0, 5) : '18:00'
+
+  // Default +1 day
+  const defaultNextDay = new Date(currentEndDate)
+  defaultNextDay.setDate(defaultNextDay.getDate() + 1)
+  const defaultNewDateStr = defaultNextDay.toISOString().split('T')[0]
+
+  const [newDate, setNewDate] = useState(defaultNewDateStr)
+  const [newTime, setNewTime] = useState(currentEndTime)
+  const [reason, setReason] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [conflictPrompt, setConflictPrompt] = useState<string | null>(null)
+
+  // Calculate extra days
+  const oldMs = new Date(`${currentEndDate}T${currentEndTime}`).getTime()
+  const newMs = new Date(`${newDate}T${newTime}`).getTime()
+  const diffDays = Math.max(1, Math.round((newMs - oldMs) / (1000 * 60 * 60 * 24)))
+
+  const { extraFare, extraDriverPay } = calculateExtensionPrice(tripType, diffDays)
+
+  const handleSubmit = async (forceReassign = false) => {
+    if (newMs <= oldMs) {
+      toast.error('New return date & time must be after the current schedule')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await onConfirm({
+        newEnd: `${newDate}T${newTime}`,
+        extraFare,
+        extraDriverPay,
+        reason,
+        forceReassign,
+      })
+
+      if (!res.success && res.conflict) {
+        setConflictPrompt(res.message || 'Driver has a conflicting booking.')
+      } else if (res.success) {
+        toast.success(forceReassign ? 'Trip extended & reassigned to open pool!' : 'Trip extended successfully!')
+        onCancel()
+      }
+    } catch {
+      toast.error(T.errorGeneric)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-8"
+      style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
+    >
+      <div className="glass !p-5 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200 space-y-4">
+        {conflictPrompt ? (
+          // Driver Conflict resolution options
+          <div className="space-y-3.5 text-center">
+            <div className="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center mx-auto text-amber-700">
+              <AlertTriangle size={24} />
+            </div>
+            <h3 className="font-bold text-base text-[#142216]">Driver Unavailable for Extension</h3>
+            <p className="text-xs text-[#526353] leading-relaxed">
+              {conflictPrompt}
+            </p>
+
+            <div className="space-y-2 pt-2">
+              <button
+                type="button"
+                className="btn-brand text-xs font-bold"
+                disabled={loading}
+                onClick={() => handleSubmit(true)}
+              >
+                Reassign Another Driver & Extend (+₹{extraFare})
+              </button>
+              <button
+                type="button"
+                className="btn-liquid-glass text-xs font-bold"
+                onClick={onCancel}
+              >
+                Keep Original Dates
+              </button>
+            </div>
+          </div>
+        ) : (
+          // Standard Extension Form
+          <>
+            <div className="flex items-center justify-between border-b border-white/60 pb-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles size={16} className="text-[#84cc16]" />
+                <h3 className="font-bold text-base text-[#142216]">Extend Your Trip</h3>
+              </div>
+              <button
+                onClick={onCancel}
+                className="liquid-bubble-btn !w-7 !h-7 text-[#6e806f]"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="text-xs text-[#526353] leading-relaxed">
+              Need to stay longer? Extend your return date. Your assigned driver will be notified in real-time.
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[10px] font-bold text-[#526353] block mb-1">
+                  New Return Date
+                </label>
+                <input
+                  type="date"
+                  min={currentEndDate}
+                  value={newDate}
+                  onChange={(e) => setNewDate(e.target.value)}
+                  className="input-field !min-h-0 !py-2 !px-3 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-[#526353] block mb-1">
+                  New Return Time
+                </label>
+                <input
+                  type="time"
+                  value={newTime}
+                  onChange={(e) => setNewTime(e.target.value)}
+                  className="input-field !min-h-0 !py-2 !px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-[#526353] block mb-1">
+                Reason / Note for Driver (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g., Client meeting extended by 1 day"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="input-field !min-h-0 !py-2 !px-3 text-xs"
+              />
+            </div>
+
+            {/* Additional fare breakdown */}
+            <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
+              <div>
+                <p className="text-[11px] text-[#526353]">Additional Period</p>
+                <p className="text-sm font-bold text-[#142216]">
+                  +{diffDays} Day{diffDays > 1 ? 's' : ''}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] text-[#526353]">Additional Fare</p>
+                <p className="text-lg font-bold font-editorial text-[#2b3e02]">
+                  +₹{extraFare}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                className="btn-liquid-glass flex-1 !py-2.5 text-xs font-bold"
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-brand flex-1 !py-2.5 text-xs font-bold"
+                disabled={loading}
+                onClick={() => handleSubmit(false)}
+              >
+                {loading ? 'Checking…' : 'Confirm & Extend'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── Main Page ───────────────────────────────────────────────────────────────
+export default function OwnerBookingDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const { booking, loading } = useBooking(id)
+  const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
+  const [actionLoading, setActionLoading] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
+  const [showRating, setShowRating] = useState(false)
+  const [showExtendModal, setShowExtendModal] = useState(false)
+
+  const { driver: driverProfile } = useDriverProfile(booking?.driverId)
+  const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
+
+  useEffect(() => {
+    if (booking?.driverId) {
+      fetchSupabaseUser(booking.driverId).then(setDriverUser)
+    }
+  }, [booking?.driverId])
+
+  useEffect(() => {
+    if (booking?.id && booking.ownerId === user?.uid) {
+      getBookingPrivate(booking.id).then(setPrivateDetails)
+    }
+  }, [booking, user?.uid])
+
+  useEffect(() => {
+    if (booking?.status === 'completed' && !booking.rating) {
+      setShowRating(true)
+    }
+  }, [booking?.status, booking?.rating])
+
+  const handleCancel = async () => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      await updateBookingStatus(id, 'cancelled')
+      toast.success('Booking cancelled.')
+    } catch {
+      toast.error(T.errorGeneric)
+    } finally {
+      setActionLoading(false)
+      setShowConfirm(false)
+    }
+  }
+
+  const handleRate = async (rating: number) => {
+    if (!booking) return
+    setShowRating(false)
+    try {
+      await rateDriver(booking.id, booking.driverId!, rating)
+      toast.success('Rating submitted. Thank you!')
+    } catch {
+      toast.error(T.errorGeneric)
+    }
+  }
+
+  const handleConfirmExtension = async (params: {
+    newEnd: string
+    extraFare: number
+    extraDriverPay: number
+    reason?: string
+    forceReassign?: boolean
+  }) => {
+    if (!id) return { success: false }
+    return await extendBooking(id, {
+      newEndDatetime: params.newEnd,
+      additionalFare: params.extraFare,
+      additionalDriverPay: params.extraDriverPay,
+      reason: params.reason,
+      forceReassign: params.forceReassign,
+    })
+  }
+
+  if (loading) {
+    return (
+      <div className="page">
+        <Header title="Booking Details" showBack />
+        <div className="page-content px-4 py-20 flex flex-col items-center justify-center text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-[#15220f]/30 border-t-[#15220f] animate-spin mb-3" />
+          <p className="text-sm font-bold text-[#142216]">Loading booking details…</p>
+          <p className="text-xs text-[#526353] mt-1">Please wait while we retrieve the booking information</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!booking) {
+    return (
+      <div className="page">
+        <Header title="Booking Details" showBack />
+        <div className="page-content flex items-center justify-center py-20 px-4">
+          <div className="glass p-6 text-center">
+            <p className="text-[#526353]">Booking not found.</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const isOneWay = Boolean(
+    booking.subTripMode === 'one_way' ||
+    booking.tripType === 'one_way' ||
+    booking.returnTransportAcknowledged ||
+    (booking.drop && booking.pickup && booking.drop.address && booking.drop.address !== booking.pickup.address && booking.tripType !== 'round_trip')
+  )
+  const isRoundTrip = !isOneWay
+  const canCancel = booking.status === 'open' || booking.status === 'booked'
+  const canExtend = isRoundTrip && (booking.status === 'booked' || booking.status === 'started')
+
+  const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+
+  const endDateStr = booking.endDatetime
+    ? new Date(booking.endDatetime).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    : null
+
+  return (
+    <div className="page">
+      <Header title="Booking Details" showBack />
+
+      <div className="page-content px-4 py-3 space-y-4">
+        {/* Status Capsule Header with Trip Type and Extended Badge */}
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <StatusBadge status={booking.status} />
+            <span className="badge badge-open text-[10px] flex items-center gap-1">
+              {isRoundTrip ? <ArrowRightLeft size={10} /> : <Compass size={10} />}
+              <span>{isRoundTrip ? 'Round Trip' : 'One Way'}</span>
+            </span>
+            <span className="badge text-[10px] bg-white/80 text-[#142216] border-white shadow-2xs font-bold">
+              {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+            </span>
+            {booking.isExtended && (
+              <span className="badge badge-completed text-[10px] animate-pulse">
+                {T.tripExtended}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[#526353] font-mono">ID: {booking.id.slice(0, 8)}…</p>
+        </div>
+
+        {/* Route Card */}
+        <div className="glass space-y-3">
+          <div className="flex gap-3">
+            <div className="flex flex-col items-center gap-1 pt-1">
+              <div className="w-3 h-3 rounded-full bg-[#daf83c] border border-white shadow-xs" />
+              <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+              <div className="w-3 h-3 rounded-full bg-emerald-600 border border-white shadow-xs" />
+            </div>
+            <div className="flex-1 space-y-3">
+              <div>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">{T.pickupAddress}</p>
+                <p className="text-[#142216] font-semibold text-sm">
+                  {privateDetails ? privateDetails.pickupAddress : booking.pickupArea}
+                </p>
+                {privateDetails?.landmark && (
+                  <p className="text-[11px] text-[#6e806f] mt-0.5">
+                    Landmark: {privateDetails.landmark}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">{T.dropoffAddress}</p>
+                <p className="text-[#142216] font-semibold text-sm">
+                  {isRoundTrip
+                    ? 'Return to pickup location'
+                    : privateDetails?.dropoffAddress || booking.dropoffArea}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Trip Schedule & Extension Info */}
+        <div className="glass space-y-2.5">
+          <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+            <span className="text-[#526353] flex items-center gap-1">
+              <Calendar size={13} />
+              <span>Start Date & Time</span>
+            </span>
+            <span className="text-[#142216] font-semibold">
+              {formatDate(booking.date)} · {formatTime12h(booking.time)}
+            </span>
+          </div>
+
+          {isRoundTrip && (booking.endDatetime || endDateStr) && (
+            <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+              <span className="text-[#526353] flex items-center gap-1">
+                <Clock size={13} />
+                <span>Return Date & Time</span>
+              </span>
+              <span className="text-[#142216] font-semibold">
+                {formatDateTime12h(booking.endDatetime)}
+              </span>
+            </div>
+          )}
+
+          <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
+            <span className="text-[#526353]">Duration</span>
+            <span className="text-[#142216] font-semibold">
+              {isRoundTrip
+                ? `${booking.durationDays || 1} Days`
+                : `${booking.durationHours || 2} Hours`}
+            </span>
+          </div>
+
+          <div className="flex justify-between items-center text-sm py-1">
+            <span className="text-[#526353] flex items-center gap-1">
+              <Car size={13} />
+              <span>Car Details</span>
+            </span>
+            <span className="text-[#142216] font-semibold capitalize">
+              {booking.car?.name || booking.carType} · {booking.car?.fuelType || 'Petrol'} ·{' '}
+              {booking.transmission}
+            </span>
+          </div>
+        </div>
+
+        {/* Extension History Log (if trip was extended) */}
+        {booking.extensions && booking.extensions.length > 0 && (
+          <div className="glass !p-4 space-y-2.5">
+            <div className="flex items-center gap-1.5 border-b border-white/60 pb-2">
+              <History size={15} className="text-[#84cc16]" />
+              <h4 className="text-xs font-bold text-[#142216]">Extension History</h4>
+            </div>
+
+            <div className="space-y-2">
+              {booking.extensions.map((ext, idx) => (
+                <div
+                  key={ext.id || idx}
+                  className="p-2.5 rounded-2xl bg-white/70 border border-white text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between font-bold text-[#142216]">
+                    <span>Extension #{idx + 1}</span>
+                    <span className="text-[#2b3e02] font-editorial">+₹{ext.extraFare}</span>
+                  </div>
+                  <p className="text-[11px] text-[#526353]">
+                    New return: {formatDateTime12h(ext.newEnd)}
+                  </p>
+                  {ext.reason && (
+                    <p className="text-[10px] text-[#6e806f] italic">"{ext.reason}"</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Full Driver Details Card (when booked/active) */}
+        {booking.driverName && (
+          <div className="glass !p-4 space-y-3 border-emerald-400/40 shadow-md">
+            <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+              <span className="text-xs text-[#526353] font-bold flex items-center gap-1.5">
+                <ShieldCheck size={15} className="text-emerald-700" />
+                <span>Assigned Driver Profile</span>
+              </span>
+              <span className="badge badge-completed text-[10px] font-bold flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span>Verified Driver</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="relative shrink-0">
+                {driverUser?.avatarUrl ? (
+                  <img
+                    src={driverUser.avatarUrl}
+                    alt={booking.driverName}
+                    className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-2xl bg-[#15220f] text-[#daf83c] flex items-center justify-center font-bold text-base shadow-xs">
+                    {booking.driverName.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#84cc16] border-2 border-white" />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <h3 className="text-sm font-bold text-[#142216] truncate">
+                  {booking.driverName}
+                </h3>
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  {/* Essential Rating */}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
+                    <Star size={10} className="fill-amber-500 text-amber-500" />
+                    <span>{driverProfile?.rating ?? 4.9}</span>
+                    <span className="text-[10px] text-[#526353] font-normal">
+                      ({driverProfile?.totalRides ?? 48} rides completed)
+                    </span>
+                  </span>
+
+                  {driverProfile?.licenceNumber && (
+                    <span className="text-[10px] text-[#526353] font-mono font-medium">
+                      DL: {driverProfile.licenceNumber}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Direct Contact Button */}
+            <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 flex items-center justify-center">
+                  <Phone size={13} />
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#526353]">Driver Mobile Number</p>
+                  <p className="text-xs font-bold text-[#142216]">{booking.driverPhone || 'Number available'}</p>
+                </div>
+              </div>
+
+              {booking.driverPhone && (
+                <a
+                  href={`tel:${booking.driverPhone}`}
+                  className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
+                >
+                  <Phone size={12} />
+                  <span>Call Driver</span>
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Total Driver Pay & Fare Summary Card */}
+        <div className="glass space-y-3">
+          <div className="flex justify-between items-center">
+            <div>
+              <p className="text-xs text-[#526353] font-medium">{T.fareCalculation}</p>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <p className="text-3xl font-extrabold font-editorial text-[#142216]">
+                  ₹{booking.fareSummary?.totalPayable || booking.totalPay || booking.driverPay || booking.price}
+                </p>
+                <span className="text-xs font-semibold text-[#526353]">
+                  {booking.fareSummary ? 'Total Payable' : 'Total Driver Pay'}
+                </span>
+              </div>
+            </div>
+            <div className="text-right">
+              {booking.tripType === 'local' && !booking.boardType ? (
+                <>
+                  <span className="badge badge-completed text-xs font-bold">
+                    ₹{booking.ratePerDay || 1300} / 12h
+                  </span>
+                  <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
+                    {booking.durationHours || 1} Hour{booking.durationHours === 1 ? '' : 's'}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <span className="badge badge-completed text-xs font-bold">
+                    ₹{booking.ratePerDay || 1500}/day
+                  </span>
+                  {booking.boardType && (
+                    <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
+                      {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="border-t border-white/60 pt-2 text-xs space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[#526353]">Driver Fare:</span>
+              <span className="font-bold text-[#142216] font-mono">
+                {(booking.fareSummary as any)?.formula ||
+                  (booking.tripType === 'local'
+                    ? `₹${booking.ratePerDay || 1300}/12h × ${booking.durationHours || 1}h = ₹${booking.driverPay || booking.totalPay || 108}`
+                    : `₹${booking.ratePerDay || 1500}/day × ${booking.days || 1} day(s) = ₹${booking.totalPay || booking.price}`)}
+              </span>
+            </div>
+
+            {/* If fareSummary with simplified 3 fees exists */}
+            {booking.fareSummary && ((booking.fareSummary as any).applicationFee !== undefined) && (
+              <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between text-[#526353]">
+                  <span>Application Fee:</span>
+                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).applicationFee}</span>
+                </div>
+                <div className="flex items-center justify-between text-[#526353]">
+                  <span>Secure Fee:</span>
+                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).secureFee}</span>
+                </div>
+                <div className="flex items-center justify-between text-[#526353]">
+                  <span>Convenience Fee:</span>
+                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).convenienceFee}</span>
+                </div>
+              </div>
+            )}
+
+            {/* If detailed fare breakdown exists */}
+            {booking.fareBreakdown && booking.fareBreakdown.length > 0 && (
+              <div className="pt-1 border-t border-white/40 space-y-1">
+                {booking.fareBreakdown
+                  .filter((item) => item.key !== 'base_fare')
+                  .map((item) => (
+                    <div key={item.key} className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#526353]">{item.label}:</span>
+                      {item.asActual ? (
+                        <span className="badge bg-slate-200/80 text-slate-700 text-[9px]">
+                          As actual
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-semibold ${item.isDeduction ? 'text-emerald-700' : 'text-[#142216]'
+                            }`}
+                        >
+                          {item.isDeduction ? '-' : '+'}₹{item.amount}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] text-[#526353] pt-1 border-t border-white/40">
+              <span className="flex items-center gap-1">
+                <Clock size={11} className="text-[#84cc16]" />
+                <span>Duty Limit:</span>
+              </span>
+              <span className="font-semibold text-[#142216]">12 hours per day</span>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-[#526353]">
+              <span>Overtime Policy:</span>
+              <span className="font-semibold text-[#142216]">
+                {booking.overtimeRuleApplied || T.overtimeAsPerAgreement}
+              </span>
+            </div>
+
+            {/* Note if one-way trip */}
+            {isOneWay && (
+              <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-300/70 text-[11px] text-[#526353] flex items-start gap-2 pt-2 mt-1">
+                <Bus size={14} className="text-amber-700 shrink-0 mt-0.5" />
+                <span className="leading-snug">
+                  <strong className="text-[#142216]">Driver Return Transport:</strong> Not included in this fare. On one-way trips, the vehicle owner is responsible for booking or arranging the driver's return travel.
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Owner Obligations & Shelter Recommendation Cards */}
+        <div className="space-y-3">
+          {/* Obligation: Driver Meals (ALWAYS SHOWN) */}
+          <div
+            id="detail-card-meals"
+            className="rounded-3xl p-3.5 border transition-all relative overflow-hidden"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(254, 249, 235, 0.9) 100%)',
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+            }}
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-300 flex items-center justify-center shrink-0 text-amber-700">
+                <Utensils size={16} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between mb-0.5">
+                  <h4 className="font-bold text-xs text-[#142216]">Driver Meals Obligation</h4>
+                  <span className="badge text-[9px] bg-amber-100 text-amber-800 border-amber-300 font-bold">
+                    Agreed by Owner
+                  </span>
+                </div>
+                <p className="text-xs text-[#142216] font-semibold leading-relaxed">
+                  "{T.driverMealsObligation}"
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Obligation: Driver Return Transport (One-Way Trips) */}
+          {isOneWay && (
+            <div
+              id="detail-card-return-transport"
+              className="rounded-3xl p-3.5 border transition-all relative overflow-hidden"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(254, 249, 235, 0.9) 100%)',
+                borderColor: 'rgba(245, 158, 11, 0.35)',
+              }}
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-300 flex items-center justify-center shrink-0 text-amber-700">
+                  <Bus size={16} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between mb-0.5">
+                    <h4 className="font-bold text-xs text-[#142216]">Driver Return Transport</h4>
+                    <span className="badge text-[9px] bg-amber-100 text-amber-800 border-amber-300 font-bold">
+                      Owner Responsibility
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#142216] font-semibold leading-relaxed">
+                    On this one-way trip, you are responsible for booking or arranging the driver's return travel from the drop location at your own cost. This is not included in the driver fare.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Shelter Recommendation (shown for multi-day long trips) */}
+          {(booking.shelterNoteShown || (booking.tripType === 'long' && (booking.days || 1) > 1)) && (
+            <div
+              id="detail-card-shelter"
+              className="rounded-3xl p-3.5 border transition-all relative overflow-hidden"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(240, 250, 243, 0.9) 100%)',
+                borderColor: 'rgba(132, 204, 22, 0.35)',
+              }}
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-300 flex items-center justify-center shrink-0 text-emerald-700">
+                  <Home size={16} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between mb-0.5">
+                    <h4 className="font-bold text-xs text-[#142216]">Driver Rest / Shelter Area</h4>
+                    <span className="badge text-[9px] bg-emerald-100 text-emerald-800 border-emerald-300 font-bold">
+                      Recommendation
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#142216] font-semibold leading-relaxed">
+                    "{T.driverShelterRecommendation}"
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Rate Card Terms Reference */}
+          <div className="glass !p-3 flex items-center justify-between">
+            <span className="text-xs text-[#526353] flex items-center gap-1.5 font-medium">
+              <Tag size={13} className="text-[#84cc16]" />
+              <span>Standard Driver Rate Card applies</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/rates-and-terms')}
+              className="text-xs font-bold text-[#2b3e02] hover:underline"
+            >
+              View Rate Card
+            </button>
+          </div>
+        </div>
+
+        {/* Primary Action Buttons */}
+        <div className="space-y-3 pt-1 pb-20">
+          {/* Extend Trip button for Round Trips */}
+          {canExtend && (
+            <button
+              type="button"
+              id="btn-extend-trip"
+              onClick={() => setShowExtendModal(true)}
+              className="btn-brand"
+            >
+              <Sparkles size={18} />
+              <span>Extend Trip (Stay Longer)</span>
+            </button>
+          )}
+
+          {canCancel && (
+            <button
+              id="btn-owner-cancel"
+              className="btn-danger"
+              disabled={actionLoading}
+              onClick={() => setShowConfirm(true)}
+            >
+              <X size={18} />
+              {T.cancelBooking}
+            </button>
+          )}
+
+          {booking.status === 'completed' && !booking.rating && (
+            <button
+              id="btn-rate-driver"
+              className="btn-brand"
+              onClick={() => setShowRating(true)}
+            >
+              <Star size={18} />
+              {T.rateDriver}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Modals */}
+      {showExtendModal && (
+        <ExtendTripModal
+          currentEnd={booking.endDatetime || `${booking.date}T${booking.time}`}
+          tripType={booking.tripType}
+          onConfirm={handleConfirmExtension}
+          onCancel={() => setShowExtendModal(false)}
+        />
+      )}
+
+      {showConfirm && (
+        <ConfirmModal
+          message={T.confirmCancel}
+          onConfirm={handleCancel}
+          onCancel={() => setShowConfirm(false)}
+        />
+      )}
+
+      {showRating && (
+        <RatingModal onSubmit={handleRate} onCancel={() => setShowRating(false)} />
+      )}
+
+      <BottomNav />
+    </div>
+  )
+}

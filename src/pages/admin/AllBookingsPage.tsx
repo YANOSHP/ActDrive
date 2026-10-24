@@ -1,0 +1,493 @@
+import { useState } from 'react'
+import { useAllBookings } from '@/hooks/useBookings'
+import { T } from '@/constants/text'
+import { Header } from '@/components/layout/Header'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { StatusBadge } from '@/components/booking/StatusBadge'
+import { Booking, BookingStatus } from '@/types'
+import { PRICING } from '@/config/pricing'
+import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import {
+  Search,
+  MapPin,
+  Calendar,
+  Clock,
+  Car,
+  User,
+  Star,
+  ShieldCheck,
+  Phone,
+  Compass,
+  ArrowRightLeft,
+  X,
+  CreditCard,
+  FileText,
+  Bus,
+  Eye,
+} from 'lucide-react'
+
+const STATUS_FILTERS: (BookingStatus | 'all')[] = [
+  'all',
+  'open',
+  'booked',
+  'started',
+  'completed',
+  'cancelled',
+]
+
+export default function AllBookingsPage() {
+  const { bookings, loading } = useAllBookings()
+  const [filter, setFilter] = useState<BookingStatus | 'all'>('all')
+  const [search, setSearch] = useState('')
+  const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
+
+  const filtered = bookings
+    .filter((b) => filter === 'all' || b.status === filter)
+    .filter((b) => {
+      if (!search) return true
+      const s = search.toLowerCase()
+      return (
+        b.pickupArea.toLowerCase().includes(s) ||
+        b.dropoffArea.toLowerCase().includes(s) ||
+        b.city.toLowerCase().includes(s) ||
+        b.ownerName.toLowerCase().includes(s) ||
+        (b.driverName || '').toLowerCase().includes(s) ||
+        b.id.toLowerCase().includes(s)
+      )
+    })
+
+  return (
+    <div className="page pb-24">
+      <Header title={T.allBookings} showBack />
+
+      <div className="page-content px-4 py-3">
+        {/* Search - Liquid Capsule */}
+        <div className="liquid-capsule-input mb-4">
+          <div className="liquid-icon-bubble">
+            <Search size={17} />
+          </div>
+          <input
+            id="admin-search-bookings"
+            className="liquid-inner-input"
+            placeholder="Search area, city, owner, driver, or ID…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        {/* Filter Pills */}
+        <div className="flex gap-2 overflow-x-auto pb-3 mb-4 scrollbar-none">
+          {STATUS_FILTERS.map((s) => (
+            <button
+              key={s}
+              id={`filter-${s}`}
+              onClick={() => setFilter(s)}
+              className={`shrink-0 liquid-pill-opt capitalize ${filter === s ? 'active' : 'inactive'
+                }`}
+            >
+              {s === 'all' ? `All (${bookings.length})` : s}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
+            <div className="w-10 h-10 rounded-full border-2 border-[#15220f]/30 border-t-[#15220f] animate-spin mb-3" />
+            <p className="text-sm font-bold text-[#142216]">Loading all bookings…</p>
+            <p className="text-xs text-[#526353] mt-1">
+              Retrieving system-wide bookings and status history
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="glass flex flex-col items-center justify-center py-16 px-6 text-center">
+            <div
+              className="w-16 h-16 rounded-full flex items-center justify-center mb-3 border border-white/90 shadow-md"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(218, 248, 60, 0.35) 0%, rgba(255, 255, 255, 0.7) 100%)',
+              }}
+            >
+              <Search size={28} className="text-[#2b3e02]" />
+            </div>
+            <p className="text-[#142216] font-bold text-base mb-1">
+              {bookings.length === 0 ? 'No bookings yet' : 'No matching bookings'}
+            </p>
+            <p className="text-[#526353] text-xs max-w-xs">
+              {bookings.length === 0
+                ? 'Owner bookings created across India will appear here in real time.'
+                : 'Try adjusting your search query or status filter.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filtered.map((b) => {
+              const formattedDate = formatDate(b.date)
+              const formattedTime = formatTime12h(b.time)
+              const isRoundTrip = b.tripType === 'round_trip' || b.subTripMode === 'round_trip'
+
+              return (
+                <div
+                  key={b.id}
+                  className="card !p-4 space-y-3 cursor-pointer transition-all hover:shadow-md"
+                  onClick={() => setSelectedBooking(b)}
+                >
+                  {/* Route & Badges */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#142216]">
+                        <MapPin size={14} className="text-[#84cc16] shrink-0" />
+                        <span className="truncate">{b.pickupArea}</span>
+                        <span className="text-[#526353]">→</span>
+                        <span className="truncate text-[#38483a]">
+                          {isRoundTrip ? 'Return' : b.dropoffArea}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#526353] mt-0.5 ml-5">
+                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: {b.id.slice(0, 8)}…
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-1">
+                      <StatusBadge status={b.status} />
+                    </div>
+                  </div>
+
+                  {/* Date, Time with AM/PM, and Trip Mode */}
+                  <div className="grid grid-cols-3 gap-2 text-xs text-[#526353] pt-1 border-t border-white/60">
+                    <span className="flex items-center gap-1">
+                      <Calendar size={11} className="text-[#6e806f]" />
+                      <span>{formattedDate}</span>
+                    </span>
+                    <span className="flex items-center gap-1 font-semibold text-[#142216]">
+                      <Clock size={11} className="text-[#84cc16]" />
+                      <span>{formattedTime}</span>
+                    </span>
+                    <span className="flex items-center gap-1 capitalize">
+                      <Car size={11} className="text-[#6e806f]" />
+                      <span>{b.car?.name || b.carType}</span>
+                    </span>
+                  </div>
+
+                  {/* Owner & Driver Row */}
+                  <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <User size={13} className="text-[#526353] shrink-0" />
+                      <span className="truncate">
+                        Owner: <strong className="text-[#142216]">{b.ownerName}</strong>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {b.driverName ? (
+                        <span className="flex items-center gap-1 text-emerald-800 font-semibold text-[11px]">
+                          <ShieldCheck size={12} className="text-emerald-600" />
+                          <span>{b.driverName}</span>
+                          <span className="inline-flex items-center gap-0.5 px-1 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[9px] font-bold">
+                            <Star size={8} className="fill-amber-500 text-amber-500" />
+                            <span>4.9</span>
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-amber-800 font-medium text-[11px] bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-300">
+                          Awaiting Driver
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Price & View Details button */}
+                  <div className="flex items-center justify-between pt-1">
+                    <div>
+                      <span className="text-[10px] text-[#6e806f] block">Total Fare</span>
+                      <span className="text-base font-extrabold font-editorial text-[#142216]">
+                        {PRICING.currency}{b.price}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedBooking(b)
+                      }}
+                      className="btn-liquid-glass !py-1.5 !px-3 text-xs font-bold flex items-center gap-1"
+                    >
+                      <Eye size={13} className="text-[#84cc16]" />
+                      <span>View Full Details</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════
+            ADMIN RIDE DETAILS INSPECTION MODAL
+           ══════════════════════════════════════════════════════════════ */}
+        {selectedBooking && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center pb-19 p-1 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="glass-panel w-full sm:max-w-xl max-h-[100vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-4 border border-white shadow-2xl">
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-white/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded-full bg-[#15220f] text-[#daf83c] flex items-center justify-center">
+                    <Car size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#142216]">Trip Inspection</h3>
+                    <p className="text-[11px] text-[#526353]">ID: {selectedBooking.id}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={selectedBooking.status} />
+                  <button
+                    id="btn-close-admin-modal"
+                    type="button"
+                    onClick={() => setSelectedBooking(null)}
+                    className="w-8 h-8 rounded-full bg-white/70 border border-white flex items-center justify-center text-[#142216] hover:bg-white cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Route & City */}
+              <div className="p-3.5 rounded-2xl bg-white/80 border border-white space-y-2">
+                <div className="flex items-center justify-between text-xs text-[#526353]">
+                  <span className="flex items-center gap-1">
+                    <MapPin size={12} className="text-[#84cc16]" />
+                    <span>Route & Region</span>
+                  </span>
+                  <span className="font-bold text-[#142216]">
+                    {selectedBooking.city} {selectedBooking.state ? `· ${selectedBooking.state}` : ''}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-start gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#84cc16] mt-1 shrink-0" />
+                    <div>
+                      <p className="text-[10px] text-[#526353]">Pickup Location</p>
+                      <p className="text-sm font-bold text-[#142216]">{selectedBooking.pickupArea}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 mt-1 shrink-0" />
+                    <div>
+                      <p className="text-[10px] text-[#526353]">Destination</p>
+                      <p className="text-sm font-bold text-[#142216]">
+                        {selectedBooking.subTripMode === 'round_trip' ||
+                          selectedBooking.tripType === 'round_trip'
+                          ? 'Returns to pickup location'
+                          : selectedBooking.dropoffArea}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Schedule Timing (12h AM/PM) */}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="p-3 rounded-2xl bg-white/70 border border-white space-y-1">
+                  <span className="text-[#526353] flex items-center gap-1">
+                    <Calendar size={12} />
+                    <span>Departure Date & Time</span>
+                  </span>
+                  <p className="font-bold text-sm text-[#142216]">
+                    {formatDate(selectedBooking.date)}, {formatTime12h(selectedBooking.time)}
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-white/70 border border-white space-y-1">
+                  <span className="text-[#526353] flex items-center gap-1">
+                    <Clock size={12} className="text-[#84cc16]" />
+                    <span>Duration & Mode</span>
+                  </span>
+                  <p className="font-bold text-sm text-[#142216]">
+                    {selectedBooking.subTripMode === 'round_trip' || selectedBooking.tripType === 'round_trip'
+                      ? `${selectedBooking.durationDays || 1} Days (Round Trip)`
+                      : `${selectedBooking.durationHours || 2} Hours (One Way)`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Vehicle Specifications */}
+              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+                <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                  <Car size={13} className="text-[#84cc16]" />
+                  <span>Vehicle Specifications</span>
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-[#526353]">
+                  <div>
+                    <span>Model: </span>
+                    <strong className="text-[#142216]">
+                      {selectedBooking.car?.name || selectedBooking.carType}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Transmission: </span>
+                    <strong className="text-[#142216] capitalize">
+                      {selectedBooking.transmission}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Fuel: </span>
+                    <strong className="text-[#142216] capitalize">
+                      {selectedBooking.car?.fuelType || 'Petrol'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Board Type: </span>
+                    <strong className="text-[#142216]">
+                      {selectedBooking.boardType === 't_board'
+                        ? 'T-Board (Commercial)'
+                        : 'Own Board (Private)'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Owner Details Card */}
+              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+                <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                  <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                    <User size={13} className="text-[#84cc16]" />
+                    <span>Car Owner Details</span>
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
+                    <Star size={9} className="fill-amber-500 text-amber-500" />
+                    <span>5.0</span>
+                    <span className="font-normal text-[9px] opacity-75">• Verified Owner</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-[#526353]">
+                  <div>
+                    <span>Name: </span>
+                    <strong className="text-[#142216]">{selectedBooking.ownerName}</strong>
+                  </div>
+                  <div>
+                    <span>Owner UID: </span>
+                    <strong className="text-[#142216] font-mono text-[10px]">
+                      {selectedBooking.ownerId}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>City: </span>
+                    <strong className="text-[#142216]">{selectedBooking.city}</strong>
+                  </div>
+                  <div>
+                    <span>Contact Phone: </span>
+                    <strong className="text-[#142216]">
+                      {selectedBooking.ownerPhone || 'Stored in bookings_private'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Driver Details Card */}
+              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+                <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                  <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                    <ShieldCheck size={13} className="text-emerald-700" />
+                    <span>Assigned Driver Details</span>
+                  </span>
+                  {selectedBooking.driverName ? (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
+                      <Star size={9} className="fill-amber-500 text-amber-500" />
+                      <span>4.9</span>
+                      <span className="font-normal text-[9px] opacity-75">• Verified Driver</span>
+                    </span>
+                  ) : (
+                    <span className="badge badge-open text-[10px]">Not yet assigned</span>
+                  )}
+                </div>
+
+                {selectedBooking.driverName ? (
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-[#526353]">
+                    <div>
+                      <span>Driver Name: </span>
+                      <strong className="text-[#142216]">{selectedBooking.driverName}</strong>
+                    </div>
+                    <div>
+                      <span>Driver Phone: </span>
+                      <strong className="text-[#142216]">{selectedBooking.driverPhone}</strong>
+                    </div>
+                    <div>
+                      <span>Driver UID: </span>
+                      <strong className="text-[#142216] font-mono text-[10px]">
+                        {selectedBooking.driverId}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Assignment: </span>
+                      <strong className="text-emerald-800">Confirmed</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#526353] italic">
+                    This booking is currently open and visible to all approved drivers in {selectedBooking.city}.
+                  </p>
+                )}
+              </div>
+
+              {/* Financial & Fee Breakdown Card */}
+              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+                <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                  <CreditCard size={13} className="text-[#84cc16]" />
+                  <span>Financial Breakdown</span>
+                </span>
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#526353]">Driver Net Earnings:</span>
+                    <span className="font-bold text-[#142216]">
+                      {PRICING.currency}{selectedBooking.driverPay}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#526353]">Platform Fees (App + Security + Convenience):</span>
+                    <span className="font-bold text-[#142216]">+₹97</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/60 pt-1 text-xs">
+                    <span className="font-bold text-[#142216]">Total Fare (Owner Price):</span>
+                    <span className="font-extrabold text-base font-editorial text-[#142216]">
+                      {PRICING.currency}{selectedBooking.price}
+                    </span>
+                  </div>
+                  {(selectedBooking.fareSummary as any)?.formula && (
+                    <p className="text-[10px] text-[#6e806f] pt-0.5">
+                      Formula: {(selectedBooking.fareSummary as any).formula}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Notes & Obligations */}
+              {selectedBooking.notes && (
+                <div className="p-3 rounded-2xl bg-white/70 border border-white text-xs space-y-1">
+                  <span className="font-bold text-[#142216] flex items-center gap-1">
+                    <FileText size={12} className="text-[#84cc16]" />
+                    <span>Customer Instructions:</span>
+                  </span>
+                  <p className="text-[#526353] italic">"{selectedBooking.notes}"</p>
+                </div>
+              )}
+
+              {/* Close Button */}
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                className="btn-brand w-full py-2.5 text-xs font-bold"
+              >
+                Close Inspection
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      <BottomNav />
+    </div>
+  )
+}
