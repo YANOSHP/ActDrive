@@ -22,10 +22,10 @@ export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
   fees: [
     {
       id: 'platform_fee',
-      label: 'Platform / Application Fee',
+      label: 'Platform / ActDrive Fee',
       description: 'Platform maintenance & instant driver dispatch',
       type: 'fixed',
-      value: 99,
+      value: 39,
       enabled: true,
       appliesTo: 'all',
     },
@@ -34,7 +34,7 @@ export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
       label: 'Secure / Safety Fee',
       description: 'Police-verified driver assurance & SOS assistance',
       type: 'fixed',
-      value: 49,
+      value: 19,
       enabled: true,
       appliesTo: 'all',
     },
@@ -43,7 +43,7 @@ export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
       label: 'Convenience Fee',
       description: '24/7 dedicated support & digital billing',
       type: 'fixed',
-      value: 39,
+      value: 9,
       enabled: true,
       appliesTo: 'all',
     },
@@ -222,9 +222,9 @@ export function calculateDynamicFare(
       calculatedAmount = Math.round((baseFare * fee.value) / 100)
     }
 
-    if (fee.id === 'platform_fee') platformFee += calculatedAmount
-    else if (fee.id === 'safety_fee') safetyFee += calculatedAmount
-    else if (fee.id === 'convenience_fee') convenienceFee += calculatedAmount
+    if (fee.id === 'platform_fee' || fee.id === 'app_fee') platformFee += calculatedAmount
+    else if (fee.id === 'safety_fee' || fee.id === 'secure_fee') safetyFee += calculatedAmount
+    else if (fee.id === 'convenience_fee' || fee.id === 'conv_fee') convenienceFee += calculatedAmount
 
     items.push({
       key: fee.id,

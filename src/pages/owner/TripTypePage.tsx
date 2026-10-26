@@ -76,7 +76,7 @@ export default function TripTypePage() {
 
         {/* Introduction */}
         <div className="glass !p-4">
-          <h2 className="font-editorial text-2xl font-bold text-[#142216] leading-tight mb-1">
+          <h2 className="text-2xl font-bold text-[#142216] leading-tight mb-1">
             Where are you traveling?
           </h2>
           <p className="text-xs text-[#526353] leading-relaxed">
@@ -147,7 +147,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
                     Local Driver Rates
                   </span>
-                  <p className="text-xl font-editorial font-extrabold text-[#142216] mt-0.5">
+                  <p className="text-xl font-extrabold text-[#142216] mt-0.5">
                     ₹1,300/12h
                     <span className="text-[11px] font-sans font-normal text-[#526353] ml-1">
                       (₹108/hr One Way) • From ₹1,000 / day
@@ -227,7 +227,7 @@ export default function TripTypePage() {
                     <Calendar size={13} className="text-[#84cc16]" />
                     <span>Duration in Days</span>
                   </label>
-                  <span className="text-xs font-bold font-editorial text-[#2b3e02]">
+                  <span className="text-xs font-bold text-[#2b3e02]">
                     {isCustom ? `${customDays} Days` : `${durationDays} Day${durationDays > 1 ? 's' : ''}`}
                   </span>
                 </div>
@@ -345,7 +345,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
                     {longBoard === 'own' ? 'Own Board Rate' : 'T Board Rate'}
                   </span>
-                  <p className="text-xl font-editorial font-extrabold text-[#142216] mt-0.5">
+                  <p className="text-xl font-extrabold text-[#142216] mt-0.5">
                     ₹{longRatePerDay}
                     <span className="text-[11px] font-sans font-normal text-[#526353] ml-1">
                       / day
@@ -356,7 +356,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] text-[#526353] block font-semibold">
                     {activeDays} day{activeDays > 1 ? 's' : ''} pay:
                   </span>
-                  <span className="font-editorial font-bold text-base text-[#142216]">
+                  <span className="font-bold text-base text-[#142216]">
                     ₹{longEstimatedPay}
                   </span>
                 </div>

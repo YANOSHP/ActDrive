@@ -61,7 +61,7 @@ export default function EarningsPage() {
                 },
                 {
                   label: T.avgRating,
-                  value: driverDoc?.rating ? driverDoc.rating.toFixed(1) : '4.9',
+                  value: driverDoc?.rating ? driverDoc.rating.toFixed(1) : '5.0',
                   icon: <Star size={17} />,
                   tag: 'Rating',
                 },
@@ -70,7 +70,7 @@ export default function EarningsPage() {
                   <div className="liquid-icon-bubble mb-2 !w-8 !h-8">
                     {stat.icon}
                   </div>
-                  <p className="text-xl font-extrabold font-editorial text-[#142216]">{stat.value}</p>
+                  <p className="text-xl font-extrabold text-[#142216]">{stat.value}</p>
                   <p className="text-[10px] font-semibold text-[#526353] mt-0.5">{stat.label}</p>
                   <span className="badge badge-open text-[9px] mt-2 !py-0.5 !px-2">
                     {stat.tag}
@@ -101,7 +101,7 @@ export default function EarningsPage() {
                       {formatDate(b.date)} · {formatTime12h(b.time)} · {b.durationHours}h · {b.carType}
                     </p>
                   </div>
-                  <p className="text-base font-extrabold font-editorial text-[#2b3e02]">
+                  <p className="text-base font-extrabold text-[#2b3e02]">
                     +{PRICING.currency}{b.driverPay}
                   </p>
                 </div>

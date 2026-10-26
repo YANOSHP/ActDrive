@@ -16,6 +16,7 @@ import { StatusBadge } from '@/components/booking/StatusBadge'
 import { BookingPrivate, UserDoc } from '@/types'
 import { fetchSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { getCarImage } from '@/constants/vehicleBodyTypes'
 import toast from 'react-hot-toast'
 import {
   Phone,
@@ -54,7 +55,7 @@ function ConfirmModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-8"
+      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-100"
       style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
     >
       <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
@@ -268,7 +269,7 @@ function CompleteRidePaymentModal({
           <span className="text-[11px] text-[#526353] font-semibold uppercase tracking-wider block">
             Total Driver Fare to Collect
           </span>
-          <p className="text-3xl font-extrabold font-editorial text-[#142216]">
+          <p className="text-3xl font-extrabold  text-[#142216]">
             ₹{amount}
           </p>
           <p className="text-[10px] text-emerald-800 font-semibold">
@@ -585,13 +586,14 @@ export default function DriverBookingDetailPage() {
     )
   }
 
-  const isOneWay = Boolean(
-    booking.subTripMode === 'one_way' ||
-    booking.tripType === 'one_way' ||
-    booking.returnTransportAcknowledged ||
-    (booking.drop && booking.pickup && booking.drop.address && booking.drop.address !== booking.pickup.address && booking.tripType !== 'round_trip')
-  )
-  const isRoundTrip = !isOneWay
+  const isRoundTrip = booking.subTripMode === 'round_trip' || booking.tripType === 'round_trip'
+  const isOneWay = !isRoundTrip
+  const isLongTrip =
+    booking.tripType === 'long' ||
+    booking.tripType === 'round_trip' ||
+    (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
+    Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
+  const isLocal = !isLongTrip
   const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
     weekday: 'short',
     day: 'numeric',
@@ -622,7 +624,13 @@ export default function DriverBookingDetailPage() {
             <StatusBadge status={booking.status} />
             <span className="badge badge-open text-[10px] flex items-center gap-1">
               {isRoundTrip ? <ArrowRightLeft size={10} /> : <Compass size={10} />}
-              <span>{isRoundTrip ? 'Round Trip' : 'One Way'}</span>
+              <span>{isRoundTrip ? (isLongTrip ? 'Long Round Trip' : 'Local Round Trip') : (isLongTrip ? 'Long One Way' : 'One Way')}</span>
+            </span>
+            <span className="badge text-[10px] bg-white/80 text-[#142216] border-white shadow-2xs font-bold">
+              {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+            </span>
+            <span className="badge text-[10px] bg-lime-100 text-[#15220f] border-lime-300 font-bold">
+              {isLongTrip ? 'Long Trip' : 'Local'}
             </span>
             {booking.isExtended && (
               <span className="badge badge-completed text-[10px] animate-pulse">
@@ -630,7 +638,7 @@ export default function DriverBookingDetailPage() {
               </span>
             )}
           </div>
-          <p className="text-xs text-[#526353] font-mono">ID: {booking.id.slice(0, 8)}…</p>
+          <p className="text-xs text-[#526353] font-mono">ID: #{booking.id}</p>
         </div>
 
         {/* Real-Time Extension Notification Banner for Driver */}
@@ -698,8 +706,20 @@ export default function DriverBookingDetailPage() {
                   <span>Directions</span>
                 </button>
               </div>
+              {isRoundTrip && isLongTrip && (
+                ((booking.dropoffArea && booking.dropoffArea !== 'Returns to pickup' && booking.dropoffArea !== 'Return to pickup location') ||
+                 (booking.drop?.address && booking.drop.address !== booking.pickup?.address)) && (
+                  <div>
+                    <p className="text-xs text-[#526353] font-medium mb-0.5">Reaching Location (Destination)</p>
+                    <p className="text-[#142216] font-semibold text-sm">
+                      {booking.drop?.address || booking.dropoffArea.replace(/\s*\(Return\)$/, '')}
+                    </p>
+                  </div>
+                )
+              )}
+
               <div>
-                <p className="text-xs text-[#526353] font-medium mb-0.5">{T.dropoffAddress}</p>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">{isRoundTrip ? 'Final Return Drop-off' : T.dropoffAddress}</p>
                 <p className="text-[#142216] font-semibold text-sm">
                   {isRoundTrip ? 'Return to pickup location' : booking.dropoffArea}
                 </p>
@@ -736,7 +756,8 @@ export default function DriverBookingDetailPage() {
             </span>
           </div>
 
-          {isRoundTrip && (booking.endDatetime || endDateStr) && (
+          {/* Return Date & Time shown ONLY for Long (outstation) round trips */}
+          {isRoundTrip && isLongTrip && (booking.endDatetime || endDateStr) && (
             <div className="flex justify-between items-center text-sm py-1 border-b border-white/50">
               <span className="text-[#526353] flex items-center gap-1">
                 <Clock size={13} />
@@ -752,17 +773,24 @@ export default function DriverBookingDetailPage() {
             <span className="text-[#526353]">Duration</span>
             <span className="text-[#142216] font-semibold">
               {isRoundTrip
-                ? `${booking.durationDays || 1} Days`
+                ? isLongTrip
+                  ? `${booking.durationDays || 1} Days`
+                  : '12 Hours (1 Day Local Duty)'
                 : `${booking.durationHours || 2} Hours`}
             </span>
           </div>
 
-          <div className="flex justify-between items-center text-sm py-1">
-            <span className="text-[#526353] flex items-center gap-1">
-              <Car size={13} />
+          <div className="flex justify-between items-center text-sm py-1.5">
+            <span className="text-[#526353] flex items-center gap-2">
+              <img
+                src={getCarImage(booking.car?.type || booking.carType)}
+                alt="Car"
+                className="w-8 h-5 object-contain"
+                loading="lazy"
+              />
               <span>Car Details</span>
             </span>
-            <span className="text-[#142216] font-semibold capitalize">
+            <span className="text-[#142216] font-semibold capitalize text-right">
               {booking.car?.name || booking.carType} · {booking.car?.fuelType || 'Petrol'} ·{' '}
               {booking.transmission}
             </span>
@@ -857,7 +885,7 @@ export default function DriverBookingDetailPage() {
         <div className="glass flex justify-between items-center">
           <div>
             <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
-            <p className="text-3xl font-extrabold font-editorial text-[#142216]">
+            <p className="text-3xl font-extrabold text-[#142216]">
               {PRICING.currency}
               {booking.driverPay}
             </p>
@@ -876,7 +904,7 @@ export default function DriverBookingDetailPage() {
               <div key={ext.id || idx} className="text-xs text-[#526353] space-y-0.5">
                 <div className="flex justify-between font-semibold text-[#142216]">
                   <span>Extension #{idx + 1}</span>
-                  <span className="text-[#2b3e02] font-editorial">+₹{ext.extraDriverPay}</span>
+                  <span className="text-[#2b3e02]">+₹{ext.extraDriverPay}</span>
                 </div>
                 <p className="text-[11px]">
                   New End: {formatDateTime12h(ext.newEnd)}
@@ -1038,7 +1066,7 @@ export default function DriverBookingDetailPage() {
               <div className="space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-[#526353]">Total Driver Earnings:</span>
-                  <span className="font-editorial font-extrabold text-base text-[#142216]">
+                  <span className="font-extrabold text-base text-[#142216]">
                     ₹{booking.collectedAmount || booking.driverPay}
                   </span>
                 </div>

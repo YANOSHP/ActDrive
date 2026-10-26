@@ -3,12 +3,12 @@
 -- Run this script in the Supabase SQL Editor (Dashboard -> SQL Editor -> New Query)
 -- ==============================================================================
 
--- 1. Enable UUID Extension
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- 1. Sequence for human-readable sequential booking IDs (starts at 1001)
+CREATE SEQUENCE IF NOT EXISTS booking_id_seq START 1001;
 
 -- 2. Bookings Table (Core ride bookings)
 CREATE TABLE IF NOT EXISTS public.bookings (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
+  id TEXT PRIMARY KEY DEFAULT nextval('booking_id_seq')::TEXT,
   owner_id TEXT NOT NULL,
   owner_name TEXT NOT NULL,
   driver_id TEXT,
@@ -156,7 +156,7 @@ VALUES (
     "nightAllowancePerNight": 300,
     "longTripFoodStayPerDay": 500,
     "fees": [
-      { "id": "app_fee", "label": "Application Fee", "type": "fixed", "value": 49, "enabled": true, "appliesTo": "all" },
+      { "id": "app_fee", "label": "ActDrive Fee", "type": "fixed", "value": 49, "enabled": true, "appliesTo": "all" },
       { "id": "secure_fee", "label": "Secure Fee", "type": "fixed", "value": 29, "enabled": true, "appliesTo": "all" },
       { "id": "conv_fee", "label": "Convenience Fee", "type": "fixed", "value": 19, "enabled": true, "appliesTo": "all" }
     ]
@@ -166,7 +166,8 @@ ON CONFLICT (key) DO NOTHING;
 
 -- 7. Audit Logs Table (Admin activity log)
 CREATE TABLE IF NOT EXISTS public.audit_logs (
-  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  id BIGSERIAL PRIMARY KEY,
+
   admin_uid TEXT NOT NULL,
   admin_name_or_email TEXT NOT NULL,
   action TEXT NOT NULL,
@@ -230,5 +231,5 @@ ON CONFLICT (id) DO UPDATE SET
 
 INSERT INTO public.drivers (id, user_id, status, approved, online, rating, total_rides, licence_number)
 VALUES 
-  ('demo-driver-uid', 'demo-driver-uid', 'approved', true, true, 4.9, 48, 'TN3820220012345')
+  ('demo-driver-uid', 'demo-driver-uid', 'approved', true, true, 5.0, 0, 'TN3820220012345')
 ON CONFLICT (id) DO NOTHING;

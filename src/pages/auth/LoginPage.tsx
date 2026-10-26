@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isSupabaseConfigured } from '@/config/supabase'
-import { signInWithSupabasePhone } from '@/services/supabaseService'
+import {
+  signInWithSupabasePhone,
+  fetchSupabaseUser,
+  fetchSupabaseDriver,
+} from '@/services/supabaseService'
 import { useAuthStore } from '@/store/authStore'
 import { T } from '@/constants/text'
 import {
@@ -47,7 +51,7 @@ const DEMO_ACCOUNTS = [
 
 export default function LoginPage() {
   const [selectedRole, setSelectedRole] = useState<'owner' | 'driver'>('owner')
-  const [phoneDigits, setPhoneDigits] = useState('9876543210')
+  const [phoneDigits, setPhoneDigits] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
 
@@ -61,98 +65,72 @@ export default function LoginPage() {
     }
   }
 
-  // 1-Click Instant Demo Login
-  const handleQuickLogin = (acc: (typeof DEMO_ACCOUNTS)[0]) => {
-    const mockUid = 'demo-' + acc.role + '-uid'
-    const mockUser: any = {
-      id: mockUid,
-      uid: mockUid,
+  // 1-Click Instant Role Login for Testing
+  const handleQuickLogin = async (acc: (typeof DEMO_ACCOUNTS)[0]) => {
+    const roleUid = 'demo-' + acc.role + '-uid'
+    const appUser: any = {
+      id: roleUid,
+      uid: roleUid,
       phone: acc.phone,
       phoneNumber: acc.phone,
       displayName: acc.name,
     }
 
-    const mockUserDoc: UserDoc = {
-      uid: mockUid,
-      name: acc.name,
-      phone: acc.phone,
-      email: `${acc.role}@drivergo.com`,
-      role: acc.role,
-      roles: acc.role === 'admin' ? ['admin', 'owner'] : [acc.role],
-      city: 'Coimbatore',
-      createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
-      businessDetails:
-        acc.role === 'owner'
-          ? {
-              companyName: 'Sharma Enterprises',
-              address: 'RS Puram, Coimbatore',
-              state: 'Tamil Nadu',
-              pincode: '641002',
-              gstNumber: '33ABCDE1234F1Z5',
-            }
-          : undefined,
+    let realUserDoc: UserDoc | null = null
+    let realDriverDoc: DriverDoc | null = null
+
+    if (isSupabaseConfigured) {
+      try {
+        const [uDoc, dDoc] = await Promise.all([
+          fetchSupabaseUser(roleUid),
+          acc.role === 'driver' ? fetchSupabaseDriver(roleUid) : Promise.resolve(null),
+        ])
+        realUserDoc = uDoc
+        realDriverDoc = dDoc
+      } catch (err) {
+        console.warn('Error fetching Supabase user/driver profile for test role:', err)
+      }
     }
 
-    const mockDriverDoc: DriverDoc | null =
-      acc.role === 'driver'
-        ? {
-            uid: mockUid,
-            status: 'approved',
-            approved: true,
-            online: true,
-            rating: 4.9,
-            totalRides: 48,
-            licenceNumber: 'TN3820220012345',
-            personal: {
-              fullName: 'Rajesh Verma',
-              dob: '1992-06-15',
-              address: 'Gandhipuram, Coimbatore',
-              city: 'Coimbatore',
-              state: 'Tamil Nadu',
-              pincode: '641012',
-              emergencyName: 'Pooja Verma (Spouse)',
-              emergencyPhone: '9876543219',
-            },
-            identity: {
-              aadhaarLast4: '8892',
-              panNumber: 'ABCDE1234F',
-            },
-            licence: {
-              dlNumber: 'TN3820220012345',
-              issueDate: '2020-01-10',
-              expiryDate: '2030-01-10',
-              vehicleClasses: ['LMV', 'LMV-TR'],
-            },
-            hasVehicle: true,
-            vehicle: {
-              vehicleNumber: 'TN38AB1234',
-              vehicleType: 'Sedan',
-              insuranceExpiry: '2027-12-31',
-            },
-            payout: {
-              payoutType: 'bank',
-              accountNumber: '918273645012',
-              accountNumberMasked: '••••5012',
-              ifsc: 'HDFC0001234',
-              accountHolderName: 'Rajesh Verma',
-            },
-            dpdpConsentGiven: true,
-          }
-        : null
+    if (!realUserDoc) {
+      realUserDoc = {
+        uid: roleUid,
+        name: acc.name,
+        phone: acc.phone,
+        email: `${acc.role}@drivergo.com`,
+        role: acc.role,
+        roles: acc.role === 'admin' ? ['admin', 'owner'] : [acc.role],
+        city: 'Coimbatore',
+        createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
+      }
+    }
+
+    if (acc.role === 'driver' && !realDriverDoc) {
+      realDriverDoc = {
+        uid: roleUid,
+        status: 'approved',
+        approved: true,
+        online: true,
+        rating: 5.0,
+        totalRides: 0,
+        licenceNumber: 'TN3820220012345',
+        dpdpConsentGiven: true,
+      }
+    }
 
     localStorage.setItem(
       'drivergo_mock_session',
       JSON.stringify({
-        user: mockUser,
-        userDoc: mockUserDoc,
-        driverDoc: mockDriverDoc,
+        user: appUser,
+        userDoc: realUserDoc,
+        driverDoc: realDriverDoc,
       })
     )
 
     const store = useAuthStore.getState()
-    store.setUser(mockUser)
-    store.setUserDoc(mockUserDoc)
-    store.setDriverDoc(mockDriverDoc)
+    store.setUser(appUser)
+    store.setUserDoc(realUserDoc)
+    store.setDriverDoc(realDriverDoc)
     store.setLoading(false)
 
     toast.success(`Logged in as ${acc.title}!`)
@@ -222,7 +200,7 @@ export default function LoginPage() {
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
 
-          <h1 className="text-3xl font-editorial font-bold text-[#142216] tracking-wide mb-0.5">
+          <h1 className="text-3xl font-bold text-[#142216] tracking-wide mb-0.5">
             {T.appName}
           </h1>
           <p className="text-[#526353] text-xs tracking-widest uppercase">{T.appTagline}</p>
@@ -290,17 +268,16 @@ export default function LoginPage() {
                 type="button"
                 id="role-tab-owner"
                 onClick={() => setSelectedRole('owner')}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  selectedRole === 'owner'
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'owner'
                     ? 'bg-white text-[#15220f] shadow-md border border-white'
                     : 'text-[#526353] hover:text-[#15220f]'
-                }`}
+                  }`}
                 style={
                   selectedRole === 'owner'
                     ? {
-                        background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
-                        color: '#15220f',
-                      }
+                      background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
+                      color: '#15220f',
+                    }
                     : {}
                 }
               >
@@ -313,17 +290,16 @@ export default function LoginPage() {
                 type="button"
                 id="role-tab-driver"
                 onClick={() => setSelectedRole('driver')}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  selectedRole === 'driver'
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'driver'
                     ? 'bg-white text-[#15220f] shadow-md border border-white'
                     : 'text-[#526353] hover:text-[#15220f]'
-                }`}
+                  }`}
                 style={
                   selectedRole === 'driver'
                     ? {
-                        background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
-                        color: '#15220f',
-                      }
+                      background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
+                      color: '#15220f',
+                    }
                     : {}
                 }
               >
@@ -371,10 +347,10 @@ export default function LoginPage() {
                   {phoneDigits.length === 0
                     ? 'Enter 10-digit mobile number'
                     : phoneDigits.length < 10
-                    ? `${10 - phoneDigits.length} more digits`
-                    : isValidPhone
-                    ? '✓ Ready to send OTP'
-                    : 'Must start with 6-9'}
+                      ? `${10 - phoneDigits.length} more digits`
+                      : isValidPhone
+                        ? '✓ Ready to send OTP'
+                        : 'Must start with 6-9'}
                 </span>
                 <span className="text-[10px] font-mono font-bold text-[#2b3e02]">
                   {phoneDigits.length}/10

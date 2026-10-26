@@ -258,7 +258,7 @@ export default function OTPPage() {
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
-          <h1 className="text-3xl font-editorial font-bold text-[#142216] tracking-wide mb-1">
+          <h1 className="text-3xl font-bold text-[#142216] tracking-wide mb-1">
             {T.appName}
           </h1>
           <p className="text-[#526353] text-xs tracking-widest uppercase">{T.appTagline}</p>
@@ -267,7 +267,7 @@ export default function OTPPage() {
         {/* Modal: Minimal Name Collection for New Owners */}
         {ownerNamePrompt ? (
           <div className="glass p-6 shadow-2xl animate-in fade-in duration-200">
-            <h2 className="text-2xl font-editorial font-bold text-[#142216] mb-1">Welcome!</h2>
+            <h2 className="text-2xl font-bold text-[#142216] mb-1">Welcome!</h2>
             <p className="text-xs text-[#526353] mb-5">
               What should your drivers call you?
             </p>
@@ -300,7 +300,7 @@ export default function OTPPage() {
           /* Normal OTP Form */
           <div className="glass p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-2xl font-editorial font-bold text-[#142216]">
+              <h2 className="text-2xl font-bold text-[#142216]">
                 Verify Mobile
               </h2>
               <span className="badge badge-open text-[10px] uppercase tracking-wide">

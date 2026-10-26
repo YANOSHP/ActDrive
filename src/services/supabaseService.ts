@@ -267,13 +267,37 @@ export async function fetchSupabaseAllBookings(): Promise<Booking[]> {
   return (data || []).map(mapDbRowToBooking)
 }
 
+export async function fetchNextSupabaseBookingId(): Promise<string> {
+  try {
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('id')
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    if (!error && data && data.length > 0) {
+      const numericIds = data
+        .map((r) => parseInt(r.id, 10))
+        .filter((n) => !isNaN(n) && n >= 1000)
+
+      if (numericIds.length > 0) {
+        return String(Math.max(...numericIds) + 1)
+      }
+    }
+  } catch (err) {
+    console.warn('Error fetching next Supabase booking ID, falling back to 1001:', err)
+  }
+  return '1001'
+}
+
 export async function createSupabaseBooking(
-  bookingId: string,
+  bookingId: string | null | undefined,
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
+  const resolvedId = bookingId || (await fetchNextSupabaseBookingId())
   const row = {
-    id: bookingId,
+    id: resolvedId,
     ...mapBookingToDbRow(data),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -287,7 +311,7 @@ export async function createSupabaseBooking(
 
   // Insert private details
   const { error: privateError } = await supabase.from('bookings_private').upsert({
-    booking_id: bookingId,
+    booking_id: resolvedId,
     pickup_address: privateDetails.pickupAddress,
     dropoff_address: privateDetails.dropoffAddress,
     owner_phone: privateDetails.ownerPhone,
@@ -299,7 +323,7 @@ export async function createSupabaseBooking(
     console.warn('Supabase insert warning on bookings_private:', privateError)
   }
 
-  return bookingId
+  return resolvedId
 }
 
 export async function acceptSupabaseBooking(

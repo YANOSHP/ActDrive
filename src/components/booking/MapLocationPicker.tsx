@@ -540,7 +540,7 @@ export function MapLocationPicker({
               <span className="text-[#526353] flex items-center gap-1">
                 Estimated Distance:
               </span>
-              <span className="font-bold font-editorial text-sm text-[#142216]">
+              <span className="font-bold text-sm text-[#142216]">
                 {distanceKm} km (~{Math.round(distanceKm * 2)} mins)
               </span>
             </div>

@@ -194,30 +194,7 @@ export default function FeesAndTaxesPage() {
                     className="w-full bg-transparent text-sm font-bold text-[#142216] outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-[#526353] mt-1">Duty between 10:00 PM – 06:00 AM</p>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-[#526353] block mb-1">
-                  Long Trip Stay/Food (₹ per day)
-                </label>
-                <div className="flex items-center gap-1.5 bg-white/70 rounded-2xl px-3 py-2 border border-white">
-                  <span className="text-xs font-bold text-[#526353]">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="50"
-                    value={form.longTripFoodStayPerDay}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        longTripFoodStayPerDay: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full bg-transparent text-sm font-bold text-[#142216] outline-none"
-                  />
-                </div>
-                <p className="text-[10px] text-[#526353] mt-1">Recommended per-diem for outstation</p>
+                <p className="text-[10px] text-[#526353] mt-1">Duty between 12:00 PM – 06:00 AM</p>
               </div>
             </div>
           </div>
@@ -243,11 +220,10 @@ export default function FeesAndTaxesPage() {
               {form.fees.map((fee, idx) => (
                 <div
                   key={fee.id}
-                  className={`p-3.5 rounded-2xl border transition-all ${
-                    fee.enabled
-                      ? 'bg-white/80 border-white shadow-xs'
-                      : 'bg-white/40 border-white/60 opacity-65'
-                  }`}
+                  className={`p-3.5 rounded-2xl border transition-all ${fee.enabled
+                    ? 'bg-white/80 border-white shadow-xs'
+                    : 'bg-white/40 border-white/60 opacity-65'
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex-1">

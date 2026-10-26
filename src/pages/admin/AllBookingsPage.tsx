@@ -124,6 +124,12 @@ export default function AllBookingsPage() {
               const formattedDate = formatDate(b.date)
               const formattedTime = formatTime12h(b.time)
               const isRoundTrip = b.tripType === 'round_trip' || b.subTripMode === 'round_trip'
+              const isLong =
+                b.tripType === 'long' ||
+                b.tripType === 'round_trip' ||
+                (Boolean(b.durationDays) && (b.durationDays || 1) > 1) ||
+                Boolean(b.ratePerDay && b.ratePerDay >= 1500)
+              const boardLabel = b.boardType === 't_board' ? 'T Board' : 'Own Board'
 
               return (
                 <div
@@ -139,21 +145,31 @@ export default function AllBookingsPage() {
                         <span className="truncate">{b.pickupArea}</span>
                         <span className="text-[#526353]">→</span>
                         <span className="truncate text-[#38483a]">
-                          {isRoundTrip ? 'Return' : b.dropoffArea}
+                          {isRoundTrip
+                            ? isLong && b.dropoffArea && b.dropoffArea !== 'Returns to pickup' && b.dropoffArea !== 'Return to pickup location'
+                              ? b.dropoffArea.includes('Return') ? b.dropoffArea : `${b.dropoffArea} (Return)`
+                              : 'Return to pickup'
+                            : b.dropoffArea}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#526353] mt-0.5 ml-5">
-                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: {b.id.slice(0, 8)}…
+                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: #{b.id}
                       </p>
                     </div>
 
-                    <div className="shrink-0 flex items-center gap-1">
+                    <div className="shrink-0 flex items-center gap-1 flex-wrap justify-end">
+                      <span className="badge text-[9px] bg-white/90 text-[#142216] border border-white/90 shadow-2xs font-bold">
+                        {boardLabel}
+                      </span>
+                      <span className="badge text-[9px] bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold">
+                        {isLong ? 'Long' : 'Local'}
+                      </span>
                       <StatusBadge status={b.status} />
                     </div>
                   </div>
 
-                  {/* Date, Time with AM/PM, and Trip Mode */}
-                  <div className="grid grid-cols-3 gap-2 text-xs text-[#526353] pt-1 border-t border-white/60">
+                  {/* Date, Time with AM/PM, Trip Mode and Car */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-[#526353] pt-1 border-t border-white/60">
                     <span className="flex items-center gap-1">
                       <Calendar size={11} className="text-[#6e806f]" />
                       <span>{formattedDate}</span>
@@ -162,9 +178,21 @@ export default function AllBookingsPage() {
                       <Clock size={11} className="text-[#84cc16]" />
                       <span>{formattedTime}</span>
                     </span>
+                    <span className="flex items-center gap-1 font-semibold text-[#142216]">
+                      {isRoundTrip ? <ArrowRightLeft size={11} className="text-[#84cc16]" /> : <Compass size={11} />}
+                      <span className="truncate">
+                        {isRoundTrip
+                          ? isLong
+                            ? `${b.durationDays || 1}days Round`
+                            : 'Local Round'
+                          : isLong
+                            ? 'Long One Way'
+                            : 'One Way'}
+                      </span>
+                    </span>
                     <span className="flex items-center gap-1 capitalize">
                       <Car size={11} className="text-[#6e806f]" />
-                      <span>{b.car?.name || b.carType}</span>
+                      <span className="truncate">{b.car?.name || b.carType}</span>
                     </span>
                   </div>
 
@@ -199,7 +227,7 @@ export default function AllBookingsPage() {
                   <div className="flex items-center justify-between pt-1">
                     <div>
                       <span className="text-[10px] text-[#6e806f] block">Total Fare</span>
-                      <span className="text-base font-extrabold font-editorial text-[#142216]">
+                      <span className="text-base font-extrabold text-[#142216]">
                         {PRICING.currency}{b.price}
                       </span>
                     </div>
@@ -273,10 +301,23 @@ export default function AllBookingsPage() {
                       <p className="text-sm font-bold text-[#142216]">{selectedBooking.pickupArea}</p>
                     </div>
                   </div>
+                  {(selectedBooking.subTripMode === 'round_trip' || selectedBooking.tripType === 'round_trip') &&
+                    (selectedBooking.tripType === 'long' || selectedBooking.tripType === 'round_trip' || (selectedBooking.durationDays && selectedBooking.durationDays > 1)) &&
+                    (selectedBooking.dropoffArea && selectedBooking.dropoffArea !== 'Returns to pickup' && selectedBooking.dropoffArea !== 'Return to pickup location') && (
+                      <div className="flex items-start gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 mt-1 shrink-0" />
+                        <div>
+                          <p className="text-[10px] text-[#526353]">Reaching Location (Destination)</p>
+                          <p className="text-sm font-bold text-[#142216]">
+                            {selectedBooking.drop?.address || selectedBooking.dropoffArea.replace(/\s*\(Return\)$/, '')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   <div className="flex items-start gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 mt-1 shrink-0" />
                     <div>
-                      <p className="text-[10px] text-[#526353]">Destination</p>
+                      <p className="text-[10px] text-[#526353]">Final Destination / Drop-off</p>
                       <p className="text-sm font-bold text-[#142216]">
                         {selectedBooking.subTripMode === 'round_trip' ||
                           selectedBooking.tripType === 'round_trip'
@@ -307,7 +348,9 @@ export default function AllBookingsPage() {
                   </span>
                   <p className="font-bold text-sm text-[#142216]">
                     {selectedBooking.subTripMode === 'round_trip' || selectedBooking.tripType === 'round_trip'
-                      ? `${selectedBooking.durationDays || 1} Days (Round Trip)`
+                      ? (selectedBooking.tripType === 'long' || selectedBooking.tripType === 'round_trip' || (selectedBooking.durationDays && selectedBooking.durationDays > 1))
+                        ? `${selectedBooking.durationDays || 1} Days (Round Trip)`
+                        : '12 Hours (Local Round Trip)'
                       : `${selectedBooking.durationHours || 2} Hours (One Way)`}
                   </p>
                 </div>
@@ -448,11 +491,13 @@ export default function AllBookingsPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[#526353]">Platform Fees (App + Security + Convenience):</span>
-                    <span className="font-bold text-[#142216]">+₹97</span>
+                    <span className="font-bold text-[#142216]">
+                      +₹{selectedBooking.price > selectedBooking.driverPay ? selectedBooking.price - selectedBooking.driverPay : 67}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between border-t border-white/60 pt-1 text-xs">
                     <span className="font-bold text-[#142216]">Total Fare (Owner Price):</span>
-                    <span className="font-extrabold text-base font-editorial text-[#142216]">
+                    <span className="font-extrabold text-base text-[#142216]">
                       {PRICING.currency}{selectedBooking.price}
                     </span>
                   </div>

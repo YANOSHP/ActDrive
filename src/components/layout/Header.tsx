@@ -68,7 +68,7 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
           <div className="w-10 h-10" />
         )}
 
-        <h1 className="flex-1 font-editorial font-bold text-center text-[#142216] text-xl tracking-wide leading-tight px-2 truncate">
+        <h1 className="flex-1 font-bold text-center text-[#142216] text-xl tracking-wide leading-tight px-2 truncate">
           {title}
         </h1>
 

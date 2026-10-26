@@ -220,16 +220,16 @@ export const T = {
   fareCalculation: 'Fare Summary',
 
   // Owner Obligations (Meals, Shelter & Return Transport)
-  driverMealsObligation: "Breakfast, lunch and dinner must be provided to the driver by the owner, at the owner's own cost.",
+  driverMealsObligation: "Breakfast, lunch and dinner must be provided to the driver by the owner.",
   driverShelterRecommendation: 'For trips longer than one day, please provide the driver with a shelter or a fresh-up area if possible.',
   driverShelterNoticeNote: 'Recommendation only — driver shelter is recommended for multi-day trips.',
-  mealsAcknowledgementCheckbox: 'I will provide breakfast, lunch and dinner to the driver at my own cost.',
+  mealsAcknowledgementCheckbox: 'I will provide breakfast, lunch and dinner to the driver.',
   mealsAcknowledgementError: 'Please acknowledge the meal obligation to continue.',
 
   // One-Way Driver Return Transport Obligation
   driverReturnTransportTitle: 'Driver Return Transport (One-Way)',
-  driverReturnTransportObligation: "On one-way trips, after the driver drops you at the drop location, the vehicle owner is responsible for booking or arranging the driver's return transport back to their home at the owner's own cost. This is NOT included in the driver fare.",
-  returnTransportCheckbox: "I understand that on a one-way trip, I am responsible for booking/arranging the driver's return transport from the drop location at my own cost (not included in the driver fare).",
+  driverReturnTransportObligation: "On one-way trips, after the driver drops you at the drop location, the vehicle owner is responsible for booking or arranging the driver's return transport back to their home. This is NOT included in the driver fare.",
+  returnTransportCheckbox: "I understand that on a one-way trip, I am responsible for booking/arranging the driver's return transport from the drop location at (not included in the driver fare).",
   returnTransportAcknowledgementError: "Please acknowledge the one-way return transport obligation to continue.",
 
   // Rates & Terms Page

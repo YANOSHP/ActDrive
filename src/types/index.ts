@@ -85,7 +85,21 @@ export interface FareCalculationResult {
   items: FareBreakdownItem[]
 }
 
-export type CarType = 'hatchback' | 'sedan' | 'suv' | 'crossover' | 'mpv' | 'muv' | 'luxury' | 'coupe'
+export type CarType =
+  | 'micro'
+  | 'hatchback'
+  | 'crossover'
+  | 'sedan'
+  | 'coupe'
+  | 'coupe_suv'
+  | 'suv'
+  | 'off_roader'
+  | 'pickup'
+  | 'muv'
+  | 'wagon'
+  | 'van'
+  | 'mpv'
+  | 'luxury'
 
 export type FuelType = 'petrol' | 'diesel' | 'cng' | 'hybrid' | 'electric' | 'other'
 

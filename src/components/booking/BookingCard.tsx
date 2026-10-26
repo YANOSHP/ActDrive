@@ -4,6 +4,7 @@ import { StatusBadge } from './StatusBadge'
 import { T } from '@/constants/text'
 import { PRICING } from '@/config/pricing'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { MapPin, Clock, Car, Calendar, ArrowRight, ArrowRightLeft, Compass, Sparkles, Star } from 'lucide-react'
 
 interface BookingCardProps {
@@ -15,7 +16,13 @@ interface BookingCardProps {
 
 export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: BookingCardProps) {
   const navigate = useNavigate()
-  const isRoundTrip = booking.tripType === 'round_trip'
+  const isRoundTrip = booking.subTripMode === 'round_trip' || booking.tripType === 'round_trip'
+  const isLong =
+    booking.tripType === 'long' ||
+    booking.tripType === 'round_trip' ||
+    (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
+    Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
+  const boardLabel = booking.boardType === 't_board' ? 'T Board' : 'Own Board'
 
   const formattedDate = formatDate(booking.date)
   const formattedTime = formatTime12h(booking.time)
@@ -40,7 +47,11 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
             <span className="truncate">{booking.pickupArea}</span>
             <span className="text-[#6e806f]">→</span>
             <span className="truncate text-[#38483a]">
-              {isRoundTrip ? 'Return to pickup' : booking.dropoffArea}
+              {isRoundTrip
+                ? isLong && booking.dropoffArea && booking.dropoffArea !== 'Returns to pickup' && booking.dropoffArea !== 'Return to pickup location'
+                  ? booking.dropoffArea.includes('Return') ? booking.dropoffArea : `${booking.dropoffArea} (Return)`
+                  : 'Return to pickup'
+                : booking.dropoffArea}
             </span>
           </div>
           {showDriverInfo && booking.driverName && (
@@ -55,6 +66,12 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
         </div>
 
         <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+          <span className="badge text-[10px] bg-white/90 text-[#142216] border border-white/90 shadow-2xs font-bold">
+            {boardLabel}
+          </span>
+          <span className="badge text-[10px] bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold">
+            {isLong ? 'Long' : 'Local'}
+          </span>
           <StatusBadge status={booking.status} />
           {booking.isExtended && (
             <span className="badge badge-completed text-[9px] animate-pulse">
@@ -68,7 +85,15 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
       <div className="flex items-center gap-2 text-xs text-[#526353] ml-1 flex-wrap">
         <span className="flex items-center gap-1 font-semibold text-[#142216]">
           {isRoundTrip ? <ArrowRightLeft size={12} className="text-[#84cc16]" /> : <Compass size={12} />}
-          <span>{isRoundTrip ? `${booking.durationDays || 1}d Round Trip` : 'One Way'}</span>
+          <span>
+            {isRoundTrip
+              ? isLong
+                ? `${booking.durationDays || 1}d Round Trip`
+                : 'Local Round Trip'
+              : isLong
+                ? 'Long One Way'
+                : 'One Way'}
+          </span>
         </span>
         <span className="text-white/80">•</span>
         <span className="flex items-center gap-1">
@@ -81,9 +106,14 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
           <span>{formattedTime}</span>
         </span>
         <span className="text-white/80">•</span>
-        <span className="flex items-center gap-1 capitalize">
-          <Car size={12} className="text-[#6e806f]" />
-          {carLabel}
+        <span className="flex items-center gap-1.5 capitalize">
+          <img
+            src={getCarImage(booking.car?.type || booking.carType)}
+            alt="Car"
+            className="w-5 h-3 object-contain shrink-0"
+            loading="lazy"
+          />
+          <span className="truncate max-w-[140px]">{carLabel}</span>
         </span>
       </div>
 
@@ -92,7 +122,7 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
         {showDriverPay ? (
           <div>
             <p className="text-[11px] text-[#6e806f] font-medium">{T.driverPay}</p>
-            <p className="text-lg font-bold font-editorial text-[#142216]">
+            <p className="text-lg font-bold text-[#142216]">
               {PRICING.currency}
               {booking.driverPay}
             </p>
@@ -100,7 +130,7 @@ export function BookingCard({ booking, href, showDriverPay, showDriverInfo }: Bo
         ) : (
           <div>
             <p className="text-[11px] text-[#6e806f] font-medium">{T.estimatedPrice}</p>
-            <p className="text-lg font-bold font-editorial text-[#142216]">
+            <p className="text-lg font-bold text-[#142216]">
               {PRICING.currency}
               {booking.price}
             </p>

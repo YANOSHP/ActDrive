@@ -112,7 +112,7 @@ export default function DriverPendingPage() {
               Account Approved
             </span>
 
-            <h2 className="text-2xl font-editorial font-bold text-[#142216] mb-2">
+            <h2 className="text-2xl font-bold text-[#142216] mb-2">
               You&apos;re Ready to Drive!
             </h2>
             <p className="text-xs text-[#526353] max-w-xs mb-6">
@@ -141,7 +141,7 @@ export default function DriverPendingPage() {
                 Action Required
               </span>
 
-              <h2 className="text-2xl font-editorial font-bold text-[#142216] mb-1">
+              <h2 className="text-2xl font-bold text-[#142216] mb-1">
                 Application Needs Attention
               </h2>
               <p className="text-xs text-[#526353]">
@@ -237,7 +237,7 @@ export default function DriverPendingPage() {
               Under Review
             </span>
 
-            <h2 className="text-2xl font-bold font-editorial text-[#142216] mb-2">
+            <h2 className="text-2xl font-bold text-[#142216] mb-2">
               Profile Under Verification
             </h2>
             <p className="text-[#526353] text-xs max-w-xs mb-1">

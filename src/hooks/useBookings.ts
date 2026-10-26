@@ -8,6 +8,7 @@ import {
   fetchSupabaseAllBookings,
   subscribeToSupabaseBookings,
   createSupabaseBooking,
+  fetchNextSupabaseBookingId,
   acceptSupabaseBooking,
   updateSupabaseBookingStatus,
   driverCancelSupabaseBooking,
@@ -293,18 +294,25 @@ export async function getBookingPrivate(bookingId: string): Promise<BookingPriva
 
 // ─── Create booking ───────────────────────────────────────────────────────────
 
+export async function getNextBookingId(): Promise<string> {
+  if (isSupabaseConfigured) {
+    return await fetchNextSupabaseBookingId()
+  }
+  const numericIds = (mockBookings || [])
+    .map((b) => parseInt(b.id, 10))
+    .filter((n) => !isNaN(n) && n >= 1000)
+  const max = numericIds.length > 0 ? Math.max(...numericIds) : 1000
+  return String(max + 1)
+}
+
 export async function createBooking(
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
-  const bookingId =
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : 'bk-' + Date.now().toString(36)
+  const bookingId = await getNextBookingId()
 
   if (isSupabaseConfigured) {
-    await createSupabaseBooking(bookingId, data, privateDetails)
-    return bookingId
+    return await createSupabaseBooking(bookingId, data, privateDetails)
   }
 
   const newBooking: Booking = {

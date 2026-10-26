@@ -17,13 +17,13 @@ export default function AdminDashboardPage() {
     { label: 'Total Bookings', value: bookings.length, icon: <BookOpen size={18} />, tag: 'All' },
     { label: 'Pending Drivers', value: pendingDrivers.length, icon: <AlertCircle size={18} />, tag: 'Review' },
     { label: 'Completed Rides', value: bookings.filter(b => b.status === 'completed').length, icon: <CheckCircle2 size={18} />, tag: 'Success' },
-    { label: 'Active Bookings', value: bookings.filter(b => ['open','booked','started'].includes(b.status)).length, icon: <TrendingUp size={18} />, tag: 'Live' },
+    { label: 'Active Bookings', value: bookings.filter(b => ['open', 'booked', 'started'].includes(b.status)).length, icon: <TrendingUp size={18} />, tag: 'Live' },
   ]
 
   return (
     <div className="page">
       <Header title={T.adminDashboard} showLogout />
-      
+
       <div className="page-content px-4 py-3">
         {/* Admin Header */}
         <div className="glass !p-4 mb-4">
@@ -47,7 +47,7 @@ export default function AdminDashboardPage() {
                   {s.tag}
                 </span>
               </div>
-              <p className="text-2xl font-extrabold font-editorial text-[#142216]">{s.value}</p>
+              <p className="text-2xl font-extrabold text-[#142216]">{s.value}</p>
               <p className="text-[11px] font-semibold text-[#526353] mt-0.5">{s.label}</p>
             </div>
           ))}
