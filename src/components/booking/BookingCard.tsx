@@ -1,12 +1,18 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { Booking } from '@/types'
 import { StatusBadge } from './StatusBadge'
 import { T } from '@/constants/text'
 import { PRICING } from '@/config/pricing'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
 import { computeBookingPriority } from '@/lib/bookingPriority'
+import { isRidePickupExpired } from '@/lib/rideScheduling'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { RidePickupTimerWidget } from './RidePickupTimerWidget'
+import { RescheduleBookingModal } from './RescheduleBookingModal'
+import { cancelExpiredBooking, rescheduleBooking } from '@/hooks/useBookings'
+import { useAuth } from '@/hooks/useAuth'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import {
   MapPin,
@@ -22,6 +28,8 @@ import {
   Zap,
   RotateCcw,
   Navigation,
+  X,
+  Moon,
 } from 'lucide-react'
 
 interface BookingCardProps {
@@ -53,25 +61,87 @@ export function BookingCard({
   const formattedTime = formatTime12h(booking.time)
 
   const isDriverView = viewerRole === 'driver' || (!viewerRole && Boolean(showDriverPay))
-  const computedPriority = computeBookingPriority(booking)
-  const isUrgent = computedPriority === 'urgent'
-  const isHighPriority = computedPriority === 'high'
-  const isNormalPriority = computedPriority === 'normal'
-  const isHighOrUrgent = isUrgent || isHighPriority
+  const isExpired =
+    booking.status === 'expired' ||
+    (booking.status === 'open' && isRidePickupExpired(booking.date, booking.time, booking.startDatetime))
+  const effectiveStatus = isExpired ? 'expired' : booking.status
+  const computedPriority = isExpired ? 'normal' : computeBookingPriority({ ...booking, status: effectiveStatus })
+  const isUrgent = !isExpired && computedPriority === 'urgent'
+  const isHighPriority = !isExpired && computedPriority === 'high'
+  const isNormalPriority = !isExpired && computedPriority === 'normal'
+  const isHighOrUrgent = !isExpired && (isUrgent || isHighPriority)
+  const isReopenedOpen =
+    effectiveStatus === 'open' &&
+    Boolean(booking.reopenedAt || booking.reopenedFromDriver)
 
   const carLabel = booking.car?.name
     ? `${booking.car.name} (${booking.car.type})`
     : booking.carType || 'Sedan'
 
+  const [showRescheduleModal, setShowRescheduleModal] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [isRescheduling, setIsRescheduling] = useState(false)
+  const { user } = useAuth()
+
+  const handleCancelExpired = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (!window.confirm('Cancel this expired booking? No cancellation fee will be charged.')) return
+    setIsCancelling(true)
+    try {
+      const actorId = user?.uid || user?.id || booking.ownerId
+      const res = await cancelExpiredBooking(booking.id, actorId)
+      if (res && !res.success) {
+        throw new Error(res.error || 'Failed to cancel booking')
+      }
+      toast.success('Expired booking cancelled with ₹0 fee.')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to cancel booking')
+    } finally {
+      setIsCancelling(false)
+    }
+  }
+
+  const handleConfirmReschedule = async (newStartDatetime: string) => {
+    setIsRescheduling(true)
+    try {
+      const actorId = user?.uid || user?.id || booking.ownerId
+      const res = await rescheduleBooking(booking.id, newStartDatetime, undefined, actorId)
+      if (res && !res.success) {
+        throw new Error(res.error || 'Failed to reschedule booking')
+      }
+      toast.success('Booking rescheduled! Broadcasted to drivers.')
+      setShowRescheduleModal(false)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to reschedule booking')
+    } finally {
+      setIsRescheduling(false)
+    }
+  }
+
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       className={`card w-full text-left cursor-pointer group relative overflow-hidden transition-all duration-300 space-y-3 ${
-        isHighOrUrgent
+        isExpired
+          ? '!border-2 !border-amber-400/90 shadow-[0_8px_30px_rgba(245,158,11,0.18)] hover:shadow-[0_12px_36px_rgba(245,158,11,0.26)] ring-1 ring-amber-300/40'
+          : isHighOrUrgent
           ? '!border-2 !border-rose-500/80 shadow-[0_8px_30px_rgba(244,63,94,0.18)] hover:shadow-[0_12px_36px_rgba(244,63,94,0.28)] ring-1 ring-rose-400/30'
           : ''
       }`}
       style={
-        isHighOrUrgent
+        isExpired
+          ? {
+              background:
+                'linear-gradient(135deg, rgba(254, 243, 199, 0.75) 0%, rgba(255, 255, 255, 0.95) 50%, rgba(254, 240, 138, 0.45) 100%)',
+            }
+          : isHighOrUrgent
           ? {
               background:
                 'linear-gradient(135deg, rgba(255, 241, 242, 0.96) 0%, rgba(255, 255, 255, 0.98) 50%, rgba(254, 226, 226, 0.92) 100%)',
@@ -79,10 +149,28 @@ export function BookingCard({
           : undefined
       }
       onClick={() => navigate(href)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          navigate(href)
+        }
+      }}
       aria-label={`Booking from ${booking.pickupArea} on ${formattedDate}`}
     >
+      {/* Expired In-Flow Ribbon (Warm Amber Option 1) */}
+      {isExpired && (
+        <div className="w-full rounded-2xl px-3.5 py-1.5 mb-1 bg-gradient-to-r from-amber-600 via-amber-500 to-orange-500 text-white shadow-xs flex items-center justify-between">
+          <div className="flex items-center gap-1.5 font-black text-[11px] tracking-wide uppercase">
+            <Clock size={13} className="text-amber-100 fill-amber-100" />
+            <span>EXPIRED • NO DRIVER ACCEPTED</span>
+          </div>
+          <div className="flex items-center gap-1 text-[10px] font-bold bg-black/15 px-2 py-0.5 rounded-full backdrop-blur-xs text-amber-50">
+            <span>Action Needed</span>
+          </div>
+        </div>
+      )}
+
       {/* High Priority / Urgent In-Flow Ribbon */}
-      {isHighOrUrgent && (
+      {!isExpired && isHighOrUrgent && (
         <div className="w-full rounded-2xl px-3.5 py-1.5 mb-1 bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white shadow-xs flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-black text-[11px] tracking-wide uppercase">
             <Flame size={13} className="text-amber-300 animate-pulse fill-amber-300" />
@@ -90,7 +178,7 @@ export function BookingCard({
           </div>
           <div className="flex items-center gap-1 text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-full backdrop-blur-xs">
             <Zap size={10} className="text-yellow-300 fill-yellow-300" />
-            <span>{booking.reopenedAt && !isDriverView ? 'Re-opened' : 'Top Priority'}</span>
+            <span>{isReopenedOpen && !isDriverView ? 'Re-opened' : 'Top Priority'}</span>
           </div>
         </div>
       )}
@@ -98,7 +186,7 @@ export function BookingCard({
       {/* 1. Status & Filter Badges Row (Full Width - Clean Wrap) */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <StatusBadge
-          status={booking.status}
+          status={effectiveStatus}
           cancelledBy={booking.cancelledBy}
           viewerRole={viewerRole || (showDriverPay ? 'driver' : 'owner')}
         />
@@ -119,7 +207,7 @@ export function BookingCard({
             Normal
           </span>
         )}
-        {Boolean(booking.reopenedAt) && !isDriverView && (
+        {isReopenedOpen && !isDriverView && (
           <span className="badge text-[10px] bg-amber-500 text-white font-extrabold uppercase tracking-wide border-amber-600 shadow-xs flex items-center gap-1">
             <RotateCcw size={9} />
             RE-OPENED
@@ -290,6 +378,11 @@ export function BookingCard({
               {PRICING.currency}
               {booking.driverPay}
             </p>
+            {((booking.fareSummary as any)?.nightAllowance > 0 || (booking.fareSummary as any)?.isNightPickup) && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-300 px-1.5 py-0.5 rounded-md mt-0.5">
+                <Moon size={10} className="text-amber-700" /> Includes night pickup allowance: ₹500
+              </span>
+            )}
           </div>
         ) : (
           <div>
@@ -303,26 +396,71 @@ export function BookingCard({
           </div>
         )}
 
-        <span
-          className={`text-xs px-3.5 py-1.5 rounded-full font-bold transition-all shadow-sm flex items-center gap-1 border group-hover:scale-105 ${
-            isHighOrUrgent ? 'border-rose-400 text-white' : 'border-white/90 text-[#15220f]'
-          }`}
-          style={
-            isHighOrUrgent
-              ? {
-                  background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
-                  boxShadow: '0 4px 14px rgba(225, 29, 72, 0.45)',
-                }
-              : {
-                  background: 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)',
-                  boxShadow: '0 4px 14px rgba(185, 230, 25, 0.4), inset 0 1px 1px #fff',
-                }
-          }
-        >
-          <span>View Details</span>
-          <ArrowRight size={12} />
-        </span>
+        {isExpired ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              id={`btn-card-cancel-${booking.id}`}
+              disabled={isCancelling}
+              onClick={handleCancelExpired}
+              className="px-3 py-1.5 rounded-full text-xs font-bold border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-all cursor-pointer flex items-center gap-1 shadow-xs active:scale-95 disabled:opacity-50"
+            >
+              <X size={12} />
+              <span>{isCancelling ? 'Cancelling…' : 'Cancel'}</span>
+            </button>
+            <button
+              type="button"
+              id={`btn-card-reschedule-${booking.id}`}
+              disabled={isRescheduling}
+              onClick={(e) => {
+                e.stopPropagation()
+                setShowRescheduleModal(true)
+              }}
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold text-amber-950 transition-all shadow-xs flex items-center gap-1.5 border border-amber-400 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50"
+              style={{
+                background: 'linear-gradient(135deg, #fef08a 0%, #fde047 50%, #f59e0b 100%)',
+                boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)',
+              }}
+            >
+              <Calendar size={12} className="text-amber-900" />
+              <span>Reschedule</span>
+            </button>
+          </div>
+        ) : (
+          <span
+            className={`text-xs px-3.5 py-1.5 rounded-full font-bold transition-all shadow-sm flex items-center gap-1 border group-hover:scale-105 ${
+              isHighOrUrgent ? 'border-rose-400 text-white' : 'border-white/90 text-[#15220f]'
+            }`}
+            style={
+              isHighOrUrgent
+                ? {
+                    background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
+                    boxShadow: '0 4px 14px rgba(225, 29, 72, 0.45)',
+                  }
+                : {
+                    background: 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)',
+                    boxShadow: '0 4px 14px rgba(185, 230, 25, 0.4), inset 0 1px 1px #fff',
+                  }
+            }
+          >
+            <span>View Details</span>
+            <ArrowRight size={12} />
+          </span>
+        )}
       </div>
-    </button>
+
+      {showRescheduleModal && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <RescheduleBookingModal
+            currentDate={booking.date}
+            currentTime={booking.time}
+            isOpen={showRescheduleModal}
+            loading={isRescheduling}
+            onClose={() => setShowRescheduleModal(false)}
+            onConfirm={handleConfirmReschedule}
+          />
+        </div>
+      )}
+    </div>
   )
 }

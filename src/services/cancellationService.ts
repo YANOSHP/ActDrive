@@ -87,6 +87,9 @@ export async function cancelDriverBookingDirect(
     }
 
     // Fallback: direct update in Supabase
+    const currentExcluded = Array.isArray(currentBooking?.excludedDriverIds) ? currentBooking.excludedDriverIds : []
+    const newExcluded = Array.from(new Set([...currentExcluded, driverUid]))
+
     const { error: updErr } = await supabase
       .from('bookings')
       .update({
@@ -98,6 +101,7 @@ export async function cancelDriverBookingDirect(
         is_urgent: false,
         reopened_at: nowIso,
         reopened_from_driver: driverUid,
+        excluded_driver_ids: newExcluded,
         cancelled_by: 'driver',
         cancel_reason: reason,
         cancelled_at: nowIso,
@@ -120,6 +124,10 @@ export async function cancelDriverBookingDirect(
           updated_at: nowIso,
         })
         .eq('id', bookingId)
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
     }
 
     // Notify Car Owner
@@ -304,6 +312,10 @@ export async function decideCancellation(
             const isUrgent = remHours !== null && remHours <= 5
             const newPriority = isUrgent ? 'urgent' : 'high'
 
+            const currentExcluded = Array.isArray(bRow?.excluded_driver_ids) ? bRow.excluded_driver_ids : []
+            const driverToExclude = bRow?.driver_id || actorId || 'driver'
+            const newExcluded = Array.from(new Set([...currentExcluded, driverToExclude]))
+
             await supabase
               .from('bookings')
               .update({
@@ -315,10 +327,15 @@ export async function decideCancellation(
                 is_urgent: isUrgent,
                 cancelled_by: 'driver',
                 reopened_at: new Date().toISOString(),
-                reopened_from_driver: bRow?.driver_id || actorId || 'driver',
+                reopened_from_driver: driverToExclude,
+                excluded_driver_ids: newExcluded,
                 updated_at: new Date().toISOString(),
               })
               .eq('id', bookingId)
+
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+            }
 
             // Notify driver: "Cancellation Request Approved"
             if (bRow?.driver_id) {

@@ -37,6 +37,11 @@ export function computeBookingPriority(
 ): BookingPriority {
   if (!booking) return 'normal'
 
+  // 0. Expired or cancelled bookings are inactive
+  if (booking.status === 'expired' || booking.status === 'cancelled') {
+    return 'normal'
+  }
+
   // 1. Explicit urgent rides always stay urgent
   if (booking.isUrgent || booking.priority === 'urgent') {
     return 'urgent'

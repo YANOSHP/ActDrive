@@ -67,9 +67,9 @@ export function OwnerAcceptedRideCard({ booking }: OwnerAcceptedRideCardProps) {
               URGENT
             </span>
           )}
-          {(booking.priority === 'high' || Boolean(booking.reopenedAt)) && (
-            <span className="badge text-[9px] bg-amber-500 text-white font-extrabold uppercase tracking-wide border-amber-600 shadow-xs">
-              RE-OPENED
+          {booking.priority === 'high' && !booking.isUrgent && (
+            <span className="badge text-[9px] bg-rose-600 text-white font-extrabold uppercase tracking-wide border-rose-700 shadow-xs">
+              HIGH PRIORITY
             </span>
           )}
           {booking.status === 'cancel_requested' && (

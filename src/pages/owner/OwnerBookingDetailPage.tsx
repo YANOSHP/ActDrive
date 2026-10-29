@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -8,6 +8,11 @@ import {
   rateDriver,
   extendBooking,
   shortenBooking,
+  rescheduleBooking,
+  extendBookingWindow,
+  boostBookingPrice,
+  cancelExpiredBooking,
+  cancelBookingByOwner,
 } from '@/hooks/useBookings'
 import { calculateExtensionPrice, PRICING } from '@/config/pricing'
 import { T } from '@/constants/text'
@@ -19,13 +24,18 @@ import { useDriverProfile } from '@/hooks/useDrivers'
 import { fetchSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
 import { computeBookingPriority } from '@/lib/bookingPriority'
+import { isRidePickupExpired } from '@/lib/rideScheduling'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { useBookingCancelRequest } from '@/hooks/useCancelRequests'
 import { OwnerCancelApprovalCard } from '@/components/booking/OwnerCancelApprovalCard'
 import { EditBookingModal } from '@/components/booking/EditBookingModal'
+import { RescheduleBookingModal } from '@/components/booking/RescheduleBookingModal'
+import { BoostPriceModal } from '@/components/booking/BoostPriceModal'
+import { useNotifications } from '@/hooks/useNotifications'
 import toast from 'react-hot-toast'
 import {
+  Zap,
   Phone,
   X,
   Star,
@@ -51,6 +61,7 @@ import {
   XCircle,
   Flame,
   RotateCcw,
+  Moon,
 } from 'lucide-react'
 
 // ─── Confirm Cancel Modal ────────────────────────────────────────────────────
@@ -356,7 +367,14 @@ export default function OwnerBookingDetailPage() {
   const [showRating, setShowRating] = useState(false)
   const [showExtendModal, setShowExtendModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
+  const [showRescheduleModal, setShowRescheduleModal] = useState(false)
+  const [showBoostModal, setShowBoostModal] = useState(false)
   const { request: cancelRequest, refresh: refreshCancelRequest } = useBookingCancelRequest(id)
+  const { notifications, markAsRead } = useNotifications()
+
+  const delayAlert = useMemo(() => {
+    return notifications.find((n) => n.bookingId === id && n.type === 'driver_delay_alert')
+  }, [notifications, id])
 
   const { driver: driverProfile } = useDriverProfile(booking?.driverId)
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
@@ -383,14 +401,18 @@ export default function OwnerBookingDetailPage() {
     if (!id) return
     setActionLoading(true)
     try {
-      await updateBookingStatus(id, 'cancelled', {
-        cancelledBy: 'owner',
-        cancelledAt: new Date().toISOString(),
-        cancelReason: 'Cancelled by owner',
-      })
+      const actorId = user?.uid || user?.id || booking?.ownerId
+      const res = await cancelBookingByOwner(id, 'Cancelled by owner', actorId)
+      if (res && !res.success) {
+        throw new Error(res.error || 'Failed to cancel booking')
+      }
       toast.success('Booking cancelled.')
-    } catch {
-      toast.error(T.errorGeneric)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      refresh?.()
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to cancel booking')
     } finally {
       setActionLoading(false)
       setShowConfirm(false)
@@ -423,6 +445,96 @@ export default function OwnerBookingDetailPage() {
       reason: params.reason,
       forceReassign: params.forceReassign,
     })
+  }
+
+  const handleReschedule = async (newStartDatetime: string) => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      const actorId = user?.uid || user?.id || booking?.ownerId
+      const res = await rescheduleBooking(id, newStartDatetime, undefined, actorId)
+      if (res.success) {
+        toast.success('Booking rescheduled and reopened for drivers!')
+        setShowRescheduleModal(false)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+        }
+        refresh?.()
+      } else {
+        toast.error(res.error || 'Failed to reschedule booking')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error rescheduling booking')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleExtendWindow = async (extraHours: number) => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      const actorId = user?.uid || user?.id || booking?.ownerId
+      const res = await extendBookingWindow(id, extraHours, actorId)
+      if (res.success) {
+        toast.success(`Pickup window extended by +${extraHours}h and reopened!`)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+        }
+        refresh?.()
+      } else {
+        toast.error(res.error || 'Failed to extend booking window')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error extending booking')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleBoostPrice = async (newDriverPay: number) => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      const actorId = user?.uid || user?.id || booking?.ownerId
+      const res = await boostBookingPrice(id, newDriverPay, actorId)
+      if (res.success) {
+        toast.success(`Driver pay boosted to ₹${newDriverPay}! Drivers notified.`)
+        setShowBoostModal(false)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+        }
+        refresh?.()
+      } else {
+        toast.error(res.error || 'Failed to boost price')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error boosting price')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleCancelExpired = async () => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      const actorId = user?.uid || user?.id || booking?.ownerId
+      const res = await cancelExpiredBooking(id, actorId)
+      if (res.success) {
+        toast.success('Booking cancelled. No fees applied.')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+        }
+        refresh?.()
+      } else {
+        toast.error(res.error || 'Failed to cancel booking')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error cancelling booking')
+    } finally {
+      setActionLoading(false)
+    }
   }
 
   if (loading) {
@@ -459,10 +571,19 @@ export default function OwnerBookingDetailPage() {
     (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
     Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
   const isLocal = !isLongTrip
+  const isExpired =
+    booking.status === 'expired' ||
+    (booking.status === 'open' && isRidePickupExpired(booking.date, booking.time, booking.startDatetime))
+  const effectiveStatus = isExpired ? 'expired' : booking.status
+  const computedPriority = isExpired ? 'normal' : computeBookingPriority({ ...booking, status: effectiveStatus })
+  const isUrgent = !isExpired && computedPriority === 'urgent'
+  const isHighPriority = !isExpired && computedPriority === 'high'
+  const isNormalPriority = !isExpired && computedPriority === 'normal'
+
   const route = getTripRouteDetails(booking, privateDetails)
-  const canCancel = booking.status === 'open' || booking.status === 'booked'
+  const canCancel = (booking.status === 'open' || booking.status === 'booked') && !isExpired
   const canExtend = isRoundTrip && (booking.status === 'booked' || booking.status === 'started')
-  const canEdit = booking.status === 'open' || booking.status === 'booked' || booking.status === 'started'
+  const canEdit = (booking.status === 'open' || booking.status === 'booked' || booking.status === 'started') && !isExpired
 
   const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -490,31 +611,31 @@ export default function OwnerBookingDetailPage() {
         {/* Status Capsule Header with Trip Type and Extended Badge */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {computeBookingPriority(booking) === 'urgent' && (
+            {isUrgent && (
               <span className="badge text-[10px] bg-red-700 text-white font-black uppercase tracking-wide border-red-800 shadow-xs animate-pulse flex items-center gap-1">
                 <Flame size={10} className="fill-white" />
                 URGENT
               </span>
             )}
-            {computeBookingPriority(booking) === 'high' && (
+            {isHighPriority && (
               <span className="badge text-[10px] bg-rose-600 text-white font-black uppercase tracking-wide border-rose-700 shadow-xs animate-pulse flex items-center gap-1">
                 <Flame size={10} className="fill-white" />
                 HIGH PRIORITY
               </span>
             )}
-            {computeBookingPriority(booking) === 'normal' && (
+            {isNormalPriority && (
               <span className="badge text-[10px] bg-slate-100 text-slate-700 border border-slate-300 font-bold shadow-2xs">
                 Normal
               </span>
             )}
-            {Boolean(booking.reopenedAt) && (
+            {effectiveStatus === 'open' && Boolean(booking.reopenedAt || booking.reopenedFromDriver) && (
               <span className="badge text-[10px] bg-amber-500 text-white font-extrabold uppercase tracking-wide border-amber-600 shadow-xs flex items-center gap-1">
                 <RotateCcw size={9} />
                 RE-OPENED
               </span>
             )}
             <StatusBadge
-              status={booking.status}
+              status={effectiveStatus}
               cancelledBy={booking.cancelledBy}
               viewerRole="owner"
             />
@@ -564,6 +685,139 @@ export default function OwnerBookingDetailPage() {
                 ? 'This booking was cancelled by the assigned driver.'
                 : 'You cancelled this booking.'}
             </p>
+          </div>
+        )}
+
+        {/* Driver Delay Alert with Zero-Penalty Cancel or Wait option */}
+        {delayAlert && booking.status === 'booked' && (
+          <div className="glass !p-4 border-amber-400 bg-amber-500/15 text-xs rounded-3xl shadow-sm space-y-2.5">
+            <div className="flex items-center gap-2 text-amber-900 font-extrabold text-sm">
+              <Clock size={16} className="text-amber-700" />
+              <span>Driver Potential Delay Notice</span>
+            </div>
+            <p className="text-amber-950 text-xs leading-relaxed">
+              {delayAlert.message}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  await markAsRead(delayAlert.id)
+                  toast.success('Thank you for waiting for your driver!')
+                }}
+                className="btn-liquid-glass flex-1 !py-2 text-xs font-bold text-amber-900 border-amber-300 bg-white/90 hover:bg-white cursor-pointer"
+              >
+                Wait for Driver
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!id) return
+                  await updateBookingStatus(id, 'cancelled', {
+                    cancelledBy: 'owner',
+                    cancelledAt: new Date().toISOString(),
+                    cancelReason: 'Cancelled due to driver delay (0 penalty)',
+                  })
+                  if (delayAlert?.id) {
+                    await markAsRead(delayAlert.id)
+                  }
+                  toast.success('Booking cancelled with zero penalty.')
+                }}
+                className="btn-brand flex-1 !py-2 text-xs font-bold bg-rose-600 text-white border-rose-700 hover:bg-rose-700 cursor-pointer"
+              >
+                Cancel (0 Penalty)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Expired Booking Card – No Driver Accepted */}
+        {isExpired && (
+          <div
+            id="card-booking-expired"
+            className="p-4 rounded-3xl bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-amber-500/5 border-2 border-amber-400 shadow-md space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                  <Clock size={20} className="animate-pulse" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-amber-950">
+                    Expired – No Driver Accepted
+                  </h3>
+                  <p className="text-[11px] text-amber-900/80 leading-snug">
+                    Scheduled pickup time passed without an accepted driver. Choose an option to proceed:
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* The 4 Actions: Reschedule, Extend Window (+1h / +2h), Boost Price, Cancel */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                id="btn-expired-reschedule"
+                onClick={() => setShowRescheduleModal(true)}
+                disabled={actionLoading}
+                className="py-2.5 px-3 rounded-2xl bg-white border border-amber-300 shadow-xs hover:bg-amber-50/80 text-[#142216] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Calendar size={14} className="text-amber-700" />
+                <span>Reschedule</span>
+              </button>
+
+              <button
+                type="button"
+                id="btn-expired-boost"
+                onClick={() => setShowBoostModal(true)}
+                disabled={actionLoading}
+                className="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold text-xs shadow-sm hover:brightness-105 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Zap size={14} className="fill-white" />
+                <span>Boost Price</span>
+              </button>
+            </div>
+
+            {/* Quick Extension Buttons (+1h, +2h) */}
+            <div className="pt-2 border-t border-amber-300/60 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                <Clock size={12} />
+                <span>Extend Pickup:</span>
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  id="btn-extend-window-1h"
+                  onClick={() => handleExtendWindow(1)}
+                  disabled={actionLoading}
+                  className="py-1 px-2.5 rounded-xl bg-white/90 border border-amber-400 text-amber-950 font-bold text-[11px] hover:bg-white shadow-2xs transition-all cursor-pointer"
+                >
+                  +1 Hour
+                </button>
+                <button
+                  type="button"
+                  id="btn-extend-window-2h"
+                  onClick={() => handleExtendWindow(2)}
+                  disabled={actionLoading}
+                  className="py-1 px-2.5 rounded-xl bg-white/90 border border-amber-400 text-amber-950 font-bold text-[11px] hover:bg-white shadow-2xs transition-all cursor-pointer"
+                >
+                  +2 Hours
+                </button>
+              </div>
+            </div>
+
+            {/* Cancel Expired Booking */}
+            <div className="pt-1.5 border-t border-amber-300/60 text-center">
+              <button
+                type="button"
+                id="btn-cancel-expired"
+                onClick={handleCancelExpired}
+                disabled={actionLoading}
+                className="text-xs font-semibold text-rose-700 hover:text-rose-900 underline cursor-pointer"
+              >
+                Close & Cancel Booking (No Fee)
+              </button>
+            </div>
           </div>
         )}
 
@@ -876,6 +1130,17 @@ export default function OwnerBookingDetailPage() {
               </span>
             </div>
 
+            {/* Night pickup allowance when applicable */}
+            {((booking.fareSummary as any)?.isNightPickup || ((booking.fareSummary as any)?.nightAllowance && (booking.fareSummary as any).nightAllowance > 0)) && (
+              <div className="flex items-center justify-between text-[11px] p-1.5 rounded-lg bg-amber-500/10 border border-amber-300/60 text-amber-900">
+                <span className="font-semibold flex items-center gap-1">
+                  <Moon size={11} className="text-amber-700" />
+                  Night Pickup Allowance (9 PM to 6 AM):
+                </span>
+                <span className="font-bold text-amber-900">₹{(booking.fareSummary as any).nightAllowance || 500}</span>
+              </div>
+            )}
+
             {/* If fareSummary with simplified 3 fees exists */}
             {booking.fareSummary && ((booking.fareSummary as any).applicationFee !== undefined) && (
               <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
@@ -893,6 +1158,10 @@ export default function OwnerBookingDetailPage() {
                 </div>
               </div>
             )}
+
+            <div className="text-[10px] text-[#526353] italic pt-1 border-t border-white/40">
+              ℹ Tolls, parking, and interstate permits are paid separately by the vehicle owner as actuals.
+            </div>
 
             {/* If detailed fare breakdown exists */}
             {booking.fareBreakdown && booking.fareBreakdown.length > 0 && (
@@ -1172,11 +1441,35 @@ export default function OwnerBookingDetailPage() {
           privateDetails={privateDetails}
           onClose={() => setShowEditModal(false)}
           onSaved={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+            }
             refresh()
-            if (booking?.id && user?.uid) {
+            if (booking?.id) {
               getBookingPrivate(booking.id).then(setPrivateDetails)
             }
           }}
+        />
+      )}
+
+      {showRescheduleModal && (
+        <RescheduleBookingModal
+          currentDate={booking.date}
+          currentTime={booking.time}
+          isOpen={showRescheduleModal}
+          loading={actionLoading}
+          onClose={() => setShowRescheduleModal(false)}
+          onConfirm={handleReschedule}
+        />
+      )}
+
+      {showBoostModal && (
+        <BoostPriceModal
+          currentDriverPay={booking.driverPay}
+          isOpen={showBoostModal}
+          loading={actionLoading}
+          onClose={() => setShowBoostModal(false)}
+          onConfirm={handleBoostPrice}
         />
       )}
 

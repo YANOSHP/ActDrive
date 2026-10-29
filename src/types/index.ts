@@ -16,6 +16,7 @@ export type BookingStatus =
   | 'completed'
   | 'cancelled'
   | 'cancel_requested'
+  | 'expired'
 
 export type BookingPriority = 'normal' | 'high' | 'urgent'
 
@@ -75,6 +76,67 @@ export interface FareBreakdownItem {
   isDeduction?: boolean
   optional?: boolean
   selected?: boolean
+}
+
+export interface FareConfig {
+  localOwnDay: number
+  localTDay: number
+  longOwnDay: number
+  longTDay: number
+  nightCharge: number
+  nightStart: string
+  nightEnd: string
+  timezone: string
+  appFee: number
+  secureFee: number
+  convenienceFee: number
+}
+
+export interface FareSummary {
+  driverBase: number
+  nightAllowance: number
+  isNightPickup: boolean
+  billedDays: number
+  driverFare: number
+  driverPay: number
+  applicationFee: number
+  secureFee: number
+  convenienceFee: number
+  totalPayable: number
+  price: number
+  formula: string
+  isBoosted?: boolean
+  boostedAt?: string
+  driverAllowance?: number
+  baseFare?: number
+}
+
+export interface FareCalculationInput {
+  tripType: TripType
+  subTripMode?: 'one_way' | 'round_trip'
+  boardType?: BoardType
+  startDatetime: string | Date
+  endDatetime?: string | Date
+  estimatedEndDatetime?: string | Date
+  durationHours?: number
+  durationDays?: number
+  customConfig?: Partial<FareConfig>
+}
+
+export interface FareCalculationOutput {
+  driverBase: number
+  nightAllowance: number
+  isNightPickup: boolean
+  billedDays: number
+  driverFare: number
+  driverPay: number
+  applicationFee: number
+  secureFee: number
+  convenienceFee: number
+  totalPayable: number
+  price: number
+  formula: string
+  fareSummary: FareSummary
 }
 
 export interface FareCalculationResult {
@@ -175,6 +237,13 @@ export interface UserDoc {
   roles?: UserRole[]
   city: string
   state?: string
+  alsoServesCities?: string[]
+  currentCity?: string
+  currentCityUpdatedAt?: string
+  homeCityUpdatedAt?: string
+  whatsappOptIn?: boolean
+  smsOptIn?: boolean
+  sandboxJoined?: boolean
   fcmToken?: string
   savedCars?: SavedCar[]
   businessDetails?: {
@@ -238,6 +307,14 @@ export interface DriverDoc {
   online: boolean
   rating: number
   totalRides: number
+  city?: string
+  alsoServesCities?: string[]
+  currentCity?: string
+  currentCityUpdatedAt?: string
+  homeCityUpdatedAt?: string
+  whatsappOptIn?: boolean
+  smsOptIn?: boolean
+  sandboxJoined?: boolean
 
   // Legacy fields for backward compatibility
   licenceNumber?: string
@@ -306,6 +383,8 @@ export interface Booking {
   driverName: string | null
   driverPhone: string | null
   city: string
+  dropCity?: string
+  estimatedEndDatetime?: string
   state?: string
 
   // Trip details
@@ -353,6 +432,7 @@ export interface Booking {
   // Priority & Cancellation flow
   isUrgent?: boolean
   priority?: BookingPriority
+  escalationLevel?: number
   reopenedAt?: string
   reopenedFromDriver?: string
   excludedDriverIds?: string[]
@@ -432,8 +512,12 @@ export type NotificationType =
   | 'cancel_requested'
   | 'cancel_approved'
   | 'cancel_rejected'
+  | 'driver_delay_alert'
   | 'cancel_escalated'
   | 'booking_updated'
+  | 'booking_expired'
+  | 'booking_escalated'
+  | 'high_priority_ride'
   | 'booking_extended'
   | 'system'
 
@@ -460,5 +544,51 @@ export interface AppNotification {
     date?: string
     time?: string
   }
+}
+
+export interface City {
+  id: string
+  name: string
+  state: string
+  lat: number
+  lng: number
+  active: boolean
+}
+
+export interface CityPairDuration {
+  fromCity: string
+  toCity: string
+  minutes: number
+  km: number
+}
+
+export interface DriverCityChange {
+  id?: number
+  driverId: string
+  oldCity: string | null
+  newCity: string
+  changedAt: string
+  changedBy: string
+}
+
+export interface BookingNotification {
+  id?: number
+  bookingId: string
+  driverId: string
+  round: number // 1, 2, 3
+  channel: 'push' | 'whatsapp' | 'sms'
+  status: 'pending' | 'sent' | 'delivered' | 'failed' | 'skipped'
+  providerMessageId?: string | null
+  error?: string | null
+  createdAt?: string
+}
+
+export interface NotificationTemplate {
+  id: string
+  templateKey: string
+  channel: 'whatsapp' | 'sms' | 'push'
+  providerTemplateId?: string | null
+  contentTemplate: string
+  active: boolean
 }
 

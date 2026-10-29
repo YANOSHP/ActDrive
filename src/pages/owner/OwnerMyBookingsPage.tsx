@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useOwnerBookings } from '@/hooks/useBookings'
+import { Booking } from '@/types'
 import { useOwnerPendingCancelRequests } from '@/hooks/useCancelRequests'
 import { BookingCard } from '@/components/booking/BookingCard'
 import { OwnerAcceptedRideCard } from '@/components/booking/OwnerAcceptedRideCard'
@@ -18,8 +19,9 @@ import {
   Sparkles,
   AlertTriangle,
 } from 'lucide-react'
+import { isRidePickupExpired } from '@/lib/rideScheduling'
 
-type BookingFilterTab = 'all' | 'accepted' | 'open' | 'past'
+type BookingFilterTab = 'all' | 'accepted' | 'open' | 'past' | 'expired'
 
 export default function OwnerMyBookingsPage() {
   const navigate = useNavigate()
@@ -28,17 +30,24 @@ export default function OwnerMyBookingsPage() {
   const [activeTab, setActiveTab] = useState<BookingFilterTab>('all')
   const { requests: cancelRequests, refresh: refreshCancelRequests } = useOwnerPendingCancelRequests(user?.uid)
 
+  const nowMs = Date.now()
+  const isBookingExpired = (b: Booking) =>
+    b.status === 'expired' || (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs))
+
   const acceptedBookings = bookings.filter(
     (b) => b.status === 'booked' || b.status === 'started' || b.status === 'cancel_requested'
   )
-  const openBookings = bookings.filter((b) => b.status === 'open')
+  const openBookings = bookings.filter((b) => b.status === 'open' && !isBookingExpired(b))
   const pastBookings = bookings.filter(
     (b) => b.status === 'completed' || b.status === 'cancelled'
   )
+  const expiredBookings = bookings.filter(isBookingExpired)
 
   const showAccepted =
     (activeTab === 'all' || activeTab === 'accepted') && acceptedBookings.length > 0
   const showOpen = (activeTab === 'all' || activeTab === 'open') && openBookings.length > 0
+  const showExpired =
+    (activeTab === 'all' || activeTab === 'expired') && expiredBookings.length > 0
   const showPast = (activeTab === 'all' || activeTab === 'past') && pastBookings.length > 0
 
   return (
@@ -178,6 +187,22 @@ export default function OwnerMyBookingsPage() {
                   <Archive size={13} />
                   <span>Past ({pastBookings.length})</span>
                 </button>
+
+                <button
+                  type="button"
+                  id="tab-filter-expired"
+                  onClick={() => setActiveTab('expired')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                    activeTab === 'expired'
+                      ? 'bg-amber-900 text-amber-100 shadow-xs'
+                      : expiredBookings.length > 0
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                      : 'bg-white/70 text-[#526353] hover:bg-white'
+                  }`}
+                >
+                  <AlertTriangle size={13} className="text-amber-600" />
+                  <span>Expired ({expiredBookings.length})</span>
+                </button>
               </div>
             </div>
 
@@ -290,6 +315,42 @@ export default function OwnerMyBookingsPage() {
             )}
 
             {/* ══════════════════════════════════════════════════════════════
+                SEPARATE SECTION: EXPIRED RIDES (NO DRIVER ACCEPTED)
+               ══════════════════════════════════════════════════════════════ */}
+            {showExpired && (
+              <section id="section-expired-rides" className="space-y-3">
+                <div className="flex items-center justify-between px-1 pt-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center shadow-xs">
+                      <AlertTriangle size={14} />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
+                        <span>Expired Bookings</span>
+                        <span className="badge bg-amber-100 text-amber-900 border-amber-300 text-[9px] font-bold">
+                          {expiredBookings.length} Expired
+                        </span>
+                      </h3>
+                      <p className="text-[11px] text-[#526353]">No driver accepted before pickup. Reschedule, extend or boost fare.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {expiredBookings.map((b) => (
+                    <BookingCard
+                      key={b.id}
+                      booking={b}
+                      href={`/booking/${b.id}`}
+                      showDriverInfo
+                      viewerRole="owner"
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* ══════════════════════════════════════════════════════════════
                 SEPARATE SECTION 3: PAST & COMPLETED RIDES
                ══════════════════════════════════════════════════════════════ */}
             {showPast && (
@@ -346,6 +407,18 @@ export default function OwnerMyBookingsPage() {
                 <h4 className="font-bold text-sm text-[#142216]">No Pending Requests</h4>
                 <p className="text-xs text-[#526353] max-w-xs mx-auto">
                   All your active bookings have either been accepted by drivers or completed.
+                </p>
+              </div>
+            )}
+
+            {activeTab === 'expired' && expiredBookings.length === 0 && (
+              <div className="glass p-8 text-center space-y-2">
+                <div className="w-12 h-12 rounded-full bg-zinc-100 flex items-center justify-center mx-auto text-zinc-600">
+                  <AlertTriangle size={24} />
+                </div>
+                <h4 className="font-bold text-sm text-[#142216]">No Expired Bookings</h4>
+                <p className="text-xs text-[#526353] max-w-xs mx-auto">
+                  You have no expired trips. All your bookings are active or were fulfilled.
                 </p>
               </div>
             )}

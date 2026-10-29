@@ -60,6 +60,8 @@ import {
   Copy,
   Flame,
   RotateCcw,
+  AlertTriangle,
+  Moon,
 } from 'lucide-react'
 
 function ConfirmModal({
@@ -459,6 +461,26 @@ export default function DriverBookingDetailPage() {
     : null
   const isDirectCancelAllowed = remainingHours !== null ? remainingHours > 5 : false
 
+  const isCancelledByThisDriver = Boolean(
+    booking &&
+    user?.uid &&
+    (
+      (booking.driverId !== user.uid && (
+        booking.reopenedFromDriver === user.uid ||
+        booking.excludedDriverIds?.includes(user.uid) ||
+        (booking.cancelledBy === 'driver' && booking.cancelledById === user.uid)
+      )) ||
+      (booking.status === 'cancelled' &&
+        booking.cancelledBy === 'driver' &&
+        (booking.cancelledById === user.uid ||
+          booking.reopenedFromDriver === user.uid ||
+          booking.excludedDriverIds?.includes(user.uid)))
+    )
+  )
+
+  const effectiveStatus = isCancelledByThisDriver ? 'cancelled' : booking?.status
+  const effectiveCancelledBy = isCancelledByThisDriver ? 'driver' : booking?.cancelledBy
+
   useEffect(() => {
     if (booking?.ownerId) {
       fetchSupabaseUser(booking.ownerId).then(setOwnerUser)
@@ -466,10 +488,12 @@ export default function DriverBookingDetailPage() {
   }, [booking?.ownerId])
 
   useEffect(() => {
-    if (booking?.id && booking.driverId === user?.uid) {
+    if (booking?.id && booking.driverId === user?.uid && !isCancelledByThisDriver) {
       getBookingPrivate(booking.id).then(setPrivateDetails)
+    } else {
+      setPrivateDetails(null)
     }
-  }, [booking, user?.uid])
+  }, [booking?.id, booking?.driverId, user?.uid, isCancelledByThisDriver])
 
   useEffect(() => {
     if (booking?.id && (booking.status === 'cancel_requested' || booking.status === 'booked')) {
@@ -705,8 +729,8 @@ export default function DriverBookingDetailPage() {
               </span>
             )}
             <StatusBadge
-              status={booking.status}
-              cancelledBy={booking.cancelledBy}
+              status={effectiveStatus || booking.status}
+              cancelledBy={effectiveCancelledBy || booking.cancelledBy}
               viewerRole="driver"
             />
             <span className="badge badge-open text-[10px] flex items-center gap-1">
@@ -729,7 +753,7 @@ export default function DriverBookingDetailPage() {
         </div>
 
         {/* Live Pickup Countdown Banner for Driver */}
-        {booking.status !== 'cancelled' && booking.status !== 'completed' && (
+        {effectiveStatus !== 'cancelled' && effectiveStatus !== 'completed' && !isCancelledByThisDriver && (
           <RidePickupTimerWidget
             date={booking.date}
             time={booking.time}
@@ -739,19 +763,30 @@ export default function DriverBookingDetailPage() {
           />
         )}
 
+        {/* You Cancelled This Ride Banner */}
+        {isCancelledByThisDriver && (
+          <div className="glass !p-4 border-rose-300 bg-rose-50/80 text-rose-950 space-y-1.5 rounded-2xl shadow-xs">
+            <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
+              <XCircle size={16} />
+              <span>You Cancelled This Ride</span>
+            </div>
+            <p className="text-xs text-rose-900 leading-relaxed">
+              You previously cancelled this trip.
+            </p>
+          </div>
+        )}
+
         {/* Booking Cancellation Banner for Driver */}
-        {booking.status === 'cancelled' && (
+        {effectiveStatus === 'cancelled' && !isCancelledByThisDriver && (
           <div className="glass !p-4 border-rose-300/80 bg-rose-500/10 text-xs rounded-2xl shadow-xs space-y-1">
             <div className="flex items-center gap-2">
               <XCircle size={16} className="text-rose-600 shrink-0" />
               <span className="font-bold text-sm text-rose-950">
-                {booking.cancelledBy === 'driver' ? 'Cancelled by the Driver' : 'Cancelled by the Owner'}
+                Cancelled by the Owner
               </span>
             </div>
             <p className="text-rose-800 text-[11px] leading-relaxed">
-              {booking.cancelledBy === 'driver'
-                ? 'You cancelled this booking.'
-                : 'The car owner cancelled this booking.'}
+              The car owner cancelled this booking.
             </p>
           </div>
         )}
@@ -861,24 +896,28 @@ export default function DriverBookingDetailPage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-[#526353] font-medium mb-0.5">Pickup Location</p>
                   <p className="text-[#142216] font-semibold text-sm">
-                    {route.pickupAddress}
+                    {isCancelledByThisDriver
+                      ? (booking.pickupArea || booking.city)
+                      : route.pickupAddress}
                   </p>
-                  {privateDetails?.landmark && (
+                  {!isCancelledByThisDriver && privateDetails?.landmark && (
                     <p className="text-[11px] text-[#6e806f] mt-0.5">
                       Landmark: {privateDetails.landmark}
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  id="btn-pickup-route-directions"
-                  onClick={handleGetDirectionsToPickup}
-                  className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#daf83c]/35 hover:bg-[#daf83c]/60 border border-[#84cc16]/50 text-[#142216] text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
-                  title="Get exact directions to owner"
-                >
-                  <Navigation size={12} className="text-[#2b3e02]" />
-                  <span>Directions</span>
-                </button>
+                {!isCancelledByThisDriver && (
+                  <button
+                    type="button"
+                    id="btn-pickup-route-directions"
+                    onClick={handleGetDirectionsToPickup}
+                    className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#daf83c]/35 hover:bg-[#daf83c]/60 border border-[#84cc16]/50 text-[#142216] text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
+                    title="Get exact directions to owner"
+                  >
+                    <Navigation size={12} className="text-[#2b3e02]" />
+                    <span>Directions</span>
+                  </button>
+                )}
               </div>
 
               {/* 2. Reaching Location (For Long Round Trip) */}
@@ -887,22 +926,26 @@ export default function DriverBookingDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-blue-700 font-bold mb-0.5">Reaching Location</p>
                     <p className="text-[#142216] font-semibold text-sm">
-                      {route.reachingLocation}
+                      {isCancelledByThisDriver
+                        ? (route.reachingArea || booking.dropoffArea || booking.city)
+                        : route.reachingLocation}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    id="btn-reaching-route-directions"
-                    onClick={() => {
-                      const query = encodeURIComponent(route.reachingLocation)
-                      window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank', 'noopener,noreferrer')
-                    }}
-                    className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
-                    title="Get directions to reaching destination"
-                  >
-                    <Navigation size={12} className="text-blue-700" />
-                    <span>Directions</span>
-                  </button>
+                  {!isCancelledByThisDriver && (
+                    <button
+                      type="button"
+                      id="btn-reaching-route-directions"
+                      onClick={() => {
+                        const query = encodeURIComponent(route.reachingLocation)
+                        window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank', 'noopener,noreferrer')
+                      }}
+                      className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
+                      title="Get directions to reaching destination"
+                    >
+                      <Navigation size={12} className="text-blue-700" />
+                      <span>Directions</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -912,15 +955,21 @@ export default function DriverBookingDetailPage() {
                   {route.isLongRoundTrip
                     ? 'Final Return Drop-off'
                     : isRoundTrip
-                    ? 'Return / Destination'
-                    : T.dropoffAddress}
+                      ? 'Return / Destination'
+                      : T.dropoffAddress}
                 </p>
                 <p className="text-[#142216] font-semibold text-sm">
-                  {route.isLongRoundTrip
-                    ? route.finalReturnDropoff
-                    : isRoundTrip
-                    ? 'Return to pickup location'
-                    : privateDetails?.dropoffAddress || booking.dropoffArea}
+                  {isCancelledByThisDriver
+                    ? (route.isLongRoundTrip
+                      ? `Return to ${booking.pickupArea || booking.city}`
+                      : isRoundTrip
+                        ? 'Return to pickup area'
+                        : booking.dropoffArea || booking.city)
+                    : (route.isLongRoundTrip
+                      ? route.finalReturnDropoff
+                      : isRoundTrip
+                        ? 'Return to pickup location'
+                        : privateDetails?.dropoffAddress || booking.dropoffArea)}
                 </p>
               </div>
             </div>
@@ -995,7 +1044,7 @@ export default function DriverBookingDetailPage() {
             </span>
           </div>
 
-          {booking.notes && (
+          {booking.notes && !isCancelledByThisDriver && (
             <div className="flex justify-between text-xs py-1 border-t border-white/50 pt-2">
               <span className="text-[#526353]">{T.notes}:</span>
               <span className="text-[#142216] font-medium text-right max-w-[65%]">
@@ -1055,7 +1104,7 @@ export default function DriverBookingDetailPage() {
           </div>
 
           {/* Direct Phone & Contact Details */}
-          {(privateDetails?.ownerPhone || booking.ownerPhone) && (
+          {(privateDetails?.ownerPhone || booking.ownerPhone) && !isCancelledByThisDriver && (
             <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 flex items-center justify-center">
@@ -1081,15 +1130,34 @@ export default function DriverBookingDetailPage() {
         </div>
 
         {/* Earnings Card */}
-        <div className="glass flex justify-between items-center">
-          <div>
-            <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
-            <p className="text-3xl font-extrabold text-[#142216]">
-              {PRICING.currency}
-              {booking.driverPay}
-            </p>
+        <div className="glass space-y-2.5">
+          <div className="flex justify-between items-center">
+            <div>
+              <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
+              <p className="text-3xl font-extrabold text-[#142216]">
+                {PRICING.currency}
+                {booking.driverPay}
+              </p>
+            </div>
+            <span className="badge badge-completed text-xs">Direct Payout</span>
           </div>
-          <span className="badge badge-completed text-xs">Direct Payout</span>
+
+          {((booking.fareSummary as any)?.isNightPickup || ((booking.fareSummary as any)?.nightAllowance && (booking.fareSummary as any).nightAllowance > 0)) && (
+            <div className="pt-2 border-t border-white/60 flex items-center justify-between text-xs">
+              <span className="text-amber-800 font-semibold flex items-center gap-1">
+                <Moon size={13} className="text-amber-600" />
+                Includes night pickup allowance:
+              </span>
+              <span className="font-bold text-amber-900">₹{(booking.fareSummary as any)?.nightAllowance || 500}</span>
+            </div>
+          )}
+
+          {(booking.fareSummary as any)?.driverBase && (
+            <div className="flex items-center justify-between text-xs text-[#526353]">
+              <span>Base Driving Fee:</span>
+              <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any)?.driverBase}</span>
+            </div>
+          )}
         </div>
 
         {/* Extension History (if modified) */}
@@ -1114,7 +1182,7 @@ export default function DriverBookingDetailPage() {
         )}
 
         {/* Owner Directions & Location Card for Reaching Owner */}
-        {booking.status === 'booked' && (
+        {booking.status === 'booked' && !isCancelledByThisDriver && (
           <div className="glass !p-4 space-y-3 border-emerald-400/50 shadow-md">
             <div className="flex items-center justify-between border-b border-white/60 pb-2">
               <span className="text-xs text-[#142216] font-bold flex items-center gap-1.5">
@@ -1183,7 +1251,7 @@ export default function DriverBookingDetailPage() {
 
         {/* Action Capsule Buttons */}
         <div className="space-y-3 pt-1 pb-20">
-          {booking.status === 'booked' && (
+          {effectiveStatus === 'booked' && !isCancelledByThisDriver && (
             <>
               {/* Start Ride Button with Direction & Pickup Guidance */}
               <button
@@ -1213,6 +1281,12 @@ export default function DriverBookingDetailPage() {
                 </div>
               ) : (
                 <div className="space-y-1">
+
+
+
+
+
+
                   <button
                     id="btn-driver-request-cancel"
                     className="btn-danger w-full flex items-center justify-center gap-2 py-3.5"
@@ -1223,7 +1297,7 @@ export default function DriverBookingDetailPage() {
                     <span>Request Cancellation (Owner Approval)</span>
                   </button>
                   <p className="text-[11px] text-center text-amber-800 font-medium">
-                    5 hours or less remaining: cancellation requires car owner approval.
+                    High Priority Ride cancellation requires car owner approval.
                   </p>
                 </div>
               )}
@@ -1245,6 +1319,20 @@ export default function DriverBookingDetailPage() {
 
           {booking.status === 'started' && (
             <>
+              {booking.estimatedEndDatetime && new Date(booking.estimatedEndDatetime).getTime() < Date.now() && (
+                <div className="w-full rounded-2xl p-3 bg-amber-500/15 border border-amber-400 text-amber-950 text-xs flex items-start gap-2.5 shadow-2xs">
+                  <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold uppercase tracking-wide text-amber-900 text-[10px]">
+                      Trip Running Past Estimated Arrival Time
+                    </p>
+                    <p className="text-[11px] text-amber-950 mt-0.5">
+                      This trip has exceeded its estimated completion time ({formatTime12h(booking.estimatedEndDatetime)}). Any subsequent booked trips have been alerted.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Navigation to Destination once ride has started */}
               <button
                 id="btn-navigate-dropoff"

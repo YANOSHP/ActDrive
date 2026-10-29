@@ -37,6 +37,11 @@ const statusConfig: Record<
     className: 'bg-amber-100 text-amber-900 border-amber-300 font-bold',
     icon: <Clock size={10} className="text-amber-700 animate-pulse" />,
   },
+  expired: {
+    label: 'Expired – No Driver Accepted',
+    className: 'bg-amber-100 text-amber-900 border-amber-300 font-bold',
+    icon: <Clock size={10} className="text-amber-700" />,
+  },
 }
 
 export interface StatusBadgeProps {
@@ -89,11 +94,13 @@ export function StatusBadge({
     let label = T.statusCancelled
 
     if (cancelledBy === 'driver') {
-      // Driver cancels: "Cancelled by the Driver" on both Owner and Driver pages
-      label = 'Cancelled by the Driver'
+      // Driver cancels: "Cancelled by Me" on Driver page, "Cancelled by the Driver" on Owner page
+      label = role === 'driver' ? 'Cancelled by Me' : 'Cancelled by the Driver'
     } else if (cancelledBy === 'owner') {
       // Owner cancels: "Cancelled by Me" on Owner page and "Cancelled by the Owner" on Driver page
       label = role === 'driver' ? 'Cancelled by the Owner' : 'Cancelled by Me'
+    } else if (cancelledBy === 'admin') {
+      label = 'Cancelled by Admin'
     } else {
       // Default fallback when not explicitly specified
       label = role === 'driver' ? 'Cancelled by the Owner' : 'Cancelled by Me'

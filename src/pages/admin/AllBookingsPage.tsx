@@ -1,12 +1,15 @@
 import { useState } from 'react'
-import { useAllBookings } from '@/hooks/useBookings'
+import { useAllBookings, adminAssignDriver } from '@/hooks/useBookings'
+import { useAllDrivers } from '@/hooks/useDrivers'
+import { useAuth } from '@/hooks/useAuth'
+import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
 import { Booking, BookingStatus } from '@/types'
 import { PRICING } from '@/config/pricing'
-import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import {
   Search,
   MapPin,
@@ -24,6 +27,8 @@ import {
   FileText,
   Bus,
   Eye,
+  UserCheck,
+  AlertTriangle,
 } from 'lucide-react'
 
 const STATUS_FILTERS: (BookingStatus | 'all')[] = [
@@ -34,16 +39,61 @@ const STATUS_FILTERS: (BookingStatus | 'all')[] = [
   'started',
   'completed',
   'cancelled',
+  'expired',
 ]
 
 export default function AllBookingsPage() {
+  const { user } = useAuth()
   const { bookings, loading } = useAllBookings()
+  const { drivers: approvedDrivers } = useAllDrivers('approved')
   const [filter, setFilter] = useState<BookingStatus | 'all'>('all')
+  const [atRiskOnly, setAtRiskOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
+  const [assignDriverId, setAssignDriverId] = useState('')
+  const [isAssigning, setIsAssigning] = useState(false)
+
+  const handleAdminAssignDriver = async () => {
+    if (!selectedBooking || !assignDriverId) return
+    setIsAssigning(true)
+    try {
+      const res = await adminAssignDriver(selectedBooking.id, assignDriverId, user?.uid)
+      if (res.success) {
+        toast.success(`Driver successfully assigned to booking #${selectedBooking.id}!`)
+        setSelectedBooking(null)
+        setAssignDriverId('')
+        window.location.reload()
+      } else {
+        toast.error(res.error || 'Failed to assign driver')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error assigning driver')
+    } finally {
+      setIsAssigning(false)
+    }
+  }
+
+  const atRiskCount = bookings.filter((b) => {
+    if (b.status === 'expired') return true
+    if (b.status === 'open') {
+      const rem = getRemainingHours(b.date, b.time, b.startDatetime)
+      return rem !== null && rem <= 2
+    }
+    return false
+  }).length
 
   const filtered = bookings
-    .filter((b) => filter === 'all' || b.status === filter)
+    .filter((b) => {
+      if (atRiskOnly) {
+        if (b.status === 'expired') return true
+        if (b.status === 'open') {
+          const rem = getRemainingHours(b.date, b.time, b.startDatetime)
+          return rem !== null && rem <= 2
+        }
+        return false
+      }
+      return filter === 'all' || b.status === filter
+    })
     .filter((b) => {
       if (!search) return true
       const s = search.toLowerCase()
@@ -78,13 +128,31 @@ export default function AllBookingsPage() {
 
         {/* Filter Pills */}
         <div className="flex gap-2 overflow-x-auto pb-3 mb-4 scrollbar-none">
+          <button
+            type="button"
+            id="filter-at-risk"
+            onClick={() => setAtRiskOnly(!atRiskOnly)}
+            className={`shrink-0 py-1.5 px-3 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+              atRiskOnly
+                ? 'bg-rose-700 text-white border-rose-800 shadow-sm animate-pulse'
+                : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+            }`}
+          >
+            <AlertTriangle size={12} className={atRiskOnly ? 'text-white' : 'text-rose-600'} />
+            <span>At-Risk & Expired ({atRiskCount})</span>
+          </button>
+
           {STATUS_FILTERS.map((s) => (
             <button
               key={s}
               id={`filter-${s}`}
-              onClick={() => setFilter(s)}
-              className={`shrink-0 liquid-pill-opt capitalize ${filter === s ? 'active' : 'inactive'
-                }`}
+              onClick={() => {
+                setAtRiskOnly(false)
+                setFilter(s)
+              }}
+              className={`shrink-0 liquid-pill-opt capitalize ${
+                !atRiskOnly && filter === s ? 'active' : 'inactive'
+              }`}
             >
               {s === 'all' ? `All (${bookings.length})` : s}
             </button>
@@ -484,6 +552,53 @@ export default function AllBookingsPage() {
                   </p>
                 )}
               </div>
+
+              {/* Admin Driver Assignment Action */}
+              {(selectedBooking.status === 'open' || selectedBooking.status === 'expired') && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-300 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                      <UserCheck size={14} className="text-amber-700" />
+                      <span>Admin Driver Assignment</span>
+                    </span>
+                    <span className="badge bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[9px]">
+                      Admin Only
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#526353]">
+                    Manually assign an approved driver to this unfulfilled or expired booking.
+                  </p>
+                  <div className="flex gap-2 items-center pt-1">
+                    <select
+                      id="select-admin-assign-driver"
+                      value={assignDriverId}
+                      onChange={(e) => setAssignDriverId(e.target.value)}
+                      className="input-field text-xs flex-1 !min-h-0 !py-2 bg-white"
+                    >
+                      <option value="">Select an approved driver…</option>
+                      {approvedDrivers.map((d) => {
+                        const name = d.personal?.fullName || d.user?.name || 'Driver'
+                        const phone = d.user?.phone || 'No phone'
+                        const city = d.personal?.city || d.user?.city || 'Tamil Nadu'
+                        return (
+                          <option key={d.uid} value={d.uid}>
+                            {name} ({phone}) - {city}
+                          </option>
+                        )
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      id="btn-admin-assign-driver"
+                      disabled={!assignDriverId || isAssigning}
+                      onClick={handleAdminAssignDriver}
+                      className="btn-brand py-2 px-3 text-xs font-bold disabled:opacity-50 shrink-0 cursor-pointer"
+                    >
+                      {isAssigning ? 'Assigning…' : 'Assign Driver'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Financial & Fee Breakdown Card */}
               <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">

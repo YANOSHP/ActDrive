@@ -1,49 +1,91 @@
-import { TripType } from '@/types'
+import type { TripType, BoardType } from '../types/index.ts'
+import {
+  computeFare,
+  DEFAULT_FARE_CONFIG,
+  FIXED_PLATFORM_FEES,
+} from '../lib/fareEngine.ts'
 
-// Pricing configuration
+export { DEFAULT_FARE_CONFIG, FIXED_PLATFORM_FEES }
+
 export const PRICING = {
-  baseFee: 150,           // ₹ base fee per booking
-  hourlyRate: 100,        // ₹ per hour for short trips
-  dailyRate: 999,         // ₹ per day for multi-day round trips
-  driverCutPercent: 75,   // 75% goes directly to the driver
   currency: '₹',
   currencyCode: 'INR',
+  fixedFees: 67,
+  platformFee: 39,
+  safetyFee: 19,
+  convenienceFee: 9,
 }
 
+/**
+ * Legacy compatibility wrapper over computeFare.
+ */
 export function calculatePrice(
   durationHours: number,
   tripType: TripType = 'one_way',
-  durationDays: number = 1
+  durationDays: number = 1,
+  boardType: BoardType = 'own'
 ): { totalPrice: number; driverPay: number; rateDescription: string } {
-  let totalPrice = 0
-  let rateDescription = ''
+  const result = computeFare({
+    tripType,
+    subTripMode: tripType === 'round_trip' ? 'round_trip' : 'one_way',
+    boardType,
+    startDatetime: new Date(),
+    durationHours,
+    durationDays,
+  })
 
-  if (tripType === 'round_trip') {
-    const days = Math.max(1, durationDays)
-    totalPrice = PRICING.dailyRate * days
-    rateDescription = `${days} day${days > 1 ? 's' : ''} × ${PRICING.currency}${PRICING.dailyRate}/day`
-  } else {
-    // One way
-    const hours = Math.max(1, durationHours)
-    totalPrice = PRICING.baseFee + PRICING.hourlyRate * hours
-    rateDescription = `Base ${PRICING.currency}${PRICING.baseFee} + ${hours}h × ${PRICING.currency}${PRICING.hourlyRate}`
+  return {
+    totalPrice: result.totalPayable,
+    driverPay: result.driverPay,
+    rateDescription: result.formula,
   }
-
-  const driverPay = Math.round(totalPrice * (PRICING.driverCutPercent / 100))
-  return { totalPrice, driverPay, rateDescription }
 }
 
 export function calculateExtensionPrice(
   tripType: TripType,
   additionalDays: number,
-  additionalHours: number = 0
+  additionalHours: number = 0,
+  boardType: BoardType = 'own'
 ): { extraFare: number; extraDriverPay: number } {
-  let extraFare = 0
-  if (tripType === 'round_trip') {
-    extraFare = Math.max(0, additionalDays) * PRICING.dailyRate
+  const isT = boardType === 't_board'
+  let extraDriverPay = 0
+
+  if (tripType === 'round_trip' || tripType === 'long') {
+    const dayRate = isT ? DEFAULT_FARE_CONFIG.longTDay : DEFAULT_FARE_CONFIG.longOwnDay
+    extraDriverPay = Math.max(0, additionalDays) * dayRate
   } else {
-    extraFare = Math.max(0, additionalHours) * PRICING.hourlyRate
+    const dayRate = isT ? DEFAULT_FARE_CONFIG.localTDay : DEFAULT_FARE_CONFIG.localOwnDay
+    extraDriverPay = Math.round((Math.max(0, additionalHours) * dayRate) / 12)
   }
-  const extraDriverPay = Math.round(extraFare * (PRICING.driverCutPercent / 100))
+
+  // Extensions do not re-levy fixed platform fees
+  const extraFare = extraDriverPay
   return { extraFare, extraDriverPay }
+}
+
+export function recalculateBoostedBookingFare(
+  newDriverPay: number,
+  existingFareSummary?: any
+) {
+  const applicationFee = FIXED_PLATFORM_FEES.applicationFee
+  const secureFee = FIXED_PLATFORM_FEES.secureFee
+  const convenienceFee = FIXED_PLATFORM_FEES.convenienceFee
+  const totalPayable = Math.round(newDriverPay + FIXED_PLATFORM_FEES.total)
+
+  return {
+    price: totalPayable,
+    driverPay: Math.round(newDriverPay),
+    fareSummary: {
+      ...(existingFareSummary || {}),
+      driverFare: Math.round(newDriverPay),
+      driverPay: Math.round(newDriverPay),
+      applicationFee,
+      secureFee,
+      convenienceFee,
+      totalPayable,
+      price: totalPayable,
+      isBoosted: true,
+      boostedAt: new Date().toISOString(),
+    },
+  }
 }

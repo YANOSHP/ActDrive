@@ -17,7 +17,7 @@ import {
 export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
   gstRate: 18, // 18% standard GST on services
   gstEnabled: true,
-  nightAllowancePerNight: 300,
+  nightAllowancePerNight: 500,
   longTripFoodStayPerDay: 500,
   fees: [
     {

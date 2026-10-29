@@ -194,7 +194,7 @@ export default function FeesAndTaxesPage() {
                     className="w-full bg-transparent text-sm font-bold text-[#142216] outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-[#526353] mt-1">Duty between 12:00 PM – 06:00 AM</p>
+                <p className="text-[10px] text-[#526353] mt-1">Applied once for pickup between 09:00 PM – 06:00 AM IST</p>
               </div>
             </div>
           </div>
