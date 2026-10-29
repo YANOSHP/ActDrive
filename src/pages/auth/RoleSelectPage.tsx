@@ -61,11 +61,11 @@ export default function RoleSelectPage() {
     }
 
     // Always update local session
-    const existing = localStorage.getItem('drivergo_mock_session')
+    const existing = localStorage.getItem('actdrive_mock_session')
     const parsed = existing ? JSON.parse(existing) : { user }
     parsed.user = user
     parsed.userDoc = userRecord
-    localStorage.setItem('drivergo_mock_session', JSON.stringify(parsed))
+    localStorage.setItem('actdrive_mock_session', JSON.stringify(parsed))
     useAuthStore.getState().setUserDoc(userRecord)
     setLoading(false)
   }

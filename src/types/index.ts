@@ -9,7 +9,15 @@ export type FieldValue = any
 
 export type UserRole = 'owner' | 'driver' | 'admin'
 
-export type BookingStatus = 'open' | 'booked' | 'started' | 'completed' | 'cancelled'
+export type BookingStatus =
+  | 'open'
+  | 'booked'
+  | 'started'
+  | 'completed'
+  | 'cancelled'
+  | 'cancel_requested'
+
+export type BookingPriority = 'normal' | 'high' | 'urgent'
 
 export type TripType = 'local' | 'long' | 'one_way' | 'round_trip'
 
@@ -342,8 +350,25 @@ export interface Booking {
   driverPay: number
   status: BookingStatus
 
+  // Priority & Cancellation flow
+  isUrgent?: boolean
+  priority?: BookingPriority
+  reopenedAt?: string
+  reopenedFromDriver?: string
+  excludedDriverIds?: string[]
+
+  // Cancellation attribution
+  cancelledBy?: 'owner' | 'driver' | 'admin' | null
+  cancelledById?: string | null
+  cancelledAt?: string | null
+  cancelReason?: string | null
+
   extensions?: TripExtension[]
   isExtended?: boolean
+
+  // Modifications by Owner
+  lastModifiedByOwnerAt?: string
+  lastModifiedChanges?: string[]
 
   // Payment & Settlement
   paymentMethod?: 'cash' | 'upi'
@@ -355,6 +380,28 @@ export interface Booking {
   createdAt: Timestamp
   updatedAt: Timestamp
   rating?: number
+}
+
+export type CancelRequestStatus = 'pending' | 'approved' | 'rejected' | 'escalated' | 'expired'
+
+export interface CancelRequest {
+  id: string
+  bookingId: string
+  driverId: string
+  ownerId: string
+  reason: string
+  status: CancelRequestStatus
+  requestedAt: string
+  respondBy: string
+  decidedAt?: string | null
+  decidedBy?: string | null
+  createdAt: string
+
+  // Joined/decorated fields for convenient UI display
+  driverName?: string
+  driverPhone?: string
+  ownerName?: string
+  booking?: Booking
 }
 
 export interface PaymentSettlement {
@@ -373,3 +420,45 @@ export interface BookingPrivate {
   ownerPhone: string
   landmark?: string
 }
+
+export type NotificationType =
+  | 'booking_created'
+  | 'driver_accepted'
+  | 'ride_started'
+  | 'ride_completed'
+  | 'ride_cancelled'
+  | 'urgent_booking'
+  | 'reopened_booking'
+  | 'cancel_requested'
+  | 'cancel_approved'
+  | 'cancel_rejected'
+  | 'cancel_escalated'
+  | 'booking_updated'
+  | 'booking_extended'
+  | 'system'
+
+export interface AppNotification {
+  id: string
+  userId: string // Specific user ID, 'all_drivers', or 'all_owners'
+  title: string
+  message: string
+  type: NotificationType
+  bookingId?: string
+  read: boolean
+  createdAt: string
+  data?: {
+    ownerId?: string
+    ownerName?: string
+    driverId?: string
+    driverName?: string
+    driverPhone?: string
+    pickupArea?: string
+    dropoffArea?: string
+    city?: string
+    price?: number
+    driverPay?: number
+    date?: string
+    time?: string
+  }
+}
+

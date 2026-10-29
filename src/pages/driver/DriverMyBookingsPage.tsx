@@ -56,7 +56,13 @@ export default function DriverMyBookingsPage() {
 
             <div className="space-y-3.5">
               {bookings.map((b) => (
-                <BookingCard key={b.id} booking={b} href={`/ride/${b.id}`} showDriverPay />
+                <BookingCard
+                  key={b.id}
+                  booking={b}
+                  href={`/ride/${b.id}`}
+                  showDriverPay
+                  viewerRole="driver"
+                />
               ))}
             </div>
           </>

@@ -3,11 +3,11 @@
 
 export const T = {
   // App
-  appName: 'DriverGo',
+  appName: 'ActDrive',
   appTagline: 'Your driver, your car.',
 
   // Auth
-  loginTitle: 'Welcome to DriverGo',
+  loginTitle: 'Welcome to ActDrive',
   loginSubtitle: 'Enter your phone number to get started',
   phoneLabel: 'Phone Number',
   phonePlaceholder: '+91 98765 43210',
@@ -22,7 +22,7 @@ export const T = {
   seconds: 's',
 
   // Role selection
-  roleSelectTitle: 'How will you use DriverGo?',
+  roleSelectTitle: 'How will you use ActDrive?',
   roleSelectSubtitle: 'Choose your role',
   roleOwner: 'I need a Driver',
   roleOwnerDesc: 'Book a professional driver for my car',
@@ -180,12 +180,12 @@ export const T = {
   // Notifications (in-app)
   notifDriverAccepted: 'A driver has accepted your booking!',
   notifRideStarted: 'Your driver has started the ride.',
-  notifRideCompleted: 'Ride completed. Thank you for using DriverGo!',
+  notifRideCompleted: 'Ride completed. Thank you for using ActDrive!',
   notifDriverCancelled: 'Your driver cancelled. We are looking for another driver.',
   notifNewBooking: 'New ride available in your city!',
 
   // Install prompt
-  installPrompt: 'Add DriverGo to your home screen for the best experience.',
+  installPrompt: 'Add ActDrive to your home screen for the best experience.',
   installBtn: 'Install App',
   installLater: 'Not now',
 
@@ -234,5 +234,5 @@ export const T = {
 
   // Rates & Terms Page
   ratesAndTermsTitle: 'Rates & Terms',
-  ratesAndTermsSubtitle: 'Official DriverGo rate card, duty hours, and owner obligations',
+  ratesAndTermsSubtitle: 'Official ActDrive rate card, duty hours, and owner obligations',
 }

@@ -2,16 +2,18 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { usePendingDrivers } from '@/hooks/useDrivers'
 import { useAllBookings } from '@/hooks/useBookings'
+import { useEscalatedCancelRequests } from '@/hooks/useCancelRequests'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
-import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt } from 'lucide-react'
+import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt, AlertTriangle } from 'lucide-react'
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate()
   const { userDoc } = useAuth()
   const { drivers: pendingDrivers } = usePendingDrivers()
   const { bookings } = useAllBookings()
+  const { escalatedCount } = useEscalatedCancelRequests()
 
   const stats = [
     { label: 'Total Bookings', value: bookings.length, icon: <BookOpen size={18} />, tag: 'All' },
@@ -63,6 +65,13 @@ export default function AdminDashboardPage() {
 
         <div className="space-y-2.5">
           {[
+            {
+              label: 'Escalated Cancellations',
+              count: `${escalatedCount} Pending Action`,
+              path: '/admin/cancellations',
+              icon: <AlertTriangle size={18} className={escalatedCount > 0 ? 'text-amber-700 animate-pulse' : ''} />,
+              urgent: escalatedCount > 0,
+            },
             {
               label: T.pendingDrivers,
               count: pendingDrivers.length,

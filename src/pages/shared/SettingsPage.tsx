@@ -282,7 +282,7 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `drivergo_data_${user.uid}.json`
+    a.download = `actdrive_data_${user.uid}.json`
     a.click()
     URL.revokeObjectURL(url)
     toast.success('Your account data has been downloaded')
@@ -351,18 +351,16 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleToggleDriverOnline}
                 disabled={!driver.approved}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                  !driver.approved
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${!driver.approved
                     ? 'opacity-40 cursor-not-allowed bg-slate-300'
                     : driver.online
-                    ? 'bg-[#84cc16]'
-                    : 'bg-slate-300'
-                }`}
+                      ? 'bg-[#84cc16]'
+                      : 'bg-slate-300'
+                  }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                    driver.online && driver.approved ? 'translate-x-5' : 'translate-x-0'
-                  }`}
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${driver.online && driver.approved ? 'translate-x-5' : 'translate-x-0'
+                    }`}
                 />
               </button>
             </div>
@@ -503,11 +501,10 @@ export default function SettingsPage() {
                       key={lang.id}
                       type="button"
                       onClick={() => handleLanguageChange(lang.id)}
-                      className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
-                        active
+                      className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${active
                           ? 'bg-[#daf83c] border-[#daf83c] text-[#15220f] shadow-xs'
                           : 'bg-white/70 border-white text-[#526353] hover:text-[#142216]'
-                      }`}
+                        }`}
                     >
                       {lang.label}
                     </button>
@@ -528,11 +525,10 @@ export default function SettingsPage() {
                     key={th.id}
                     type="button"
                     onClick={() => handleThemeChange(th.id as any)}
-                    className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      settings.theme === th.id
+                    className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${settings.theme === th.id
                         ? 'bg-[#daf83c] text-[#15220f] border-white shadow-xs'
                         : 'bg-white/60 text-[#526353]'
-                    }`}
+                      }`}
                   >
                     {th.icon}
                     <span>{th.label}</span>
@@ -796,7 +792,7 @@ export default function SettingsPage() {
 
         {/* SECTION 6: ABOUT */}
         <div className="glass !p-4 text-center text-xs text-[#526353] space-y-1">
-          <p className="font-bold text-[#142216]">DriverGo v2.1.0</p>
+          <p className="font-bold text-[#142216]">ActDrive v2.1.0</p>
           <p className="text-[11px]">Your Driver, Your Car.</p>
           <div className="flex items-center justify-center gap-3 pt-2 text-[11px] text-[#2b3e02] font-semibold">
             <a href="#" className="hover:underline">Terms of Service</a>
@@ -991,7 +987,7 @@ export default function SettingsPage() {
               </h4>
               <div className="text-xs text-[#526353] space-y-2 leading-relaxed">
                 <p>
-                  DriverGo complies with the Digital Personal Data Protection Act, 2023 (DPDP Act).
+                  ActDrive complies with the Digital Personal Data Protection Act, 2023 (DPDP Act).
                 </p>
                 <p>
                   <strong>Purposes of Processing:</strong> Verification of identity, safety checks, ride matching, fare settlement, and statutory compliance.

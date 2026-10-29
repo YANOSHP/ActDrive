@@ -116,7 +116,7 @@ export default function DriverPendingPage() {
               You&apos;re Ready to Drive!
             </h2>
             <p className="text-xs text-[#526353] max-w-xs mb-6">
-              Your identity and driving credentials have been verified by the DriverGo safety team. You can now start accepting rides and earning immediately.
+              Your identity and driving credentials have been verified by the ActDrive safety team. You can now start accepting rides and earning immediately.
             </p>
 
             <button

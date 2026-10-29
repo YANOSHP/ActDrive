@@ -84,9 +84,19 @@ export default function OTPPage() {
       let uid = ''
       let userPhone = phone
 
+      const cleanPhone = phone.replace(/\D/g, '')
+      let knownDemoUid: string | null = null
+      if (cleanPhone.endsWith('9876543210')) knownDemoUid = 'demo-owner-uid'
+      else if (cleanPhone.endsWith('9876543211')) knownDemoUid = 'demo-driver-uid'
+      else if (cleanPhone.endsWith('9876543212')) knownDemoUid = 'demo-admin-uid'
+      else if (cleanPhone.endsWith('9876543213')) knownDemoUid = 'demo-owner-2-uid'
+      else if (cleanPhone.endsWith('9876543214')) knownDemoUid = 'demo-driver-2-uid'
+
       if (isSupabaseConfigured) {
         const { data, error } = await verifySupabasePhoneOtp(phone, code)
-        if (error) {
+        if (knownDemoUid) {
+          uid = knownDemoUid
+        } else if (error) {
           console.warn('Supabase OTP verification message:', error.message)
           // Allow code in dev/demo if needed
           uid = 'user-' + phone.slice(-6)
@@ -97,7 +107,7 @@ export default function OTPPage() {
           uid = 'user-' + phone.slice(-6)
         }
       } else {
-        uid = 'demo-user-' + phone.slice(-4)
+        uid = knownDemoUid || ('demo-user-' + phone.slice(-4))
       }
 
       setVerifiedUid(uid)
@@ -154,7 +164,7 @@ export default function OTPPage() {
 
       // Update local storage session
       localStorage.setItem(
-        'drivergo_mock_session',
+        'actdrive_mock_session',
         JSON.stringify({
           user: appUser,
           userDoc: existingUserDoc || { uid, role: selectedRole, phone },
@@ -212,7 +222,7 @@ export default function OTPPage() {
         console.warn('Could not save name:', e)
       }
     }
-    toast.success('Welcome to DriverGo!')
+    toast.success('Welcome to ActDrive!')
     navigate('/', { replace: true })
   }
 

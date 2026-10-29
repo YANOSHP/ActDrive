@@ -30,6 +30,7 @@ import PendingDriversPage from '@/pages/admin/PendingDriversPage'
 import AdminDriverDetailPage from '@/pages/admin/AdminDriverDetailPage'
 import AllBookingsPage from '@/pages/admin/AllBookingsPage'
 import FeesAndTaxesPage from '@/pages/admin/FeesAndTaxesPage'
+import EscalatedCancellationsPage from '@/pages/admin/EscalatedCancellationsPage'
 
 // Shared pages
 import ProfilePage from '@/pages/shared/ProfilePage'
@@ -80,6 +81,7 @@ function AppRoutes() {
         <Route path="/admin/driver/:uid" element={<AdminDriverDetailPage />} />
         <Route path="/admin/bookings" element={<AllBookingsPage />} />
         <Route path="/admin/fees" element={<FeesAndTaxesPage />} />
+        <Route path="/admin/cancellations" element={<EscalatedCancellationsPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/rates" element={<RatesAndTermsPage />} />

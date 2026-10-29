@@ -4,18 +4,33 @@ import { useAuth } from '@/hooks/useAuth'
 import {
   useBooking,
   updateBookingStatus,
-  driverCancelBooking,
   getBookingPrivate,
   acknowledgeExtension,
 } from '@/hooks/useBookings'
+import {
+  requestDriverCancellation,
+  cancelDriverBookingDirect,
+  fetchActiveCancelRequestForBooking,
+} from '@/services/cancellationService'
+import { DriverCancelRequestModal } from '@/components/driver/DriverCancelRequestModal'
+import { CancelRequest } from '@/types'
 import { T } from '@/constants/text'
 import { PRICING } from '@/config/pricing'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
+import { RidePickupTimerWidget } from '@/components/booking/RidePickupTimerWidget'
 import { BookingPrivate, UserDoc } from '@/types'
 import { fetchSupabaseUser } from '@/services/supabaseService'
-import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import {
+  formatDate,
+  formatTime12h,
+  formatDateTime12h,
+  getRemainingHours,
+} from '@/lib/timeUtils'
+import { computeBookingPriority } from '@/lib/bookingPriority'
+import { getTripRouteDetails } from '@/lib/tripRouteUtils'
+import { useRideCountdown } from '@/hooks/useRideCountdown'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import toast from 'react-hot-toast'
 import {
@@ -41,7 +56,10 @@ import {
   Banknote,
   QrCode,
   Check,
+  XCircle,
   Copy,
+  Flame,
+  RotateCcw,
 } from 'lucide-react'
 
 function ConfirmModal({
@@ -421,10 +439,25 @@ export default function DriverBookingDetailPage() {
   const { booking, loading } = useBooking(id)
   const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
-  const [showCancelConfirm, setShowCancelConfirm] = useState(false)
+  const [showCancelModal, setShowCancelModal] = useState(false)
+  const [showDirectCancelModal, setShowDirectCancelModal] = useState(false)
+  const [directCancelReason, setDirectCancelReason] = useState('')
+  const [activeCancelRequest, setActiveCancelRequest] = useState<CancelRequest | null>(null)
   const [showStartModal, setShowStartModal] = useState(false)
   const [showCompletePaymentModal, setShowCompletePaymentModal] = useState(false)
   const [ownerUser, setOwnerUser] = useState<UserDoc | null>(null)
+
+  const countdown = useRideCountdown(
+    booking?.date || '',
+    booking?.time,
+    booking?.status,
+    booking?.startDatetime
+  )
+
+  const remainingHours = booking
+    ? getRemainingHours(booking.date, booking.time, booking.startDatetime)
+    : null
+  const isDirectCancelAllowed = remainingHours !== null ? remainingHours > 5 : false
 
   useEffect(() => {
     if (booking?.ownerId) {
@@ -437,6 +470,12 @@ export default function DriverBookingDetailPage() {
       getBookingPrivate(booking.id).then(setPrivateDetails)
     }
   }, [booking, user?.uid])
+
+  useEffect(() => {
+    if (booking?.id && (booking.status === 'cancel_requested' || booking.status === 'booked')) {
+      fetchActiveCancelRequestForBooking(booking.id).then(setActiveCancelRequest)
+    }
+  }, [booking?.id, booking?.status])
 
   const handleGetDirectionsToPickup = () => {
     const lat = booking?.pickup?.lat
@@ -488,7 +527,7 @@ export default function DriverBookingDetailPage() {
     }
   }
 
-  const handleAction = async (action: 'start' | 'complete' | 'cancel') => {
+  const handleAction = async (action: 'start' | 'complete') => {
     if (!id) return
     setActionLoading(true)
     try {
@@ -498,16 +537,42 @@ export default function DriverBookingDetailPage() {
       } else if (action === 'complete') {
         await updateBookingStatus(id, 'completed')
         toast.success('Ride completed!')
-      } else {
-        await driverCancelBooking(id)
-        toast.success('Ride cancelled. Booking is back to open.')
       }
     } catch {
       toast.error(T.errorGeneric)
     } finally {
       setActionLoading(false)
-      setShowCancelConfirm(false)
       setShowStartModal(false)
+    }
+  }
+
+  const handleDirectCancellation = async (reason: string) => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      await cancelDriverBookingDirect(id, reason, user?.uid)
+      toast.success('Ride cancelled. Booking re-opened for reassignment.')
+      setShowDirectCancelModal(false)
+      window.location.reload()
+    } catch (err: any) {
+      toast.error(err.message || T.errorGeneric)
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleRequestCancellation = async (reason: string) => {
+    if (!id) return
+    setActionLoading(true)
+    try {
+      await requestDriverCancellation(id, reason, user?.uid)
+      toast.success('Cancellation request submitted. Waiting for owner approval.')
+      setShowCancelModal(false)
+      fetchActiveCancelRequestForBooking(id).then(setActiveCancelRequest)
+    } catch (err: any) {
+      toast.error(err.message || T.errorGeneric)
+    } finally {
+      setActionLoading(false)
     }
   }
 
@@ -594,6 +659,7 @@ export default function DriverBookingDetailPage() {
     (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
     Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
   const isLocal = !isLongTrip
+  const route = getTripRouteDetails(booking, privateDetails)
   const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
     weekday: 'short',
     day: 'numeric',
@@ -621,7 +687,28 @@ export default function DriverBookingDetailPage() {
         {/* Status Header with Trip Type and Extended Badge */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <StatusBadge status={booking.status} />
+            {computeBookingPriority(booking) === 'urgent' && (
+              <span className="badge text-[10px] bg-red-700 text-white font-black uppercase tracking-wide border-red-800 shadow-xs flex items-center gap-1 animate-pulse">
+                <Flame size={10} className="fill-white" />
+                URGENT
+              </span>
+            )}
+            {computeBookingPriority(booking) === 'high' && (
+              <span className="badge text-[10px] bg-rose-600 text-white font-black uppercase tracking-wide border-rose-700 shadow-xs flex items-center gap-1 animate-pulse">
+                <Flame size={10} className="fill-white" />
+                HIGH PRIORITY
+              </span>
+            )}
+            {computeBookingPriority(booking) === 'normal' && (
+              <span className="badge text-[10px] bg-slate-100 text-slate-700 border border-slate-300 font-bold shadow-2xs">
+                Normal
+              </span>
+            )}
+            <StatusBadge
+              status={booking.status}
+              cancelledBy={booking.cancelledBy}
+              viewerRole="driver"
+            />
             <span className="badge badge-open text-[10px] flex items-center gap-1">
               {isRoundTrip ? <ArrowRightLeft size={10} /> : <Compass size={10} />}
               <span>{isRoundTrip ? (isLongTrip ? 'Long Round Trip' : 'Local Round Trip') : (isLongTrip ? 'Long One Way' : 'One Way')}</span>
@@ -640,6 +727,58 @@ export default function DriverBookingDetailPage() {
           </div>
           <p className="text-xs text-[#526353] font-mono">ID: #{booking.id}</p>
         </div>
+
+        {/* Live Pickup Countdown Banner for Driver */}
+        {booking.status !== 'cancelled' && booking.status !== 'completed' && (
+          <RidePickupTimerWidget
+            date={booking.date}
+            time={booking.time}
+            status={booking.status}
+            startDatetime={booking.startDatetime}
+            className="w-full"
+          />
+        )}
+
+        {/* Booking Cancellation Banner for Driver */}
+        {booking.status === 'cancelled' && (
+          <div className="glass !p-4 border-rose-300/80 bg-rose-500/10 text-xs rounded-2xl shadow-xs space-y-1">
+            <div className="flex items-center gap-2">
+              <XCircle size={16} className="text-rose-600 shrink-0" />
+              <span className="font-bold text-sm text-rose-950">
+                {booking.cancelledBy === 'driver' ? 'Cancelled by the Driver' : 'Cancelled by the Owner'}
+              </span>
+            </div>
+            <p className="text-rose-800 text-[11px] leading-relaxed">
+              {booking.cancelledBy === 'driver'
+                ? 'You cancelled this booking.'
+                : 'The car owner cancelled this booking.'}
+            </p>
+          </div>
+        )}
+
+        {/* Cancellation Pending Banner for Driver */}
+        {booking.status === 'cancel_requested' && (
+          <div className="glass !p-4 border-amber-400/80 bg-gradient-to-r from-amber-50/90 to-yellow-50/80 shadow-md space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-amber-950 flex items-center gap-2">
+                <Clock size={16} className="text-amber-700 animate-spin" />
+                <span>Waiting for owner approval</span>
+              </span>
+              <span className="badge text-[10px] bg-amber-200 text-amber-900 border-amber-300 font-bold">
+                Pending Review
+              </span>
+            </div>
+            <p className="text-xs text-[#526353] leading-relaxed">
+              You submitted a cancellation request for this trip. The car owner has been notified and must approve or decline before the trip is unassigned.
+            </p>
+            {activeCancelRequest?.reason && (
+              <div className="p-2.5 rounded-xl bg-white/90 border border-amber-200 text-xs">
+                <span className="font-bold text-[#142216]">Your Reason: </span>
+                <span className="italic text-[#526353]">"{activeCancelRequest.reason}"</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Real-Time Extension Notification Banner for Driver */}
         {booking.isExtended && unacknowledgedExt && (
@@ -674,20 +813,55 @@ export default function DriverBookingDetailPage() {
           </div>
         )}
 
+        {/* Real-Time Owner Modifications Banner for Driver */}
+        {booking.lastModifiedByOwnerAt && (
+          <div className="glass !p-3.5 border-amber-400/80 shadow-md animate-in fade-in duration-200 bg-amber-500/10">
+            <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-base">📝</span>
+                <p className="text-xs font-bold text-[#142216]">Trip Details Updated by Owner</p>
+              </div>
+              <span className="text-[10px] text-[#526353] font-medium">
+                {formatDateTime12h(booking.lastModifiedByOwnerAt)}
+              </span>
+            </div>
+            <p className="text-xs text-[#354833] leading-relaxed mb-2">
+              The car owner has modified trip details. Please review the updated schedule and requirements:
+            </p>
+            {booking.lastModifiedChanges && booking.lastModifiedChanges.length > 0 && (
+              <ul className="space-y-1 bg-white/90 p-2.5 rounded-xl border border-amber-200/80 text-xs">
+                {booking.lastModifiedChanges.map((change, idx) => (
+                  <li key={idx} className="flex items-center gap-1.5 text-[#142216]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                    <span className="font-medium">{change}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Route Card */}
         <div className="glass space-y-3">
           <div className="flex gap-3">
             <div className="flex flex-col items-center gap-1 pt-1">
               <div className="w-3 h-3 rounded-full bg-[#daf83c] border border-white shadow-xs" />
               <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+              {route.isLongRoundTrip && (
+                <>
+                  <div className="w-3 h-3 rounded-full bg-blue-500 border border-white shadow-xs" />
+                  <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+                </>
+              )}
               <div className="w-3 h-3 rounded-full bg-emerald-600 border border-white shadow-xs" />
             </div>
             <div className="flex-1 space-y-3">
+              {/* 1. Pickup Location */}
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs text-[#526353] font-medium mb-0.5">{T.pickupAddress}</p>
+                  <p className="text-xs text-[#526353] font-medium mb-0.5">Pickup Location</p>
                   <p className="text-[#142216] font-semibold text-sm">
-                    {privateDetails ? privateDetails.pickupAddress : booking.pickupArea}
+                    {route.pickupAddress}
                   </p>
                   {privateDetails?.landmark && (
                     <p className="text-[11px] text-[#6e806f] mt-0.5">
@@ -706,22 +880,47 @@ export default function DriverBookingDetailPage() {
                   <span>Directions</span>
                 </button>
               </div>
-              {isRoundTrip && isLongTrip && (
-                ((booking.dropoffArea && booking.dropoffArea !== 'Returns to pickup' && booking.dropoffArea !== 'Return to pickup location') ||
-                 (booking.drop?.address && booking.drop.address !== booking.pickup?.address)) && (
-                  <div>
-                    <p className="text-xs text-[#526353] font-medium mb-0.5">Reaching Location (Destination)</p>
+
+              {/* 2. Reaching Location (For Long Round Trip) */}
+              {route.isLongRoundTrip && (
+                <div className="flex items-start justify-between gap-2 pt-2 border-t border-white/40">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-blue-700 font-bold mb-0.5">Reaching Location</p>
                     <p className="text-[#142216] font-semibold text-sm">
-                      {booking.drop?.address || booking.dropoffArea.replace(/\s*\(Return\)$/, '')}
+                      {route.reachingLocation}
                     </p>
                   </div>
-                )
+                  <button
+                    type="button"
+                    id="btn-reaching-route-directions"
+                    onClick={() => {
+                      const query = encodeURIComponent(route.reachingLocation)
+                      window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank', 'noopener,noreferrer')
+                    }}
+                    className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
+                    title="Get directions to reaching destination"
+                  >
+                    <Navigation size={12} className="text-blue-700" />
+                    <span>Directions</span>
+                  </button>
+                </div>
               )}
 
-              <div>
-                <p className="text-xs text-[#526353] font-medium mb-0.5">{isRoundTrip ? 'Final Return Drop-off' : T.dropoffAddress}</p>
+              {/* 3. Final Return Drop-off (for Long Round Trip) OR Destination */}
+              <div className={route.isLongRoundTrip ? 'pt-2 border-t border-white/40' : ''}>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">
+                  {route.isLongRoundTrip
+                    ? 'Final Return Drop-off'
+                    : isRoundTrip
+                    ? 'Return / Destination'
+                    : T.dropoffAddress}
+                </p>
                 <p className="text-[#142216] font-semibold text-sm">
-                  {isRoundTrip ? 'Return to pickup location' : booking.dropoffArea}
+                  {route.isLongRoundTrip
+                    ? route.finalReturnDropoff
+                    : isRoundTrip
+                    ? 'Return to pickup location'
+                    : privateDetails?.dropoffAddress || booking.dropoffArea}
                 </p>
               </div>
             </div>
@@ -986,18 +1185,6 @@ export default function DriverBookingDetailPage() {
         <div className="space-y-3 pt-1 pb-20">
           {booking.status === 'booked' && (
             <>
-              {/* Primary Direction Action to Reach Owner */}
-              <button
-                id="btn-get-directions-owner"
-                type="button"
-                onClick={handleGetDirectionsToPickup}
-                className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3.5 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
-              >
-                <Navigation size={16} className="text-emerald-700 fill-emerald-600/30" />
-                <span>Get Exact Directions to Owner (Google Maps)</span>
-                <ExternalLink size={13} className="text-emerald-700" />
-              </button>
-
               {/* Start Ride Button with Direction & Pickup Guidance */}
               <button
                 id="btn-start-ride"
@@ -1009,16 +1196,51 @@ export default function DriverBookingDetailPage() {
                 {T.startRide}
               </button>
 
-              <button
-                id="btn-driver-cancel"
-                className="btn-danger"
-                disabled={actionLoading}
-                onClick={() => setShowCancelConfirm(true)}
-              >
-                <X size={18} />
-                {T.cancelRide}
-              </button>
+              {isDirectCancelAllowed ? (
+                <div className="space-y-1">
+                  <button
+                    id="btn-driver-direct-cancel"
+                    className="btn-danger w-full flex items-center justify-center gap-2 py-3.5"
+                    disabled={actionLoading}
+                    onClick={() => setShowDirectCancelModal(true)}
+                  >
+                    <X size={18} />
+                    <span>Cancel Ride (Direct Cancel)</span>
+                  </button>
+                  <p className="text-[11px] text-center text-[#6e806f]">
+                    More than 5 hours remaining: you can cancel directly without owner approval.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <button
+                    id="btn-driver-request-cancel"
+                    className="btn-danger w-full flex items-center justify-center gap-2 py-3.5"
+                    disabled={actionLoading}
+                    onClick={() => setShowCancelModal(true)}
+                  >
+                    <X size={18} />
+                    <span>Request Cancellation (Owner Approval)</span>
+                  </button>
+                  <p className="text-[11px] text-center text-amber-800 font-medium">
+                    5 hours or less remaining: cancellation requires car owner approval.
+                  </p>
+                </div>
+              )}
             </>
+          )}
+
+          {booking.status === 'cancel_requested' && (
+            <div className="space-y-2">
+              <button
+                id="btn-driver-cancel-disabled"
+                className="btn-danger opacity-60 cursor-not-allowed w-full flex items-center justify-center gap-2 py-3"
+                disabled
+              >
+                <Clock size={16} className="animate-spin" />
+                <span>Waiting for owner approval</span>
+              </button>
+            </div>
           )}
 
           {booking.status === 'started' && (
@@ -1124,12 +1346,73 @@ export default function DriverBookingDetailPage() {
         />
       )}
 
-      {showCancelConfirm && (
-        <ConfirmModal
-          message={T.confirmCancelDriver}
-          onConfirm={() => handleAction('cancel')}
-          onCancel={() => setShowCancelConfirm(false)}
+      {showCancelModal && (
+        <DriverCancelRequestModal
+          bookingId={booking.id}
+          pickupArea={booking.pickupArea}
+          dropoffArea={booking.dropoffArea}
+          onConfirm={handleRequestCancellation}
+          onClose={() => setShowCancelModal(false)}
+          loading={actionLoading}
         />
+      )}
+
+      {showDirectCancelModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(21, 34, 22, 0.55)', backdropFilter: 'blur(8px)' }}
+        >
+          <div className="glass w-full max-w-sm rounded-3xl p-5 border-rose-300 shadow-2xl bg-white/95 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-100 flex items-center justify-center shrink-0 text-rose-600">
+                <XCircle size={22} />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-base text-[#142216]">Cancel Ride</h3>
+                <p className="text-xs text-[#526353]">
+                  Booking #{booking.id} · {booking.pickupArea}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+              <span className="font-bold">Notice: </span>
+              Since more than 5 hours remain before pickup, you can cancel directly without car owner approval. The ride will be reopened for other drivers.
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-[#142216]">
+                Reason for Cancellation (Optional)
+              </label>
+              <textarea
+                value={directCancelReason}
+                onChange={(e) => setDirectCancelReason(e.target.value)}
+                placeholder="e.g. Schedule conflict, vehicle breakdown..."
+                className="input-field text-xs resize-none h-20"
+                maxLength={300}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                className="btn-outline flex-1 py-2.5 text-xs font-bold"
+                onClick={() => setShowDirectCancelModal(false)}
+                disabled={actionLoading}
+              >
+                Keep Ride
+              </button>
+              <button
+                type="button"
+                className="btn-danger flex-1 py-2.5 text-xs font-bold"
+                onClick={() => handleDirectCancellation(directCancelReason || 'Driver direct cancel (>5h notice)')}
+                disabled={actionLoading}
+              >
+                {actionLoading ? 'Cancelling...' : 'Confirm Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       <BottomNav />
     </div>

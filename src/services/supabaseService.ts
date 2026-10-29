@@ -1,4 +1,8 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
+import { sortDriverBookings } from '@/lib/bookingSort'
+import { computeBookingPriority } from '@/lib/bookingPriority'
+import { isRidePickupExpired, checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
+import { requestDriverCancellation } from '@/services/cancellationService'
 import {
   Booking,
   BookingPrivate,
@@ -11,7 +15,14 @@ import {
   UserDoc,
   DriverDocumentItem,
   UserSettings,
+  CarType,
+  Transmission,
+  FuelType,
+  BoardType,
 } from '@/types'
+import { PRICING } from '@/config/pricing'
+
+let mockBookings: Booking[] = []
 
 /**
  * Creates a Timestamp-like object compatible with Timestamp methods
@@ -91,8 +102,43 @@ export function mapDbRowToBooking(row: any): Booking {
     notes: row.notes || '',
     status: row.status || 'open',
 
+    // Priority & Cancellation flow
+    isUrgent: Boolean(row.is_urgent),
+    priority: computeBookingPriority({
+      status: row.status,
+      date: row.date,
+      time: row.time,
+      startDatetime: row.start_datetime,
+      priority: row.priority,
+      isUrgent: Boolean(row.is_urgent),
+      reopenedAt: row.reopened_at,
+    }),
+    reopenedAt: row.reopened_at || undefined,
+    reopenedFromDriver: row.reopened_from_driver || undefined,
+    excludedDriverIds: Array.isArray(row.excluded_driver_ids) ? row.excluded_driver_ids : [],
+
     extensions: Array.isArray(row.extensions) ? row.extensions : [],
     isExtended: Boolean(row.is_extended),
+
+    // Cancellation attribution
+    cancelledBy:
+      row.cancelled_by ||
+      row.fare_summary?.cancellation?.cancelledBy ||
+      row.fare_summary?.cancelledBy ||
+      (row.reopened_from_driver ? 'driver' : row.status === 'cancelled' ? (row.cancelled_by || 'owner') : null),
+    cancelledById:
+      row.cancelled_by_id ||
+      row.fare_summary?.cancellation?.cancelledById ||
+      null,
+    cancelledAt:
+      row.cancelled_at ||
+      row.fare_summary?.cancellation?.cancelledAt ||
+      null,
+    cancelReason:
+      row.cancel_reason ||
+      row.fare_summary?.cancellation?.cancelReason ||
+      row.fare_summary?.cancellation?.reason ||
+      null,
 
     rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : undefined,
 
@@ -153,6 +199,17 @@ export function mapBookingToDbRow(data: Partial<Booking>): Record<string, any> {
   if (data.notes !== undefined) row.notes = data.notes
   if (data.status !== undefined) row.status = data.status
 
+  if (data.isUrgent !== undefined) row.is_urgent = data.isUrgent
+  if (data.priority !== undefined) row.priority = data.priority
+  if (data.reopenedAt !== undefined) row.reopened_at = data.reopenedAt
+  if (data.reopenedFromDriver !== undefined) row.reopened_from_driver = data.reopenedFromDriver
+  if (data.excludedDriverIds !== undefined) row.excluded_driver_ids = data.excludedDriverIds
+
+  if (data.cancelledBy !== undefined) row.cancelled_by = data.cancelledBy
+  if (data.cancelledById !== undefined) row.cancelled_by_id = data.cancelledById
+  if (data.cancelledAt !== undefined) row.cancelled_at = data.cancelledAt
+  if (data.cancelReason !== undefined) row.cancel_reason = data.cancelReason
+
   if (data.extensions !== undefined) row.extensions = data.extensions
   if (data.isExtended !== undefined) row.is_extended = data.isExtended
   if (data.rating !== undefined) row.rating = data.rating
@@ -162,7 +219,10 @@ export function mapBookingToDbRow(data: Partial<Booking>): Record<string, any> {
 
 // ─── Supabase Bookings Service ───────────────────────────────────────────────
 
-export async function fetchSupabaseOpenBookings(city?: string): Promise<Booking[]> {
+export async function fetchSupabaseOpenBookings(
+  city?: string,
+  driverId?: string
+): Promise<Booking[]> {
   let query = supabase
     .from('bookings')
     .select('*')
@@ -179,9 +239,13 @@ export async function fetchSupabaseOpenBookings(city?: string): Promise<Booking[
     return []
   }
 
-  return (data || [])
+  const nowMs = Date.now()
+  const list = (data || [])
     .map(mapDbRowToBooking)
     .filter((b) => Boolean(b && b.pickupArea && b.date))
+    .filter((b) => !isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs))
+
+  return sortDriverBookings(list, 'soonest')
 }
 
 export function subscribeToSupabaseBookings(
@@ -231,7 +295,7 @@ export async function fetchSupabaseDriverBookings(driverId: string): Promise<Boo
   const { data, error } = await supabase
     .from('bookings')
     .select('*')
-    .eq('driver_id', driverId)
+    .or(`driver_id.eq.${driverId},reopened_from_driver.eq.${driverId}`)
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -330,6 +394,74 @@ export async function acceptSupabaseBooking(
   bookingId: string,
   driver: { uid: string; name: string; phone: string }
 ): Promise<boolean> {
+  // 1. Try atomic security definer RPC with row lock, expiration, excluded driver, and schedule overlap check
+  try {
+    const { data, error } = await supabase.rpc('accept_booking', {
+      p_booking_id: bookingId,
+      p_driver_id: driver.uid,
+      p_driver_name: driver.name,
+      p_driver_phone: driver.phone,
+    })
+
+    if (!error && data?.success) {
+      return true
+    }
+    if (error) {
+      const errStr = error.message || ''
+      if (errStr.includes('You already have a ride scheduled during this time')) {
+        throw new Error(CONFLICT_ERROR_MESSAGE)
+      }
+      if (errStr.includes('expired')) {
+        throw new Error('This ride has already expired as the scheduled pickup time has passed.')
+      }
+      if (errStr.includes('cannot accept this trip because you previously cancelled it')) {
+        throw new Error(error.message)
+      }
+    }
+  } catch (rpcErr: any) {
+    if (
+      rpcErr.message?.includes('You already have a ride scheduled during this time') ||
+      rpcErr.message?.includes('expired') ||
+      rpcErr.message?.includes('cannot accept this trip because you previously cancelled it')
+    ) {
+      throw rpcErr
+    }
+    // Fallback to direct validation and update if RPC not yet deployed
+  }
+
+  // 2. Fallback direct update with pre-validation
+  // Fetch target booking
+  const { data: targetRow } = await supabase
+    .from('bookings')
+    .select('*')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (!targetRow || targetRow.status !== 'open') {
+    return false
+  }
+
+  const targetBooking = mapDbRowToBooking(targetRow)
+  if (isRidePickupExpired(targetBooking.date, targetBooking.time, targetBooking.startDatetime)) {
+    throw new Error('This ride has already expired as the scheduled pickup time has passed.')
+  }
+
+  // Check driver existing active rides for schedule overlap
+  const { data: driverRows } = await supabase
+    .from('bookings')
+    .select('*')
+    .eq('driver_id', driver.uid)
+    .in('status', ['booked', 'started', 'confirmed'])
+    .neq('id', bookingId)
+
+  if (driverRows && driverRows.length > 0) {
+    const driverRides = driverRows.map(mapDbRowToBooking)
+    const conflict = checkDriverRideConflict(targetBooking, driverRides)
+    if (conflict.hasConflict) {
+      throw new Error(CONFLICT_ERROR_MESSAGE)
+    }
+  }
+
   const { data, error } = await supabase
     .from('bookings')
     .update({
@@ -341,6 +473,7 @@ export async function acceptSupabaseBooking(
     })
     .eq('id', bookingId)
     .eq('status', 'open')
+    .not('excluded_driver_ids', 'cs', `{${driver.uid}}`)
     .select('id')
 
   if (error || !data || data.length === 0) {
@@ -350,33 +483,153 @@ export async function acceptSupabaseBooking(
   return true
 }
 
+/**
+ * Escalates an open unaccepted booking to high priority when within 5 hours of pickup.
+ */
+export async function escalateSupabaseBookingPriority(bookingId: string): Promise<boolean> {
+  if (!isSupabaseConfigured) return false
+  try {
+    const { data, error } = await supabase.rpc('escalate_booking_priority', {
+      p_booking_id: bookingId,
+    })
+    if (!error && data !== undefined) {
+      return Boolean(data)
+    }
+  } catch {
+    // Fallback to direct update
+  }
+
+  try {
+    const { error } = await supabase
+      .from('bookings')
+      .update({
+        priority: 'high',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', bookingId)
+      .eq('status', 'open')
+    return !error
+  } catch {
+    return false
+  }
+}
+
 export async function updateSupabaseBookingStatus(
   bookingId: string,
-  status: 'open' | 'booked' | 'started' | 'completed' | 'cancelled',
+  status: 'open' | 'booked' | 'started' | 'completed' | 'cancelled' | 'cancel_requested',
   extraFields?: Record<string, any>
 ): Promise<void> {
   const mappedExtras = extraFields ? mapBookingToDbRow(extraFields) : {}
+  const nowIso = new Date().toISOString()
+
+  if (status === 'cancelled') {
+    let currentFareSummary: any = {}
+    let currentBooking: any = null
+    try {
+      const { data: bData } = await supabase
+        .from('bookings')
+        .select('fare_summary, driver_id, owner_id')
+        .eq('id', bookingId)
+        .maybeSingle()
+      if (bData) {
+        currentBooking = bData
+        currentFareSummary = bData.fare_summary || {}
+      }
+    } catch {}
+
+    const cancelledBy = extraFields?.cancelledBy || extraFields?.cancelled_by || 'owner'
+    const cancelReason =
+      extraFields?.cancelReason ||
+      extraFields?.cancel_reason ||
+      (cancelledBy === 'owner' ? 'Cancelled by owner' : 'Cancelled by driver')
+    const cancelledAt = extraFields?.cancelledAt || extraFields?.cancelled_at || nowIso
+
+    const updatedFareSummary = {
+      ...currentFareSummary,
+      ...(mappedExtras.fare_summary || {}),
+      cancellation: {
+        cancelledBy,
+        cancelReason,
+        cancelledAt,
+      },
+    }
+
+    const baseUpdate: Record<string, any> = {
+      status,
+      updated_at: nowIso,
+      fare_summary: updatedFareSummary,
+      ...mappedExtras,
+    }
+
+    const fullUpdate: Record<string, any> = {
+      ...baseUpdate,
+      cancelled_by: cancelledBy,
+      cancel_reason: cancelReason,
+      cancelled_at: cancelledAt,
+    }
+
+    const { error } = await supabase
+      .from('bookings')
+      .update(fullUpdate)
+      .eq('id', bookingId)
+
+    if (error) {
+      // If cancelled_by column is not in DB schema cache yet, fall back to baseUpdate
+      await supabase
+        .from('bookings')
+        .update(baseUpdate)
+        .eq('id', bookingId)
+    }
+
+    // Notify counterpart of cancellation
+    try {
+      if (cancelledBy === 'owner' && currentBooking?.driver_id) {
+        await supabase.from('notifications').insert({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          user_id: currentBooking.driver_id,
+          title: `Booking #${bookingId} Cancelled by Owner`,
+          message: `The car owner has cancelled booking #${bookingId}.`,
+          type: 'ride_cancelled',
+          booking_id: bookingId,
+          read: false,
+          data: { bookingId, cancelledBy: 'owner' },
+          created_at: nowIso,
+        })
+      } else if (cancelledBy === 'driver' && currentBooking?.owner_id) {
+        await supabase.from('notifications').insert({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          user_id: currentBooking.owner_id,
+          title: `Booking #${bookingId} Cancelled by Driver`,
+          message: `The assigned driver has cancelled booking #${bookingId}.`,
+          type: 'ride_cancelled',
+          booking_id: bookingId,
+          read: false,
+          data: { bookingId, cancelledBy: 'driver' },
+          created_at: nowIso,
+        })
+      }
+    } catch {
+      // ignore notification errors
+    }
+    return
+  }
+
   await supabase
     .from('bookings')
     .update({
       status,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
       ...mappedExtras,
     })
     .eq('id', bookingId)
 }
 
-export async function driverCancelSupabaseBooking(bookingId: string): Promise<void> {
-  await supabase
-    .from('bookings')
-    .update({
-      status: 'open',
-      driver_id: null,
-      driver_name: null,
-      driver_phone: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', bookingId)
+export async function driverCancelSupabaseBooking(
+  bookingId: string,
+  reason: string = 'Driver requested cancellation',
+  actorId?: string
+): Promise<void> {
+  await requestDriverCancellation(bookingId, reason, actorId)
 }
 
 export async function rateSupabaseDriver(
@@ -552,7 +805,265 @@ export async function extendSupabaseBooking(
     return { success: false, message: error.message }
   }
 
+  // Notify driver immediately if assigned
+  if (booking.driverId && !params.forceReassign) {
+    try {
+      await supabase.from('notifications').insert({
+        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `notif-${Date.now()}`,
+        user_id: booking.driverId,
+        title: `Trip Extended by Owner ⏳`,
+        message: `Car owner extended booking #${bookingId}. Extra driver pay: ₹${params.additionalDriverPay}. New scheduled end: ${new Date(params.newEndDatetime).toLocaleString('en-IN')}.`,
+        type: 'booking_extended',
+        booking_id: bookingId,
+        read: false,
+        data: {
+          bookingId,
+          newEnd: params.newEndDatetime,
+          extraDriverPay: params.additionalDriverPay,
+        },
+        created_at: new Date().toISOString(),
+      })
+    } catch (e) {
+      console.warn('Driver extend notification warning:', e)
+    }
+  }
+
   return { success: true }
+}
+
+export interface OwnerBookingEditInput {
+  pickupArea?: string
+  dropoffArea?: string
+  pickupAddress?: string
+  dropoffAddress?: string
+  date?: string
+  time?: string
+  days?: number
+  durationDays?: number
+  durationHours?: number
+  carType?: CarType
+  carModel?: string
+  transmission?: Transmission
+  fuelType?: FuelType
+  boardType?: BoardType
+  notes?: string
+}
+
+export async function updateBookingDetailsByOwner(
+  bookingId: string,
+  updates: OwnerBookingEditInput
+): Promise<{ success: boolean; changes: string[]; error?: string }> {
+  let currentBooking: Booking | null = null
+  if (isSupabaseConfigured) {
+    currentBooking = await fetchSupabaseBookingById(bookingId)
+  }
+  if (!currentBooking) {
+    currentBooking = mockBookings.find((b) => b.id === bookingId) || null
+  }
+  if (!currentBooking) {
+    return { success: false, changes: [], error: 'Booking not found' }
+  }
+
+  const changes: string[] = []
+
+  // Detect individual changes for the notification & audit log
+  if (updates.pickupArea && updates.pickupArea !== currentBooking.pickupArea) {
+    changes.push(`Pickup area updated to "${updates.pickupArea}"`)
+  }
+  if (updates.dropoffArea && updates.dropoffArea !== currentBooking.dropoffArea) {
+    changes.push(`Destination updated to "${updates.dropoffArea}"`)
+  }
+  if (updates.date && updates.date !== currentBooking.date) {
+    changes.push(`Pickup date changed from ${currentBooking.date} to ${updates.date}`)
+  }
+  if (updates.time && updates.time !== currentBooking.time) {
+    changes.push(`Pickup time changed from ${currentBooking.time} to ${updates.time}`)
+  }
+  if (
+    (updates.carModel && updates.carModel !== currentBooking.car?.name) ||
+    (updates.carType && updates.carType !== currentBooking.carType) ||
+    (updates.transmission && updates.transmission !== currentBooking.transmission) ||
+    (updates.fuelType && updates.fuelType !== currentBooking.car?.fuelType)
+  ) {
+    const model = updates.carModel || currentBooking.car?.name || 'Car'
+    const type = updates.carType || currentBooking.carType
+    const trans = updates.transmission || currentBooking.transmission
+    changes.push(`Vehicle updated to ${model} (${type}, ${trans})`)
+  }
+  if (updates.boardType && updates.boardType !== currentBooking.boardType) {
+    changes.push(`Board type changed to ${updates.boardType === 't_board' ? 'T-Board' : 'Own Board'}`)
+  }
+  if (updates.notes !== undefined && updates.notes !== currentBooking.notes) {
+    changes.push(`Trip notes updated: "${updates.notes}"`)
+  }
+
+  // Handle Days / Duration extension
+  const oldDays = currentBooking.days || currentBooking.durationDays || 1
+  const newDays = updates.days ?? updates.durationDays ?? oldDays
+  let extraFare = 0
+  let extraDriverPay = 0
+  let newEndDatetime = currentBooking.endDatetime
+  let updatedExtensions = currentBooking.extensions || []
+  let isExtended = currentBooking.isExtended || false
+
+  if (newDays > oldDays) {
+    const diffDays = newDays - oldDays
+    const dailyRate = currentBooking.ratePerDay || PRICING.dailyRate
+    extraFare = diffDays * dailyRate
+    extraDriverPay = Math.round(extraFare * (PRICING.driverCutPercent / 100))
+
+    const startStr = `${updates.date || currentBooking.date}T${updates.time || currentBooking.time}`
+    const startMs = new Date(startStr).getTime()
+    if (!isNaN(startMs)) {
+      newEndDatetime = new Date(startMs + newDays * 24 * 60 * 60 * 1000).toISOString()
+    }
+
+    const newExt: TripExtension = {
+      id: 'ext-' + Date.now(),
+      oldEnd: currentBooking.endDatetime || startStr,
+      newEnd: newEndDatetime,
+      extraFare,
+      extraDriverPay,
+      requestedBy: 'owner',
+      createdAt: new Date().toISOString(),
+      reason: `Extended from ${oldDays} days to ${newDays} days (+${diffDays} day${diffDays > 1 ? 's' : ''})`,
+      acknowledgedByDriver: false,
+    }
+    updatedExtensions = [...updatedExtensions, newExt]
+    isExtended = true
+    changes.push(`Duration extended from ${oldDays} to ${newDays} days (+₹${extraDriverPay} driver pay)`)
+  }
+
+  const newPrice = (currentBooking.price || 0) + extraFare
+  const newDriverPay = (currentBooking.driverPay || 0) + extraDriverPay
+  const nowIso = new Date().toISOString()
+
+  const dbUpdates: Record<string, any> = {
+    updated_at: nowIso,
+    last_modified_by_owner_at: nowIso,
+  }
+
+  if (updates.pickupArea) dbUpdates.pickup_area = updates.pickupArea
+  if (updates.dropoffArea) dbUpdates.dropoff_area = updates.dropoffArea
+  if (updates.date) dbUpdates.date = updates.date
+  if (updates.time) dbUpdates.time = updates.time
+  if (updates.date || updates.time) {
+    dbUpdates.start_datetime = `${updates.date || currentBooking.date}T${updates.time || currentBooking.time}`
+    if (currentBooking.status === 'open' && !currentBooking.isUrgent) {
+      dbUpdates.priority = computeBookingPriority({
+        status: 'open',
+        date: updates.date || currentBooking.date,
+        time: updates.time || currentBooking.time,
+        startDatetime: dbUpdates.start_datetime,
+        isUrgent: currentBooking.isUrgent,
+        priority: currentBooking.priority,
+      })
+    }
+  }
+  if (newEndDatetime) dbUpdates.end_datetime = newEndDatetime
+
+  if (updates.carModel || updates.carType || updates.transmission || updates.fuelType) {
+    dbUpdates.car = {
+      name: updates.carModel || currentBooking.car?.name || 'Car',
+      type: updates.carType || currentBooking.car?.type || 'sedan',
+      transmission: updates.transmission || currentBooking.car?.transmission || 'manual',
+      fuelType: updates.fuelType || currentBooking.car?.fuelType || 'petrol',
+    }
+    if (updates.carType) dbUpdates.car_type = updates.carType
+    if (updates.transmission) dbUpdates.transmission = updates.transmission
+  }
+  if (updates.boardType) dbUpdates.board_type = updates.boardType
+  if (updates.notes !== undefined) dbUpdates.notes = updates.notes
+
+  if (newDays !== oldDays) {
+    dbUpdates.days = newDays
+    dbUpdates.duration_days = newDays
+    dbUpdates.price = newPrice
+    dbUpdates.driver_pay = newDriverPay
+    dbUpdates.extensions = updatedExtensions
+    dbUpdates.is_extended = isExtended
+  }
+
+  if (isSupabaseConfigured) {
+    const { error: updateErr } = await supabase
+      .from('bookings')
+      .update(dbUpdates)
+      .eq('id', bookingId)
+
+    if (updateErr) {
+      console.error('updateBookingDetailsByOwner error:', updateErr)
+      return { success: false, changes: [], error: updateErr.message }
+    }
+
+    if (updates.pickupAddress || updates.dropoffAddress) {
+      await supabase
+        .from('bookings_private')
+        .update({
+          ...(updates.pickupAddress ? { pickup_address: updates.pickupAddress } : {}),
+          ...(updates.dropoffAddress ? { dropoff_address: updates.dropoffAddress } : {}),
+          updated_at: nowIso,
+        })
+        .eq('booking_id', bookingId)
+    }
+
+    // Notify Driver if assigned
+    if (currentBooking.driverId && changes.length > 0) {
+      const summaryMsg = changes.join('. ')
+      const isTripExtension = newDays > oldDays
+      try {
+        await supabase.from('notifications').insert({
+          id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `notif-${Date.now()}`,
+          user_id: currentBooking.driverId,
+          title: isTripExtension
+            ? `Trip Extended to ${newDays} Days ⏳`
+            : `Booking #${bookingId} Updated by Owner 📝`,
+          message: `Car owner modified booking details: ${summaryMsg}. Please check your updated ride.`,
+          type: isTripExtension ? 'booking_extended' : 'booking_updated',
+          booking_id: bookingId,
+          read: false,
+          data: {
+            bookingId,
+            changes,
+            updatedAt: nowIso,
+            newPrice,
+            newDriverPay,
+          },
+          created_at: nowIso,
+        })
+      } catch (e) {
+        console.warn('Driver edit notification error:', e)
+      }
+    }
+
+    try {
+      await supabase.from('audit_logs').insert({
+        action: 'booking_edited_by_owner',
+        target_uid: currentBooking.driverId || 'unassigned',
+        details: { bookingId, changes },
+        created_at: nowIso,
+      })
+    } catch {}
+  } else {
+    // Local mock fallback
+    const idx = mockBookings.findIndex((b) => b.id === bookingId)
+    if (idx !== -1) {
+      Object.assign(mockBookings[idx], {
+        pickupArea: updates.pickupArea || mockBookings[idx].pickupArea,
+        dropoffArea: updates.dropoffArea || mockBookings[idx].dropoffArea,
+        date: updates.date || mockBookings[idx].date,
+        time: updates.time || mockBookings[idx].time,
+        days: newDays,
+        durationDays: newDays,
+        price: newPrice,
+        driverPay: newDriverPay,
+        extensions: updatedExtensions,
+        isExtended,
+        notes: updates.notes ?? mockBookings[idx].notes,
+      })
+    }
+  }
+
+  return { success: true, changes }
 }
 
 export async function shortenSupabaseBooking(
@@ -1022,7 +1533,7 @@ export async function signOutSupabase(): Promise<void> {
   if (isSupabaseConfigured) {
     await supabase.auth.signOut()
   }
-  localStorage.removeItem('drivergo_mock_session')
+  localStorage.removeItem('actdrive_mock_session')
 }
 
 // ─── Supabase Audit Logs Service ─────────────────────────────────────────────

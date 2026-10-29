@@ -30,6 +30,7 @@ const STATUS_FILTERS: (BookingStatus | 'all')[] = [
   'all',
   'open',
   'booked',
+  'cancel_requested',
   'started',
   'completed',
   'cancelled',
@@ -164,7 +165,11 @@ export default function AllBookingsPage() {
                       <span className="badge text-[9px] bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold">
                         {isLong ? 'Long' : 'Local'}
                       </span>
-                      <StatusBadge status={b.status} />
+                      <StatusBadge
+                        status={b.status}
+                        cancelledBy={b.cancelledBy}
+                        viewerRole="admin"
+                      />
                     </div>
                   </div>
 
@@ -269,7 +274,11 @@ export default function AllBookingsPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <StatusBadge status={selectedBooking.status} />
+                  <StatusBadge
+                    status={selectedBooking.status}
+                    cancelledBy={selectedBooking.cancelledBy}
+                    viewerRole="admin"
+                  />
                   <button
                     id="btn-close-admin-modal"
                     type="button"

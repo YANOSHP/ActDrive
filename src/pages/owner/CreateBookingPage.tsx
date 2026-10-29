@@ -19,6 +19,10 @@ import {
   CAR_MODEL_SUGGESTIONS_BY_TYPE,
   ALL_CAR_MODEL_SUGGESTIONS,
 } from '@/constants/vehicleBodyTypes'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { urgentBookingSchema, UrgentBookingInput } from '@/lib/bookingValidation'
 import toast from 'react-hot-toast'
 import {
   TripType,
@@ -31,6 +35,7 @@ import {
 } from '@/types'
 import { requestNotificationPermission } from '@/lib/fcm'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import { computeBookingPriority } from '@/lib/bookingPriority'
 import {
   Calendar,
   Clock,
@@ -95,6 +100,15 @@ export default function CreateBookingPage() {
   // 5. Board Type: ONLY for Long Trips (Own Board vs T Board)
   const initialBoard = (searchParams.get('boardType') as BoardType) || 'own'
   const [boardType, setBoardType] = useState<BoardType>(initialBoard)
+
+  // React Hook Form + Zod for Urgent Booking toggle
+  const { register, watch } = useForm<z.input<typeof urgentBookingSchema>, any, UrgentBookingInput>({
+    resolver: zodResolver(urgentBookingSchema),
+    defaultValues: {
+      is_urgent: false,
+    },
+  })
+  const isUrgent = watch('is_urgent')
 
   // 6. Rates from configuration
   const { rates } = useRates()
@@ -414,6 +428,14 @@ export default function CreateBookingPage() {
           status: 'open',
           city: selectedCity,
           state: selectedState,
+          isUrgent: Boolean(isUrgent),
+          priority: computeBookingPriority({
+            status: 'open',
+            date: startDate,
+            time: startTime,
+            startDatetime: startIso,
+            isUrgent: Boolean(isUrgent),
+          }),
         },
         {
           pickupAddress: pickupLoc.address,
@@ -1273,6 +1295,34 @@ export default function CreateBookingPage() {
                 </div>
               </>
             )}
+          </div>
+
+          {/* Urgent Booking Toggle (Feature 1) */}
+          <div className="glass !p-4 transition-all duration-200 border-rose-300/60 bg-gradient-to-r from-rose-50/50 to-white/90 shadow-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="is-urgent-toggle" className="text-sm font-bold text-[#142216] cursor-pointer flex items-center gap-1.5">
+                    <span>Urgent booking</span>
+                    <span className="badge text-[9px] bg-rose-600 text-white font-extrabold uppercase px-1.5 py-0.5 shadow-2xs">
+                      URGENT
+                    </span>
+                  </label>
+                </div>
+                <p className="text-xs text-[#526353] mt-1 leading-snug">
+                  Drivers are alerted first and see this at the top of their list.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                <input
+                  type="checkbox"
+                  id="is-urgent-toggle"
+                  {...register('is_urgent')}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
+              </label>
+            </div>
           </div>
 
           {/* Form Notes */}

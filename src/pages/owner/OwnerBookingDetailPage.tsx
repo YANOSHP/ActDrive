@@ -18,7 +18,12 @@ import { BookingPrivate, TripType, UserDoc } from '@/types'
 import { useDriverProfile } from '@/hooks/useDrivers'
 import { fetchSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { computeBookingPriority } from '@/lib/bookingPriority'
+import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
+import { useBookingCancelRequest } from '@/hooks/useCancelRequests'
+import { OwnerCancelApprovalCard } from '@/components/booking/OwnerCancelApprovalCard'
+import { EditBookingModal } from '@/components/booking/EditBookingModal'
 import toast from 'react-hot-toast'
 import {
   Phone,
@@ -42,6 +47,10 @@ import {
   Bus,
   ShieldCheck,
   User,
+  Edit3,
+  XCircle,
+  Flame,
+  RotateCcw,
 } from 'lucide-react'
 
 // ─── Confirm Cancel Modal ────────────────────────────────────────────────────
@@ -340,12 +349,14 @@ export default function OwnerBookingDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { booking, loading } = useBooking(id)
+  const { booking, loading, refresh } = useBooking(id)
   const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
   const [showRating, setShowRating] = useState(false)
   const [showExtendModal, setShowExtendModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
+  const { request: cancelRequest, refresh: refreshCancelRequest } = useBookingCancelRequest(id)
 
   const { driver: driverProfile } = useDriverProfile(booking?.driverId)
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
@@ -372,7 +383,11 @@ export default function OwnerBookingDetailPage() {
     if (!id) return
     setActionLoading(true)
     try {
-      await updateBookingStatus(id, 'cancelled')
+      await updateBookingStatus(id, 'cancelled', {
+        cancelledBy: 'owner',
+        cancelledAt: new Date().toISOString(),
+        cancelReason: 'Cancelled by owner',
+      })
       toast.success('Booking cancelled.')
     } catch {
       toast.error(T.errorGeneric)
@@ -444,8 +459,10 @@ export default function OwnerBookingDetailPage() {
     (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
     Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
   const isLocal = !isLongTrip
+  const route = getTripRouteDetails(booking, privateDetails)
   const canCancel = booking.status === 'open' || booking.status === 'booked'
   const canExtend = isRoundTrip && (booking.status === 'booked' || booking.status === 'started')
+  const canEdit = booking.status === 'open' || booking.status === 'booked' || booking.status === 'started'
 
   const dateStr = new Date(`${booking.date}T${booking.time}`).toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -473,7 +490,34 @@ export default function OwnerBookingDetailPage() {
         {/* Status Capsule Header with Trip Type and Extended Badge */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <StatusBadge status={booking.status} />
+            {computeBookingPriority(booking) === 'urgent' && (
+              <span className="badge text-[10px] bg-red-700 text-white font-black uppercase tracking-wide border-red-800 shadow-xs animate-pulse flex items-center gap-1">
+                <Flame size={10} className="fill-white" />
+                URGENT
+              </span>
+            )}
+            {computeBookingPriority(booking) === 'high' && (
+              <span className="badge text-[10px] bg-rose-600 text-white font-black uppercase tracking-wide border-rose-700 shadow-xs animate-pulse flex items-center gap-1">
+                <Flame size={10} className="fill-white" />
+                HIGH PRIORITY
+              </span>
+            )}
+            {computeBookingPriority(booking) === 'normal' && (
+              <span className="badge text-[10px] bg-slate-100 text-slate-700 border border-slate-300 font-bold shadow-2xs">
+                Normal
+              </span>
+            )}
+            {Boolean(booking.reopenedAt) && (
+              <span className="badge text-[10px] bg-amber-500 text-white font-extrabold uppercase tracking-wide border-amber-600 shadow-xs flex items-center gap-1">
+                <RotateCcw size={9} />
+                RE-OPENED
+              </span>
+            )}
+            <StatusBadge
+              status={booking.status}
+              cancelledBy={booking.cancelledBy}
+              viewerRole="owner"
+            />
             <span className="badge badge-open text-[10px] flex items-center gap-1">
               {isRoundTrip ? <ArrowRightLeft size={10} /> : <Compass size={10} />}
               <span>{isRoundTrip ? (isLongTrip ? 'Long Round Trip' : 'Local Round Trip') : (isLongTrip ? 'Long One Way' : 'One Way')}</span>
@@ -490,8 +534,77 @@ export default function OwnerBookingDetailPage() {
               </span>
             )}
           </div>
-          <p className="text-xs text-[#526353] font-mono">ID: #{booking.id}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs text-[#526353] font-mono">ID: #{booking.id}</p>
+            {canEdit && (
+              <button
+                type="button"
+                id="btn-edit-trip-top"
+                onClick={() => setShowEditModal(true)}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/90 border border-[#84cc16]/50 text-[#142216] text-[11px] font-bold shadow-xs hover:bg-[#84cc16]/10 active:scale-95 transition-all"
+              >
+                <Edit3 size={11} className="text-[#84cc16]" />
+                <span>Edit</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Booking Cancellation Banner */}
+        {booking.status === 'cancelled' && (
+          <div className="glass !p-4 border-rose-300/80 bg-rose-500/10 text-xs rounded-2xl shadow-xs space-y-1">
+            <div className="flex items-center gap-2">
+              <XCircle size={16} className="text-rose-600 shrink-0" />
+              <span className="font-bold text-sm text-rose-950">
+                {booking.cancelledBy === 'driver' ? 'Cancelled by the Driver' : 'Cancelled by Me'}
+              </span>
+            </div>
+            <p className="text-rose-800 text-[11px] leading-relaxed">
+              {booking.cancelledBy === 'driver'
+                ? 'This booking was cancelled by the assigned driver.'
+                : 'You cancelled this booking.'}
+            </p>
+          </div>
+        )}
+
+        {/* Owner Cancellation Approval Banner */}
+        {cancelRequest && cancelRequest.status === 'pending' && (
+          <OwnerCancelApprovalCard
+            request={cancelRequest}
+            currentUserId={user?.uid}
+            onDecided={() => {
+              refreshCancelRequest()
+              if (id) {
+                window.location.reload()
+              }
+            }}
+          />
+        )}
+
+        {/* Owner Modification Alert */}
+        {booking.lastModifiedByOwnerAt && (
+          <div className="glass !p-3.5 border-emerald-400/80 shadow-xs bg-emerald-500/10">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
+                <span>📝</span>
+                <span>Trip Details Updated</span>
+              </span>
+              <span className="text-[10px] text-[#526353] font-medium">
+                {formatDateTime12h(booking.lastModifiedByOwnerAt)}
+              </span>
+            </div>
+            {booking.lastModifiedChanges && booking.lastModifiedChanges.length > 0 && (
+              <div className="text-[11px] text-[#2b3e02] mt-1 space-y-0.5">
+                <span className="font-semibold">Recent updates:</span>
+                <ul className="list-disc list-inside text-[#354833] pl-1">
+                  {booking.lastModifiedChanges.map((change, idx) => (
+                    <li key={idx}>{change}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Route Card */}
         <div className="glass space-y-3">
@@ -499,13 +612,20 @@ export default function OwnerBookingDetailPage() {
             <div className="flex flex-col items-center gap-1 pt-1">
               <div className="w-3 h-3 rounded-full bg-[#daf83c] border border-white shadow-xs" />
               <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+              {route.isLongRoundTrip && (
+                <>
+                  <div className="w-3 h-3 rounded-full bg-blue-500 border border-white shadow-xs" />
+                  <div className="w-0.5 flex-1 bg-white/70 my-0.5" />
+                </>
+              )}
               <div className="w-3 h-3 rounded-full bg-emerald-600 border border-white shadow-xs" />
             </div>
             <div className="flex-1 space-y-3">
+              {/* 1. Pickup Location */}
               <div>
-                <p className="text-xs text-[#526353] font-medium mb-0.5">{T.pickupAddress}</p>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">Pickup Location</p>
                 <p className="text-[#142216] font-semibold text-sm">
-                  {privateDetails ? privateDetails.pickupAddress : booking.pickupArea}
+                  {route.pickupAddress}
                 </p>
                 {privateDetails?.landmark && (
                   <p className="text-[11px] text-[#6e806f] mt-0.5">
@@ -514,22 +634,29 @@ export default function OwnerBookingDetailPage() {
                 )}
               </div>
 
-              {isRoundTrip && isLongTrip && (
-                ((booking.dropoffArea && booking.dropoffArea !== 'Returns to pickup' && booking.dropoffArea !== 'Return to pickup location') ||
-                 (booking.drop?.address && booking.drop.address !== booking.pickup?.address)) && (
-                  <div>
-                    <p className="text-xs text-[#526353] font-medium mb-0.5">Reaching Location (Destination)</p>
-                    <p className="text-[#142216] font-semibold text-sm">
-                      {booking.drop?.address || booking.dropoffArea.replace(/\s*\(Return\)$/, '')}
-                    </p>
-                  </div>
-                )
+              {/* 2. Reaching Location (For Long Round Trip) */}
+              {route.isLongRoundTrip && (
+                <div className="pt-2 border-t border-white/40">
+                  <p className="text-xs text-blue-700 font-bold mb-0.5">Reaching Location</p>
+                  <p className="text-[#142216] font-semibold text-sm">
+                    {route.reachingLocation}
+                  </p>
+                </div>
               )}
 
-              <div>
-                <p className="text-xs text-[#526353] font-medium mb-0.5">{isRoundTrip ? 'Final Return Drop-off' : T.dropoffAddress}</p>
+              {/* 3. Final Return Drop-off (for Long Round Trip) OR Destination */}
+              <div className={route.isLongRoundTrip ? 'pt-2 border-t border-white/40' : ''}>
+                <p className="text-xs text-[#526353] font-medium mb-0.5">
+                  {route.isLongRoundTrip
+                    ? 'Final Return Drop-off'
+                    : isRoundTrip
+                    ? 'Return / Destination'
+                    : T.dropoffAddress}
+                </p>
                 <p className="text-[#142216] font-semibold text-sm">
-                  {isRoundTrip
+                  {route.isLongRoundTrip
+                    ? route.finalReturnDropoff
+                    : isRoundTrip
                     ? 'Return to pickup location'
                     : privateDetails?.dropoffAddress || booking.dropoffArea}
                 </p>
@@ -979,6 +1106,19 @@ export default function OwnerBookingDetailPage() {
             </button>
           )}
 
+          {/* Edit Trip Details button */}
+          {canEdit && (
+            <button
+              type="button"
+              id="btn-edit-trip"
+              onClick={() => setShowEditModal(true)}
+              className="w-full py-3 rounded-2xl bg-white/90 border border-[#84cc16]/60 text-[#142216] font-bold text-sm shadow-xs hover:bg-[#84cc16]/10 active:scale-95 transition-all flex items-center justify-center gap-2"
+            >
+              <Edit3 size={18} className="text-[#84cc16]" />
+              <span>Edit Booking Details</span>
+            </button>
+          )}
+
           {canCancel && (
             <button
               id="btn-owner-cancel"
@@ -1024,6 +1164,20 @@ export default function OwnerBookingDetailPage() {
 
       {showRating && (
         <RatingModal onSubmit={handleRate} onCancel={() => setShowRating(false)} />
+      )}
+
+      {showEditModal && (
+        <EditBookingModal
+          booking={booking}
+          privateDetails={privateDetails}
+          onClose={() => setShowEditModal(false)}
+          onSaved={() => {
+            refresh()
+            if (booking?.id && user?.uid) {
+              getBookingPrivate(booking.id).then(setPrivateDetails)
+            }
+          }}
+        />
       )}
 
       <BottomNav />

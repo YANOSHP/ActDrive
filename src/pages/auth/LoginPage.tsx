@@ -21,24 +21,47 @@ import { UserRole, UserDoc, DriverDoc } from '@/types'
 
 const DEMO_ACCOUNTS = [
   {
+    uid: 'demo-owner-uid',
     role: 'owner' as UserRole,
-    title: 'Car Owner',
+    title: 'Car Owner 1',
     phone: '+919876543210',
     name: 'Alex Sharma',
     icon: '👤',
-    subtitle: 'Book rides',
+    subtitle: 'Primary Owner',
     targetRoute: '/',
   },
   {
+    uid: 'demo-owner-2-uid',
+    role: 'owner' as UserRole,
+    title: 'Car Owner 2',
+    phone: '+919876543213',
+    name: 'Priya Sundaram',
+    icon: '👤',
+    subtitle: 'Demo Owner 2',
+    targetRoute: '/',
+  },
+  {
+    uid: 'demo-driver-uid',
     role: 'driver' as UserRole,
-    title: 'Driver',
+    title: 'Driver 1',
     phone: '+919876543211',
     name: 'Rajesh Verma',
     icon: '🚗',
-    subtitle: 'Approved & active',
+    subtitle: 'Primary Driver',
     targetRoute: '/',
   },
   {
+    uid: 'demo-driver-2-uid',
+    role: 'driver' as UserRole,
+    title: 'Driver 2',
+    phone: '+919876543214',
+    name: 'Karthik Raja',
+    icon: '🚗',
+    subtitle: 'Demo Driver 2',
+    targetRoute: '/',
+  },
+  {
+    uid: 'demo-admin-uid',
     role: 'admin' as UserRole,
     title: 'System Admin',
     phone: '+919876543212',
@@ -67,7 +90,7 @@ export default function LoginPage() {
 
   // 1-Click Instant Role Login for Testing
   const handleQuickLogin = async (acc: (typeof DEMO_ACCOUNTS)[0]) => {
-    const roleUid = 'demo-' + acc.role + '-uid'
+    const roleUid = acc.uid || ('demo-' + acc.role + '-uid')
     const appUser: any = {
       id: roleUid,
       uid: roleUid,
@@ -97,7 +120,7 @@ export default function LoginPage() {
         uid: roleUid,
         name: acc.name,
         phone: acc.phone,
-        email: `${acc.role}@drivergo.com`,
+        email: `${acc.role}@actdrive.com`,
         role: acc.role,
         roles: acc.role === 'admin' ? ['admin', 'owner'] : [acc.role],
         city: 'Coimbatore',
@@ -119,7 +142,7 @@ export default function LoginPage() {
     }
 
     localStorage.setItem(
-      'drivergo_mock_session',
+      'actdrive_mock_session',
       JSON.stringify({
         user: appUser,
         userDoc: realUserDoc,
@@ -220,11 +243,11 @@ export default function LoginPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {DEMO_ACCOUNTS.map((acc) => (
               <button
-                key={acc.role}
-                id={`btn-demo-${acc.role}`}
+                key={acc.uid || acc.role}
+                id={`btn-demo-${acc.uid || acc.role}`}
                 type="button"
                 onClick={() => handleQuickLogin(acc)}
                 className="flex flex-col items-center justify-center p-2.5 rounded-2xl border border-white/90 bg-white/80 hover:bg-white text-center transition-all hover:scale-[1.03] active:scale-95 shadow-xs cursor-pointer group"
@@ -269,8 +292,8 @@ export default function LoginPage() {
                 id="role-tab-owner"
                 onClick={() => setSelectedRole('owner')}
                 className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'owner'
-                    ? 'bg-white text-[#15220f] shadow-md border border-white'
-                    : 'text-[#526353] hover:text-[#15220f]'
+                  ? 'bg-white text-[#15220f] shadow-md border border-white'
+                  : 'text-[#526353] hover:text-[#15220f]'
                   }`}
                 style={
                   selectedRole === 'owner'
@@ -291,8 +314,8 @@ export default function LoginPage() {
                 id="role-tab-driver"
                 onClick={() => setSelectedRole('driver')}
                 className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'driver'
-                    ? 'bg-white text-[#15220f] shadow-md border border-white'
-                    : 'text-[#526353] hover:text-[#15220f]'
+                  ? 'bg-white text-[#15220f] shadow-md border border-white'
+                  : 'text-[#526353] hover:text-[#15220f]'
                   }`}
                 style={
                   selectedRole === 'driver'

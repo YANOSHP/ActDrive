@@ -941,14 +941,12 @@ export default function DriverOnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setHasVehicle(!hasVehicle)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                    hasVehicle ? 'bg-[#84cc16]' : 'bg-slate-300'
-                  }`}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${hasVehicle ? 'bg-[#84cc16]' : 'bg-slate-300'
+                    }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      hasVehicle ? 'translate-x-5' : 'translate-x-0'
-                    }`}
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${hasVehicle ? 'translate-x-5' : 'translate-x-0'
+                      }`}
                   />
                 </button>
               </div>
@@ -1075,22 +1073,20 @@ export default function DriverOnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setPayout({ ...payout, payoutType: 'bank' })}
-                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                    payout.payoutType === 'bank'
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${payout.payoutType === 'bank'
                       ? 'bg-[#daf83c] text-[#15220f] shadow-sm'
                       : 'text-[#526353]'
-                  }`}
+                    }`}
                 >
                   Bank Account
                 </button>
                 <button
                   type="button"
                   onClick={() => setPayout({ ...payout, payoutType: 'upi' })}
-                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                    payout.payoutType === 'upi'
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${payout.payoutType === 'upi'
                       ? 'bg-[#daf83c] text-[#15220f] shadow-sm'
                       : 'text-[#526353]'
-                  }`}
+                    }`}
                 >
                   UPI ID
                 </button>
@@ -1247,7 +1243,7 @@ export default function DriverOnboardingPage() {
                     Digital Personal Data Protection Act, 2023 Consent
                   </h4>
                   <p className="text-[11px] text-[#3f6212] leading-relaxed mb-3">
-                    By submitting this application, I explicitly consent to DriverGo verifying my identity, licence credentials, and background records for platform safety and insurance purposes. My data will be encrypted and stored in compliance with applicable Indian privacy laws.
+                    By submitting this application, I explicitly consent to ActDrive verifying my identity, licence credentials, and background records for platform safety and insurance purposes. My data will be encrypted and stored in compliance with applicable Indian privacy laws.
                   </p>
 
                   <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#142216]">

@@ -13,7 +13,7 @@ export function useAuthInit() {
 
   useEffect(() => {
     // 1. Check if running a test role session
-    const mockSession = localStorage.getItem('drivergo_mock_session')
+    const mockSession = localStorage.getItem('actdrive_mock_session')
     if (mockSession) {
       try {
         const parsed = JSON.parse(mockSession)
@@ -38,7 +38,7 @@ export function useAuthInit() {
                 setDriverDoc(dDoc)
                 parsed.driverDoc = dDoc
               }
-              localStorage.setItem('drivergo_mock_session', JSON.stringify(parsed))
+              localStorage.setItem('actdrive_mock_session', JSON.stringify(parsed))
             })
             .catch((err) => {
               console.warn('Could not sync session with live Supabase DB:', err)
@@ -47,7 +47,7 @@ export function useAuthInit() {
 
         return
       } catch {
-        localStorage.removeItem('drivergo_mock_session')
+        localStorage.removeItem('actdrive_mock_session')
       }
     }
 
