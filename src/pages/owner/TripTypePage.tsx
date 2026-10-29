@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/hooks/useAuth'
+import { useOwnerBookings } from '@/hooks/useBookings'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { T } from '@/constants/text'
@@ -27,7 +29,14 @@ const DURATION_PRESETS = [
 
 export default function TripTypePage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const { bookings } = useOwnerBookings(user?.uid)
   const { rates } = useRates()
+
+  const acceptedBookings = bookings.filter(
+    (b) => b.status === 'booked' || b.status === 'started'
+  )
+  const latestAccepted = acceptedBookings[0]
 
   const [selectedType, setSelectedType] = useState<TripType>('local')
   const [localBoard, setLocalBoard] = useState<BoardType>('own')
@@ -58,6 +67,36 @@ export default function TripTypePage() {
       <Header title="Book a Driver" showLogout />
 
       <div className="page-content px-4 py-3 space-y-4">
+        {/* Banner: Driver Accepted Ride Notification Banner */}
+        {latestAccepted && (
+          <div
+            id="banner-driver-accepted"
+            onClick={() => navigate(`/booking/${latestAccepted.id}`)}
+            className="p-3.5 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-500/15 via-white/95 to-emerald-500/10 shadow-xs cursor-pointer hover:shadow-md transition-all flex items-center justify-between gap-3 group animate-in fade-in slide-in-from-top-2 duration-200"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <CheckCircle2 size={18} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-emerald-950">
+                    Driver {latestAccepted.driverName} Accepted Your Ride!
+                  </span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                </div>
+                <p className="text-[11px] text-[#526353] truncate">
+                  Ride #{latestAccepted.id} · {latestAccepted.pickupArea} → {latestAccepted.dropoffArea}
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900 shrink-0 group-hover:translate-x-1 transition-transform">
+              <span>View Ride</span>
+              <ArrowRight size={12} />
+            </span>
+          </div>
+        )}
+
         {/* Progress Step Header */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
@@ -76,7 +115,7 @@ export default function TripTypePage() {
 
         {/* Introduction */}
         <div className="glass !p-4">
-          <h2 className="font-editorial text-2xl font-bold text-[#142216] leading-tight mb-1">
+          <h2 className="text-2xl font-bold text-[#142216] leading-tight mb-1">
             Where are you traveling?
           </h2>
           <p className="text-xs text-[#526353] leading-relaxed">
@@ -147,7 +186,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
                     Local Driver Rates
                   </span>
-                  <p className="text-xl font-editorial font-extrabold text-[#142216] mt-0.5">
+                  <p className="text-xl font-extrabold text-[#142216] mt-0.5">
                     ₹1,300/12h
                     <span className="text-[11px] font-sans font-normal text-[#526353] ml-1">
                       (₹108/hr One Way) • From ₹1,000 / day
@@ -220,79 +259,6 @@ export default function TripTypePage() {
 
             {/* Embedded Duration, Board Type & Pay inside Long Trip Card */}
             <div className="mt-4 pt-3.5 border-t border-white/80 space-y-3">
-              {/* Duration Selector embedded inside Long Card */}
-              <div onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-bold text-[#142216] flex items-center gap-1">
-                    <Calendar size={13} className="text-[#84cc16]" />
-                    <span>Duration in Days</span>
-                  </label>
-                  <span className="text-xs font-bold font-editorial text-[#2b3e02]">
-                    {isCustom ? `${customDays} Days` : `${durationDays} Day${durationDays > 1 ? 's' : ''}`}
-                  </span>
-                </div>
-
-                {/* Duration pills */}
-                <div className="grid grid-cols-4 gap-1.5 mb-2">
-                  {DURATION_PRESETS.map((preset) => {
-                    const isActive = !isCustom && durationDays === preset.days
-                    return (
-                      <button
-                        key={preset.days}
-                        type="button"
-                        onClick={() => {
-                          setSelectedType('long')
-                          setIsCustom(false)
-                          setDurationDays(preset.days)
-                        }}
-                        className={`liquid-pill-opt !text-xs !py-1.5 ${isActive ? 'active' : 'inactive'
-                          }`}
-                      >
-                        {preset.label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Custom days stepper */}
-                <div className="flex items-center justify-between pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedType('long')
-                      setIsCustom(true)
-                    }}
-                    className={`text-[11px] font-bold flex items-center gap-1 ${isCustom ? 'text-[#142216]' : 'text-[#526353]'
-                      }`}
-                  >
-                    <Sparkles size={11} className="text-[#84cc16]" />
-                    <span>Custom Days</span>
-                  </button>
-
-                  {isCustom && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setCustomDays(Math.max(1, customDays - 1))}
-                        className="liquid-bubble-btn !w-6 !h-6 text-xs font-bold"
-                      >
-                        -
-                      </button>
-                      <span className="font-bold text-xs text-[#142216] w-6 text-center">
-                        {customDays}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setCustomDays(Math.min(30, customDays + 1))}
-                        className="liquid-bubble-btn !w-6 !h-6 text-xs font-bold"
-                      >
-                        +
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
               {/* Embedded Board Type for Long Trip */}
               <div onClick={(e) => e.stopPropagation()}>
                 <label className="text-[11px] font-bold text-[#142216] block mb-1.5 flex items-center gap-1">
@@ -345,7 +311,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
                     {longBoard === 'own' ? 'Own Board Rate' : 'T Board Rate'}
                   </span>
-                  <p className="text-xl font-editorial font-extrabold text-[#142216] mt-0.5">
+                  <p className="text-xl font-extrabold text-[#142216] mt-0.5">
                     ₹{longRatePerDay}
                     <span className="text-[11px] font-sans font-normal text-[#526353] ml-1">
                       / day
@@ -356,7 +322,7 @@ export default function TripTypePage() {
                   <span className="text-[10px] text-[#526353] block font-semibold">
                     {activeDays} day{activeDays > 1 ? 's' : ''} pay:
                   </span>
-                  <span className="font-editorial font-bold text-base text-[#142216]">
+                  <span className="font-bold text-base text-[#142216]">
                     ₹{longEstimatedPay}
                   </span>
                 </div>

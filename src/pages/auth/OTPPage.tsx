@@ -84,9 +84,19 @@ export default function OTPPage() {
       let uid = ''
       let userPhone = phone
 
+      const cleanPhone = phone.replace(/\D/g, '')
+      let knownDemoUid: string | null = null
+      if (cleanPhone.endsWith('9876543210')) knownDemoUid = 'demo-owner-uid'
+      else if (cleanPhone.endsWith('9876543211')) knownDemoUid = 'demo-driver-uid'
+      else if (cleanPhone.endsWith('9876543212')) knownDemoUid = 'demo-admin-uid'
+      else if (cleanPhone.endsWith('9876543213')) knownDemoUid = 'demo-owner-2-uid'
+      else if (cleanPhone.endsWith('9876543214')) knownDemoUid = 'demo-driver-2-uid'
+
       if (isSupabaseConfigured) {
         const { data, error } = await verifySupabasePhoneOtp(phone, code)
-        if (error) {
+        if (knownDemoUid) {
+          uid = knownDemoUid
+        } else if (error) {
           console.warn('Supabase OTP verification message:', error.message)
           // Allow code in dev/demo if needed
           uid = 'user-' + phone.slice(-6)
@@ -97,7 +107,7 @@ export default function OTPPage() {
           uid = 'user-' + phone.slice(-6)
         }
       } else {
-        uid = 'demo-user-' + phone.slice(-4)
+        uid = knownDemoUid || ('demo-user-' + phone.slice(-4))
       }
 
       setVerifiedUid(uid)
@@ -154,7 +164,7 @@ export default function OTPPage() {
 
       // Update local storage session
       localStorage.setItem(
-        'drivergo_mock_session',
+        'actdrive_mock_session',
         JSON.stringify({
           user: appUser,
           userDoc: existingUserDoc || { uid, role: selectedRole, phone },
@@ -212,7 +222,7 @@ export default function OTPPage() {
         console.warn('Could not save name:', e)
       }
     }
-    toast.success('Welcome to DriverGo!')
+    toast.success('Welcome to ActDrive!')
     navigate('/', { replace: true })
   }
 
@@ -258,7 +268,7 @@ export default function OTPPage() {
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
-          <h1 className="text-3xl font-editorial font-bold text-[#142216] tracking-wide mb-1">
+          <h1 className="text-3xl font-bold text-[#142216] tracking-wide mb-1">
             {T.appName}
           </h1>
           <p className="text-[#526353] text-xs tracking-widest uppercase">{T.appTagline}</p>
@@ -267,7 +277,7 @@ export default function OTPPage() {
         {/* Modal: Minimal Name Collection for New Owners */}
         {ownerNamePrompt ? (
           <div className="glass p-6 shadow-2xl animate-in fade-in duration-200">
-            <h2 className="text-2xl font-editorial font-bold text-[#142216] mb-1">Welcome!</h2>
+            <h2 className="text-2xl font-bold text-[#142216] mb-1">Welcome!</h2>
             <p className="text-xs text-[#526353] mb-5">
               What should your drivers call you?
             </p>
@@ -300,7 +310,7 @@ export default function OTPPage() {
           /* Normal OTP Form */
           <div className="glass p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-2xl font-editorial font-bold text-[#142216]">
+              <h2 className="text-2xl font-bold text-[#142216]">
                 Verify Mobile
               </h2>
               <span className="badge badge-open text-[10px] uppercase tracking-wide">

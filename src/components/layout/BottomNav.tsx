@@ -1,11 +1,19 @@
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
+import { useOwnerBookings } from '@/hooks/useBookings'
+import { useOwnerPendingCancelRequests } from '@/hooks/useCancelRequests'
 import { Home, PlusCircle, List, TrendingUp, Users, BookOpen, LayoutDashboard } from 'lucide-react'
 
 export function BottomNav() {
-  const { userDoc } = useAuth()
+  const { user, userDoc } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const { bookings } = useOwnerBookings(userDoc?.role === 'owner' ? user?.uid : undefined)
+  const { pendingCount: pendingCancelCount } = useOwnerPendingCancelRequests(
+    userDoc?.role === 'owner' ? user?.uid : undefined
+  )
+
+  const acceptedCount = bookings.filter((b) => b.status === 'booked' || b.status === 'started').length
 
   const active = (path: string) => (pathname === path ? 'bottom-nav-item active' : 'bottom-nav-item')
 
@@ -33,7 +41,19 @@ export function BottomNav() {
           className={isBookingsActive ? 'bottom-nav-item active' : 'bottom-nav-item'}
           onClick={() => navigate('/bookings')}
         >
-          <List size={19} />
+          <div className="relative flex items-center justify-center">
+            <List size={19} />
+            {pendingCancelCount > 0 ? (
+              <span
+                id="badge-pending-cancel-nav"
+                className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white shadow-xs animate-pulse"
+              >
+                {pendingCancelCount > 9 ? '9+' : pendingCancelCount}
+              </span>
+            ) : acceptedCount > 0 ? (
+              <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white animate-pulse" />
+            ) : null}
+          </div>
           <span>Bookings</span>
         </button>
       </nav>

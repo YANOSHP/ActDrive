@@ -1,12 +1,15 @@
 import { useState } from 'react'
-import { useAllBookings } from '@/hooks/useBookings'
+import { useAllBookings, adminAssignDriver } from '@/hooks/useBookings'
+import { useAllDrivers } from '@/hooks/useDrivers'
+import { useAuth } from '@/hooks/useAuth'
+import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
 import { Booking, BookingStatus } from '@/types'
 import { PRICING } from '@/config/pricing'
-import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import {
   Search,
   MapPin,
@@ -24,25 +27,73 @@ import {
   FileText,
   Bus,
   Eye,
+  UserCheck,
+  AlertTriangle,
 } from 'lucide-react'
 
 const STATUS_FILTERS: (BookingStatus | 'all')[] = [
   'all',
   'open',
   'booked',
+  'cancel_requested',
   'started',
   'completed',
   'cancelled',
+  'expired',
 ]
 
 export default function AllBookingsPage() {
+  const { user } = useAuth()
   const { bookings, loading } = useAllBookings()
+  const { drivers: approvedDrivers } = useAllDrivers('approved')
   const [filter, setFilter] = useState<BookingStatus | 'all'>('all')
+  const [atRiskOnly, setAtRiskOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
+  const [assignDriverId, setAssignDriverId] = useState('')
+  const [isAssigning, setIsAssigning] = useState(false)
+
+  const handleAdminAssignDriver = async () => {
+    if (!selectedBooking || !assignDriverId) return
+    setIsAssigning(true)
+    try {
+      const res = await adminAssignDriver(selectedBooking.id, assignDriverId, user?.uid)
+      if (res.success) {
+        toast.success(`Driver successfully assigned to booking #${selectedBooking.id}!`)
+        setSelectedBooking(null)
+        setAssignDriverId('')
+        window.location.reload()
+      } else {
+        toast.error(res.error || 'Failed to assign driver')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error assigning driver')
+    } finally {
+      setIsAssigning(false)
+    }
+  }
+
+  const atRiskCount = bookings.filter((b) => {
+    if (b.status === 'expired') return true
+    if (b.status === 'open') {
+      const rem = getRemainingHours(b.date, b.time, b.startDatetime)
+      return rem !== null && rem <= 2
+    }
+    return false
+  }).length
 
   const filtered = bookings
-    .filter((b) => filter === 'all' || b.status === filter)
+    .filter((b) => {
+      if (atRiskOnly) {
+        if (b.status === 'expired') return true
+        if (b.status === 'open') {
+          const rem = getRemainingHours(b.date, b.time, b.startDatetime)
+          return rem !== null && rem <= 2
+        }
+        return false
+      }
+      return filter === 'all' || b.status === filter
+    })
     .filter((b) => {
       if (!search) return true
       const s = search.toLowerCase()
@@ -77,13 +128,31 @@ export default function AllBookingsPage() {
 
         {/* Filter Pills */}
         <div className="flex gap-2 overflow-x-auto pb-3 mb-4 scrollbar-none">
+          <button
+            type="button"
+            id="filter-at-risk"
+            onClick={() => setAtRiskOnly(!atRiskOnly)}
+            className={`shrink-0 py-1.5 px-3 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+              atRiskOnly
+                ? 'bg-rose-700 text-white border-rose-800 shadow-sm animate-pulse'
+                : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+            }`}
+          >
+            <AlertTriangle size={12} className={atRiskOnly ? 'text-white' : 'text-rose-600'} />
+            <span>At-Risk & Expired ({atRiskCount})</span>
+          </button>
+
           {STATUS_FILTERS.map((s) => (
             <button
               key={s}
               id={`filter-${s}`}
-              onClick={() => setFilter(s)}
-              className={`shrink-0 liquid-pill-opt capitalize ${filter === s ? 'active' : 'inactive'
-                }`}
+              onClick={() => {
+                setAtRiskOnly(false)
+                setFilter(s)
+              }}
+              className={`shrink-0 liquid-pill-opt capitalize ${
+                !atRiskOnly && filter === s ? 'active' : 'inactive'
+              }`}
             >
               {s === 'all' ? `All (${bookings.length})` : s}
             </button>
@@ -124,6 +193,12 @@ export default function AllBookingsPage() {
               const formattedDate = formatDate(b.date)
               const formattedTime = formatTime12h(b.time)
               const isRoundTrip = b.tripType === 'round_trip' || b.subTripMode === 'round_trip'
+              const isLong =
+                b.tripType === 'long' ||
+                b.tripType === 'round_trip' ||
+                (Boolean(b.durationDays) && (b.durationDays || 1) > 1) ||
+                Boolean(b.ratePerDay && b.ratePerDay >= 1500)
+              const boardLabel = b.boardType === 't_board' ? 'T Board' : 'Own Board'
 
               return (
                 <div
@@ -139,21 +214,35 @@ export default function AllBookingsPage() {
                         <span className="truncate">{b.pickupArea}</span>
                         <span className="text-[#526353]">→</span>
                         <span className="truncate text-[#38483a]">
-                          {isRoundTrip ? 'Return' : b.dropoffArea}
+                          {isRoundTrip
+                            ? isLong && b.dropoffArea && b.dropoffArea !== 'Returns to pickup' && b.dropoffArea !== 'Return to pickup location'
+                              ? b.dropoffArea.includes('Return') ? b.dropoffArea : `${b.dropoffArea} (Return)`
+                              : 'Return to pickup'
+                            : b.dropoffArea}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#526353] mt-0.5 ml-5">
-                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: {b.id.slice(0, 8)}…
+                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: #{b.id}
                       </p>
                     </div>
 
-                    <div className="shrink-0 flex items-center gap-1">
-                      <StatusBadge status={b.status} />
+                    <div className="shrink-0 flex items-center gap-1 flex-wrap justify-end">
+                      <span className="badge text-[9px] bg-white/90 text-[#142216] border border-white/90 shadow-2xs font-bold">
+                        {boardLabel}
+                      </span>
+                      <span className="badge text-[9px] bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold">
+                        {isLong ? 'Long' : 'Local'}
+                      </span>
+                      <StatusBadge
+                        status={b.status}
+                        cancelledBy={b.cancelledBy}
+                        viewerRole="admin"
+                      />
                     </div>
                   </div>
 
-                  {/* Date, Time with AM/PM, and Trip Mode */}
-                  <div className="grid grid-cols-3 gap-2 text-xs text-[#526353] pt-1 border-t border-white/60">
+                  {/* Date, Time with AM/PM, Trip Mode and Car */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-[#526353] pt-1 border-t border-white/60">
                     <span className="flex items-center gap-1">
                       <Calendar size={11} className="text-[#6e806f]" />
                       <span>{formattedDate}</span>
@@ -162,9 +251,21 @@ export default function AllBookingsPage() {
                       <Clock size={11} className="text-[#84cc16]" />
                       <span>{formattedTime}</span>
                     </span>
+                    <span className="flex items-center gap-1 font-semibold text-[#142216]">
+                      {isRoundTrip ? <ArrowRightLeft size={11} className="text-[#84cc16]" /> : <Compass size={11} />}
+                      <span className="truncate">
+                        {isRoundTrip
+                          ? isLong
+                            ? `${b.durationDays || 1}days Round`
+                            : 'Local Round'
+                          : isLong
+                            ? 'Long One Way'
+                            : 'One Way'}
+                      </span>
+                    </span>
                     <span className="flex items-center gap-1 capitalize">
                       <Car size={11} className="text-[#6e806f]" />
-                      <span>{b.car?.name || b.carType}</span>
+                      <span className="truncate">{b.car?.name || b.carType}</span>
                     </span>
                   </div>
 
@@ -199,7 +300,7 @@ export default function AllBookingsPage() {
                   <div className="flex items-center justify-between pt-1">
                     <div>
                       <span className="text-[10px] text-[#6e806f] block">Total Fare</span>
-                      <span className="text-base font-extrabold font-editorial text-[#142216]">
+                      <span className="text-base font-extrabold text-[#142216]">
                         {PRICING.currency}{b.price}
                       </span>
                     </div>
@@ -241,7 +342,11 @@ export default function AllBookingsPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <StatusBadge status={selectedBooking.status} />
+                  <StatusBadge
+                    status={selectedBooking.status}
+                    cancelledBy={selectedBooking.cancelledBy}
+                    viewerRole="admin"
+                  />
                   <button
                     id="btn-close-admin-modal"
                     type="button"
@@ -273,10 +378,23 @@ export default function AllBookingsPage() {
                       <p className="text-sm font-bold text-[#142216]">{selectedBooking.pickupArea}</p>
                     </div>
                   </div>
+                  {(selectedBooking.subTripMode === 'round_trip' || selectedBooking.tripType === 'round_trip') &&
+                    (selectedBooking.tripType === 'long' || selectedBooking.tripType === 'round_trip' || (selectedBooking.durationDays && selectedBooking.durationDays > 1)) &&
+                    (selectedBooking.dropoffArea && selectedBooking.dropoffArea !== 'Returns to pickup' && selectedBooking.dropoffArea !== 'Return to pickup location') && (
+                      <div className="flex items-start gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 mt-1 shrink-0" />
+                        <div>
+                          <p className="text-[10px] text-[#526353]">Reaching Location (Destination)</p>
+                          <p className="text-sm font-bold text-[#142216]">
+                            {selectedBooking.drop?.address || selectedBooking.dropoffArea.replace(/\s*\(Return\)$/, '')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   <div className="flex items-start gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 mt-1 shrink-0" />
                     <div>
-                      <p className="text-[10px] text-[#526353]">Destination</p>
+                      <p className="text-[10px] text-[#526353]">Final Destination / Drop-off</p>
                       <p className="text-sm font-bold text-[#142216]">
                         {selectedBooking.subTripMode === 'round_trip' ||
                           selectedBooking.tripType === 'round_trip'
@@ -307,7 +425,9 @@ export default function AllBookingsPage() {
                   </span>
                   <p className="font-bold text-sm text-[#142216]">
                     {selectedBooking.subTripMode === 'round_trip' || selectedBooking.tripType === 'round_trip'
-                      ? `${selectedBooking.durationDays || 1} Days (Round Trip)`
+                      ? (selectedBooking.tripType === 'long' || selectedBooking.tripType === 'round_trip' || (selectedBooking.durationDays && selectedBooking.durationDays > 1))
+                        ? `${selectedBooking.durationDays || 1} Days (Round Trip)`
+                        : '12 Hours (Local Round Trip)'
                       : `${selectedBooking.durationHours || 2} Hours (One Way)`}
                   </p>
                 </div>
@@ -433,6 +553,53 @@ export default function AllBookingsPage() {
                 )}
               </div>
 
+              {/* Admin Driver Assignment Action */}
+              {(selectedBooking.status === 'open' || selectedBooking.status === 'expired') && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-300 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                      <UserCheck size={14} className="text-amber-700" />
+                      <span>Admin Driver Assignment</span>
+                    </span>
+                    <span className="badge bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[9px]">
+                      Admin Only
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#526353]">
+                    Manually assign an approved driver to this unfulfilled or expired booking.
+                  </p>
+                  <div className="flex gap-2 items-center pt-1">
+                    <select
+                      id="select-admin-assign-driver"
+                      value={assignDriverId}
+                      onChange={(e) => setAssignDriverId(e.target.value)}
+                      className="input-field text-xs flex-1 !min-h-0 !py-2 bg-white"
+                    >
+                      <option value="">Select an approved driver…</option>
+                      {approvedDrivers.map((d) => {
+                        const name = d.personal?.fullName || d.user?.name || 'Driver'
+                        const phone = d.user?.phone || 'No phone'
+                        const city = d.personal?.city || d.user?.city || 'Tamil Nadu'
+                        return (
+                          <option key={d.uid} value={d.uid}>
+                            {name} ({phone}) - {city}
+                          </option>
+                        )
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      id="btn-admin-assign-driver"
+                      disabled={!assignDriverId || isAssigning}
+                      onClick={handleAdminAssignDriver}
+                      className="btn-brand py-2 px-3 text-xs font-bold disabled:opacity-50 shrink-0 cursor-pointer"
+                    >
+                      {isAssigning ? 'Assigning…' : 'Assign Driver'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Financial & Fee Breakdown Card */}
               <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
                 <span className="font-bold text-[#142216] flex items-center gap-1.5">
@@ -448,11 +615,13 @@ export default function AllBookingsPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[#526353]">Platform Fees (App + Security + Convenience):</span>
-                    <span className="font-bold text-[#142216]">+₹97</span>
+                    <span className="font-bold text-[#142216]">
+                      +₹{selectedBooking.price > selectedBooking.driverPay ? selectedBooking.price - selectedBooking.driverPay : 67}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between border-t border-white/60 pt-1 text-xs">
                     <span className="font-bold text-[#142216]">Total Fare (Owner Price):</span>
-                    <span className="font-extrabold text-base font-editorial text-[#142216]">
+                    <span className="font-extrabold text-base text-[#142216]">
                       {PRICING.currency}{selectedBooking.price}
                     </span>
                   </div>
@@ -460,6 +629,14 @@ export default function AllBookingsPage() {
                     <p className="text-[10px] text-[#6e806f] pt-0.5">
                       Formula: {(selectedBooking.fareSummary as any).formula}
                     </p>
+                  )}
+                  {selectedBooking.paymentMethod && (
+                    <div className="pt-1.5 mt-1 border-t border-white/60 flex items-center justify-between text-emerald-900 font-semibold">
+                      <span>Payment Settlement:</span>
+                      <span className="badge badge-completed text-[10px]">
+                        {selectedBooking.paymentMethod === 'cash' ? '💵 Cash Collected' : '📱 UPI Received'} (₹{selectedBooking.collectedAmount || selectedBooking.driverPay})
+                      </span>
+                    </div>
                   )}
                 </div>
               </div>

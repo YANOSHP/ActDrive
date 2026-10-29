@@ -3,14 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { signOutSupabase } from '@/services/supabaseService'
 import { useAuthStore } from '@/store/authStore'
 import { useAuth } from '@/hooks/useAuth'
+import { useNotifications } from '@/hooks/useNotifications'
+import { NotificationsModal } from '@/components/common/NotificationsModal'
 import {
   ChevronLeft,
   LogOut,
   User,
   Settings,
-  Shield,
-  ChevronDown,
   FileText,
+  Bell,
 } from 'lucide-react'
 
 interface HeaderProps {
@@ -25,7 +26,9 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
   const navigate = useNavigate()
   const { userDoc } = useAuth()
   const { reset } = useAuthStore()
+  const { unreadCount } = useNotifications()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   // Close menu on outside click
@@ -68,34 +71,52 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
           <div className="w-10 h-10" />
         )}
 
-        <h1 className="flex-1 font-editorial font-bold text-center text-[#142216] text-xl tracking-wide leading-tight px-2 truncate">
+        <h1 className="flex-1 font-bold text-center text-[#142216] text-xl tracking-wide leading-tight px-2 truncate">
           {title}
         </h1>
 
-        {right ? (
-          right
-        ) : (
-          <div className="relative" ref={menuRef}>
-            {/* User Avatar Bubble with Dropdown Trigger */}
-            <button
-              id="btn-user-menu"
-              type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="liquid-bubble-btn !p-0.5 overflow-hidden border border-white/90 shadow-sm transition-transform active:scale-95"
-              aria-label="User Menu"
-            >
-              {userDoc?.avatarUrl ? (
-                <img
-                  src={userDoc.avatarUrl}
-                  alt={userDoc.name || 'User'}
-                  className="w-full h-full object-cover rounded-full"
-                />
-              ) : (
-                <div className="w-full h-full rounded-full bg-gradient-to-br from-[#daf83c] to-[#bde51b] flex items-center justify-center font-bold text-xs text-[#15220f]">
-                  {initial}
-                </div>
-              )}
-            </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Notification Bell with Realtime Unread Counter */}
+          <button
+            id="btn-header-notifications"
+            type="button"
+            onClick={() => setNotificationsOpen(true)}
+            className="liquid-bubble-btn relative"
+            aria-label="Notifications"
+            title="Notifications"
+          >
+            <Bell size={18} className="text-[#142216]" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#142216] text-[#daf83c] border-2 border-white text-[9px] font-black flex items-center justify-center shadow-xs animate-pulse">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+
+          {right ? (
+            right
+          ) : (
+            <div className="relative" ref={menuRef}>
+              {/* User Avatar Bubble with Dropdown Trigger */}
+              <button
+                id="btn-user-menu"
+                type="button"
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="liquid-bubble-btn !p-0.5 overflow-hidden border border-white/90 shadow-sm transition-transform active:scale-95"
+                aria-label="User Menu"
+              >
+                {userDoc?.avatarUrl ? (
+                  <img
+                    src={userDoc.avatarUrl}
+                    alt={userDoc.name || 'User'}
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                ) : (
+                  <div className="w-full h-full rounded-full bg-gradient-to-br from-[#daf83c] to-[#bde51b] flex items-center justify-center font-bold text-xs text-[#15220f]">
+                    {initial}
+                  </div>
+                )}
+              </button>
 
             {/* Glass Dropdown Menu */}
             {menuOpen && (
@@ -173,7 +194,14 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
             )}
           </div>
         )}
+        </div>
       </div>
+
+      <NotificationsModal
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+      />
     </header>
   )
 }
+

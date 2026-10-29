@@ -44,11 +44,11 @@ export default function RoleSelectPage() {
 
     const userRecord: UserDoc = {
       uid: user.uid,
-      name: user.displayName || (selected === 'driver' ? 'Demo Driver' : 'Demo Owner'),
+      name: user.displayName || '',
       phone: user.phoneNumber || user.phone || '',
       role: selected,
       roles: [selected],
-      city: 'Mumbai',
+      city: '',
       createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
     }
 
@@ -61,11 +61,11 @@ export default function RoleSelectPage() {
     }
 
     // Always update local session
-    const existing = localStorage.getItem('drivergo_mock_session')
+    const existing = localStorage.getItem('actdrive_mock_session')
     const parsed = existing ? JSON.parse(existing) : { user }
     parsed.user = user
     parsed.userDoc = userRecord
-    localStorage.setItem('drivergo_mock_session', JSON.stringify(parsed))
+    localStorage.setItem('actdrive_mock_session', JSON.stringify(parsed))
     useAuthStore.getState().setUserDoc(userRecord)
     setLoading(false)
   }
@@ -85,7 +85,7 @@ export default function RoleSelectPage() {
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
-          <h1 className="text-3xl font-editorial font-bold text-[#142216] text-center tracking-wide">{T.roleSelectTitle}</h1>
+          <h1 className="text-3xl font-bold text-[#142216] text-center tracking-wide">{T.roleSelectTitle}</h1>
           <p className="text-[#526353] text-xs text-center mt-1">{T.roleSelectSubtitle}</p>
         </div>
 

@@ -1,6 +1,6 @@
-# DriverGo — Professional Driver Booking PWA (Supabase Edition)
+# ActDrive — Professional Driver Booking PWA (Supabase Edition)
 
-DriverGo is a mobile-first Progressive Web Application (PWA) where car owners can book professional drivers for their personal vehicles, and approved drivers can accept and manage bookings in real time.
+ActDrive is a mobile-first Progressive Web Application (PWA) where car owners can book professional drivers for their personal vehicles, and approved drivers can accept and manage bookings in real time.
 
 ---
 
@@ -20,7 +20,7 @@ DriverGo is a mobile-first Progressive Web Application (PWA) where car owners ca
 
 ## 🔑 Demo & Test Logins
 
-DriverGo supports instant 1-click test logins as well as Supabase Phone OTP:
+ActDrive supports instant 1-click test logins as well as Supabase Phone OTP:
 
 | Role | Test Account | Description |
 | :--- | :--- | :--- |
@@ -34,7 +34,7 @@ DriverGo supports instant 1-click test logins as well as Supabase Phone OTP:
 
 ### 1. Create a Supabase Project
 1. Go to [Supabase](https://supabase.com/) and sign in to your dashboard.
-2. Click **New project**, enter your project name (e.g. `DriverGo`), set a database password, and select your region.
+2. Click **New project**, enter your project name (e.g. `ActDrive`), set a database password, and select your region.
 3. Click **Create new project**.
 
 ### 2. Apply Database Schema and RLS Policies

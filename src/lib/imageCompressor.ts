@@ -1,5 +1,5 @@
 /**
- * Image compressor and document file validator for DriverGo.
+ * Image compressor and document file validator for ActDrive.
  * Accepts JPG, PNG, WEBP, PDF up to 5MB.
  * Compresses images client-side before upload to speed up transfers and conserve storage.
  */

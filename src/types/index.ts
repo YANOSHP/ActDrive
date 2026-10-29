@@ -9,7 +9,16 @@ export type FieldValue = any
 
 export type UserRole = 'owner' | 'driver' | 'admin'
 
-export type BookingStatus = 'open' | 'booked' | 'started' | 'completed' | 'cancelled'
+export type BookingStatus =
+  | 'open'
+  | 'booked'
+  | 'started'
+  | 'completed'
+  | 'cancelled'
+  | 'cancel_requested'
+  | 'expired'
+
+export type BookingPriority = 'normal' | 'high' | 'urgent'
 
 export type TripType = 'local' | 'long' | 'one_way' | 'round_trip'
 
@@ -69,6 +78,67 @@ export interface FareBreakdownItem {
   selected?: boolean
 }
 
+export interface FareConfig {
+  localOwnDay: number
+  localTDay: number
+  longOwnDay: number
+  longTDay: number
+  nightCharge: number
+  nightStart: string
+  nightEnd: string
+  timezone: string
+  appFee: number
+  secureFee: number
+  convenienceFee: number
+}
+
+export interface FareSummary {
+  driverBase: number
+  nightAllowance: number
+  isNightPickup: boolean
+  billedDays: number
+  driverFare: number
+  driverPay: number
+  applicationFee: number
+  secureFee: number
+  convenienceFee: number
+  totalPayable: number
+  price: number
+  formula: string
+  isBoosted?: boolean
+  boostedAt?: string
+  driverAllowance?: number
+  baseFare?: number
+}
+
+export interface FareCalculationInput {
+  tripType: TripType
+  subTripMode?: 'one_way' | 'round_trip'
+  boardType?: BoardType
+  startDatetime: string | Date
+  endDatetime?: string | Date
+  estimatedEndDatetime?: string | Date
+  durationHours?: number
+  durationDays?: number
+  customConfig?: Partial<FareConfig>
+}
+
+export interface FareCalculationOutput {
+  driverBase: number
+  nightAllowance: number
+  isNightPickup: boolean
+  billedDays: number
+  driverFare: number
+  driverPay: number
+  applicationFee: number
+  secureFee: number
+  convenienceFee: number
+  totalPayable: number
+  price: number
+  formula: string
+  fareSummary: FareSummary
+}
+
 export interface FareCalculationResult {
   baseFare: number
   driverPay: number
@@ -85,7 +155,21 @@ export interface FareCalculationResult {
   items: FareBreakdownItem[]
 }
 
-export type CarType = 'hatchback' | 'sedan' | 'suv' | 'crossover' | 'mpv' | 'muv' | 'luxury' | 'coupe'
+export type CarType =
+  | 'micro'
+  | 'hatchback'
+  | 'crossover'
+  | 'sedan'
+  | 'coupe'
+  | 'coupe_suv'
+  | 'suv'
+  | 'off_roader'
+  | 'pickup'
+  | 'muv'
+  | 'wagon'
+  | 'van'
+  | 'mpv'
+  | 'luxury'
 
 export type FuelType = 'petrol' | 'diesel' | 'cng' | 'hybrid' | 'electric' | 'other'
 
@@ -153,6 +237,13 @@ export interface UserDoc {
   roles?: UserRole[]
   city: string
   state?: string
+  alsoServesCities?: string[]
+  currentCity?: string
+  currentCityUpdatedAt?: string
+  homeCityUpdatedAt?: string
+  whatsappOptIn?: boolean
+  smsOptIn?: boolean
+  sandboxJoined?: boolean
   fcmToken?: string
   savedCars?: SavedCar[]
   businessDetails?: {
@@ -216,6 +307,14 @@ export interface DriverDoc {
   online: boolean
   rating: number
   totalRides: number
+  city?: string
+  alsoServesCities?: string[]
+  currentCity?: string
+  currentCityUpdatedAt?: string
+  homeCityUpdatedAt?: string
+  whatsappOptIn?: boolean
+  smsOptIn?: boolean
+  sandboxJoined?: boolean
 
   // Legacy fields for backward compatibility
   licenceNumber?: string
@@ -284,6 +383,8 @@ export interface Booking {
   driverName: string | null
   driverPhone: string | null
   city: string
+  dropCity?: string
+  estimatedEndDatetime?: string
   state?: string
 
   // Trip details
@@ -328,12 +429,69 @@ export interface Booking {
   driverPay: number
   status: BookingStatus
 
+  // Priority & Cancellation flow
+  isUrgent?: boolean
+  priority?: BookingPriority
+  escalationLevel?: number
+  reopenedAt?: string
+  reopenedFromDriver?: string
+  excludedDriverIds?: string[]
+
+  // Cancellation attribution
+  cancelledBy?: 'owner' | 'driver' | 'admin' | null
+  cancelledById?: string | null
+  cancelledAt?: string | null
+  cancelReason?: string | null
+
   extensions?: TripExtension[]
   isExtended?: boolean
+
+  // Modifications by Owner
+  lastModifiedByOwnerAt?: string
+  lastModifiedChanges?: string[]
+
+  // Payment & Settlement
+  paymentMethod?: 'cash' | 'upi'
+  paymentStatus?: 'pending' | 'collected'
+  collectedAmount?: number
+  collectedAt?: string
+  paymentSettlement?: PaymentSettlement
 
   createdAt: Timestamp
   updatedAt: Timestamp
   rating?: number
+}
+
+export type CancelRequestStatus = 'pending' | 'approved' | 'rejected' | 'escalated' | 'expired'
+
+export interface CancelRequest {
+  id: string
+  bookingId: string
+  driverId: string
+  ownerId: string
+  reason: string
+  status: CancelRequestStatus
+  requestedAt: string
+  respondBy: string
+  decidedAt?: string | null
+  decidedBy?: string | null
+  createdAt: string
+
+  // Joined/decorated fields for convenient UI display
+  driverName?: string
+  driverPhone?: string
+  ownerName?: string
+  booking?: Booking
+}
+
+export interface PaymentSettlement {
+  method: 'cash' | 'upi'
+  amount: number
+  collectedAt: string
+  collectedByDriverId?: string
+  collectedByDriverName?: string
+  driverUpiId?: string
+  notes?: string
 }
 
 export interface BookingPrivate {
@@ -342,3 +500,95 @@ export interface BookingPrivate {
   ownerPhone: string
   landmark?: string
 }
+
+export type NotificationType =
+  | 'booking_created'
+  | 'driver_accepted'
+  | 'ride_started'
+  | 'ride_completed'
+  | 'ride_cancelled'
+  | 'urgent_booking'
+  | 'reopened_booking'
+  | 'cancel_requested'
+  | 'cancel_approved'
+  | 'cancel_rejected'
+  | 'driver_delay_alert'
+  | 'cancel_escalated'
+  | 'booking_updated'
+  | 'booking_expired'
+  | 'booking_escalated'
+  | 'high_priority_ride'
+  | 'booking_extended'
+  | 'system'
+
+export interface AppNotification {
+  id: string
+  userId: string // Specific user ID, 'all_drivers', or 'all_owners'
+  title: string
+  message: string
+  type: NotificationType
+  bookingId?: string
+  read: boolean
+  createdAt: string
+  data?: {
+    ownerId?: string
+    ownerName?: string
+    driverId?: string
+    driverName?: string
+    driverPhone?: string
+    pickupArea?: string
+    dropoffArea?: string
+    city?: string
+    price?: number
+    driverPay?: number
+    date?: string
+    time?: string
+  }
+}
+
+export interface City {
+  id: string
+  name: string
+  state: string
+  lat: number
+  lng: number
+  active: boolean
+}
+
+export interface CityPairDuration {
+  fromCity: string
+  toCity: string
+  minutes: number
+  km: number
+}
+
+export interface DriverCityChange {
+  id?: number
+  driverId: string
+  oldCity: string | null
+  newCity: string
+  changedAt: string
+  changedBy: string
+}
+
+export interface BookingNotification {
+  id?: number
+  bookingId: string
+  driverId: string
+  round: number // 1, 2, 3
+  channel: 'push' | 'whatsapp' | 'sms'
+  status: 'pending' | 'sent' | 'delivered' | 'failed' | 'skipped'
+  providerMessageId?: string | null
+  error?: string | null
+  createdAt?: string
+}
+
+export interface NotificationTemplate {
+  id: string
+  templateKey: string
+  channel: 'whatsapp' | 'sms' | 'push'
+  providerTemplateId?: string | null
+  contentTemplate: string
+  active: boolean
+}
+

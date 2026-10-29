@@ -13,8 +13,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'icons/*.png'],
       manifest: {
-        name: 'DriverGo — Book Your Driver',
-        short_name: 'DriverGo',
+        name: 'ActDrive — Book Your Driver',
+        short_name: 'ActDrive',
         description: 'Book a professional driver for your own car',
         theme_color: '#0f172a',
         background_color: '#0f172a',

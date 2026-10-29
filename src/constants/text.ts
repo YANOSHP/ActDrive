@@ -3,11 +3,11 @@
 
 export const T = {
   // App
-  appName: 'DriverGo',
+  appName: 'ActDrive',
   appTagline: 'Your driver, your car.',
 
   // Auth
-  loginTitle: 'Welcome to DriverGo',
+  loginTitle: 'Welcome to ActDrive',
   loginSubtitle: 'Enter your phone number to get started',
   phoneLabel: 'Phone Number',
   phonePlaceholder: '+91 98765 43210',
@@ -22,7 +22,7 @@ export const T = {
   seconds: 's',
 
   // Role selection
-  roleSelectTitle: 'How will you use DriverGo?',
+  roleSelectTitle: 'How will you use ActDrive?',
   roleSelectSubtitle: 'Choose your role',
   roleOwner: 'I need a Driver',
   roleOwnerDesc: 'Book a professional driver for my car',
@@ -180,12 +180,12 @@ export const T = {
   // Notifications (in-app)
   notifDriverAccepted: 'A driver has accepted your booking!',
   notifRideStarted: 'Your driver has started the ride.',
-  notifRideCompleted: 'Ride completed. Thank you for using DriverGo!',
+  notifRideCompleted: 'Ride completed. Thank you for using ActDrive!',
   notifDriverCancelled: 'Your driver cancelled. We are looking for another driver.',
   notifNewBooking: 'New ride available in your city!',
 
   // Install prompt
-  installPrompt: 'Add DriverGo to your home screen for the best experience.',
+  installPrompt: 'Add ActDrive to your home screen for the best experience.',
   installBtn: 'Install App',
   installLater: 'Not now',
 
@@ -220,19 +220,19 @@ export const T = {
   fareCalculation: 'Fare Summary',
 
   // Owner Obligations (Meals, Shelter & Return Transport)
-  driverMealsObligation: "Breakfast, lunch and dinner must be provided to the driver by the owner, at the owner's own cost.",
+  driverMealsObligation: "Breakfast, lunch and dinner must be provided to the driver by the owner.",
   driverShelterRecommendation: 'For trips longer than one day, please provide the driver with a shelter or a fresh-up area if possible.',
   driverShelterNoticeNote: 'Recommendation only — driver shelter is recommended for multi-day trips.',
-  mealsAcknowledgementCheckbox: 'I will provide breakfast, lunch and dinner to the driver at my own cost.',
+  mealsAcknowledgementCheckbox: 'I will provide breakfast, lunch and dinner to the driver.',
   mealsAcknowledgementError: 'Please acknowledge the meal obligation to continue.',
 
   // One-Way Driver Return Transport Obligation
   driverReturnTransportTitle: 'Driver Return Transport (One-Way)',
-  driverReturnTransportObligation: "On one-way trips, after the driver drops you at the drop location, the vehicle owner is responsible for booking or arranging the driver's return transport back to their home at the owner's own cost. This is NOT included in the driver fare.",
-  returnTransportCheckbox: "I understand that on a one-way trip, I am responsible for booking/arranging the driver's return transport from the drop location at my own cost (not included in the driver fare).",
+  driverReturnTransportObligation: "On one-way trips, after the driver drops you at the drop location, the vehicle owner is responsible for booking or arranging the driver's return transport back to their home. This is NOT included in the driver fare.",
+  returnTransportCheckbox: "I understand that on a one-way trip, I am responsible for booking/arranging the driver's return transport from the drop location at (not included in the driver fare).",
   returnTransportAcknowledgementError: "Please acknowledge the one-way return transport obligation to continue.",
 
   // Rates & Terms Page
   ratesAndTermsTitle: 'Rates & Terms',
-  ratesAndTermsSubtitle: 'Official DriverGo rate card, duty hours, and owner obligations',
+  ratesAndTermsSubtitle: 'Official ActDrive rate card, duty hours, and owner obligations',
 }

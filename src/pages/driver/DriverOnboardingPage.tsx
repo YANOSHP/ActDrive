@@ -13,6 +13,7 @@ import { validateDocumentFile, compressImageFile } from '@/lib/imageCompressor'
 import { Header } from '@/components/layout/Header'
 import { T } from '@/constants/text'
 import { CITIES } from '@/config/cities'
+import { DEFAULT_CITIES } from '@/lib/cityRoutes'
 import {
   DriverDoc,
   DocumentType,
@@ -81,12 +82,21 @@ export default function DriverOnboardingPage() {
     fullName: userDoc?.name || '',
     dob: '',
     address: '',
-    city: userDoc?.city || 'Mumbai',
-    state: 'Maharashtra',
+    city: userDoc?.city || 'coimbatore',
+    state: userDoc?.state || 'Tamil Nadu',
     pincode: '',
     emergencyName: '',
     emergencyPhone: '',
   })
+  const [alsoServesCities, setAlsoServesCities] = useState<string[]>(
+    driver?.alsoServesCities || userDoc?.alsoServesCities || []
+  )
+  const [whatsappOptIn, setWhatsappOptIn] = useState<boolean>(
+    driver?.whatsappOptIn ?? userDoc?.whatsappOptIn ?? true
+  )
+  const [smsOptIn, setSmsOptIn] = useState<boolean>(
+    driver?.smsOptIn ?? userDoc?.smsOptIn ?? true
+  )
 
   // Step 2: Identity (Aadhaar last 4 digits only! PAN)
   const [identity, setIdentity] = useState<DriverIdentityDetails>({
@@ -157,6 +167,10 @@ export default function DriverOnboardingPage() {
     try {
       await saveDriverDraft(user.uid, {
         currentStep: nextStep || step,
+        city: personal.city ? personal.city.toLowerCase().trim() : undefined,
+        alsoServesCities,
+        whatsappOptIn,
+        smsOptIn,
         personal,
         identity: {
           aadhaarLast4: identity.aadhaarLast4.slice(-4),
@@ -282,6 +296,10 @@ export default function DriverOnboardingPage() {
     }
     if (!personal.address.trim()) {
       toast.error('Please enter your residential address')
+      return false
+    }
+    if (!personal.city || !personal.city.trim()) {
+      toast.error('Registered home city is required to proceed with verification')
       return false
     }
     if (!personal.pincode || !/^[1-9][0-9]{5}$/.test(personal.pincode.trim())) {
@@ -451,6 +469,10 @@ export default function DriverOnboardingPage() {
 
     try {
       await submitDriverApplication(user.uid, {
+        city: personal.city.toLowerCase().trim(),
+        alsoServesCities,
+        whatsappOptIn,
+        smsOptIn,
         personal,
         identity: {
           aadhaarLast4: identity.aadhaarLast4.slice(-4),
@@ -469,6 +491,14 @@ export default function DriverOnboardingPage() {
         dpdpConsentGiven: true,
         dpdpConsentTimestamp: new Date().toISOString(),
         currentStep: TOTAL_STEPS,
+      })
+
+      await updateSupabaseUserProfile(user.uid, {
+        city: personal.city.toLowerCase().trim(),
+        state: personal.state,
+        alsoServesCities,
+        whatsappOptIn,
+        smsOptIn,
       })
 
       toast.success('Application submitted successfully! Our team is reviewing your documents.')
@@ -598,16 +628,19 @@ export default function DriverOnboardingPage() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="input-label ml-1">City</label>
+                    <label className="input-label ml-1">Home City *</label>
                     <div className="liquid-capsule-input">
                       <select
-                        className="liquid-inner-input cursor-pointer"
+                        id="select-driver-home-city"
+                        className="liquid-inner-input cursor-pointer capitalize"
                         value={personal.city}
                         onChange={(e) => setPersonal({ ...personal, city: e.target.value })}
+                        required
                       >
-                        {CITIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
+                        <option value="">Select Home City...</option>
+                        {DEFAULT_CITIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
                           </option>
                         ))}
                       </select>
@@ -620,12 +653,68 @@ export default function DriverOnboardingPage() {
                       <input
                         type="text"
                         className="liquid-inner-input"
-                        value={personal.state}
+                        value={personal.state || 'Tamil Nadu'}
                         onChange={(e) => setPersonal({ ...personal, state: e.target.value })}
                         required
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Also Serves Cities (Optional Multi-Select) */}
+                <div>
+                  <label className="input-label ml-1">Also Serves Cities (Optional)</label>
+                  <p className="text-[11px] text-[#526353] mb-1.5 ml-1">
+                    Select additional nearby cities where you are regularly available for rides
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 p-2 bg-white/70 border border-gray-200 rounded-2xl max-h-36 overflow-y-auto">
+                    {DEFAULT_CITIES.filter((c) => c.id !== personal.city.toLowerCase()).map((c) => {
+                      const isChecked = alsoServesCities.includes(c.id)
+                      return (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-1.5 text-xs p-1.5 rounded-lg hover:bg-gray-100/70 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setAlsoServesCities([...alsoServesCities, c.id])
+                              } else {
+                                setAlsoServesCities(alsoServesCities.filter((id) => id !== c.id))
+                              }
+                            }}
+                            className="rounded text-[#15220f] focus:ring-0"
+                          />
+                          <span className="truncate">{c.name}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* WhatsApp & SMS Notifications Consent */}
+                <div className="p-3 bg-white/80 border border-gray-200/80 rounded-2xl space-y-2">
+                  <p className="text-xs font-bold text-[#142216]">Dispatch Notifications Consent</p>
+                  <label className="flex items-start gap-2 text-xs text-[#526353] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={whatsappOptIn}
+                      onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                      className="mt-0.5 rounded text-[#15220f]"
+                    />
+                    <span>Receive instant new ride alerts via WhatsApp</span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs text-[#526353] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={smsOptIn}
+                      onChange={(e) => setSmsOptIn(e.target.checked)}
+                      className="mt-0.5 rounded text-[#15220f]"
+                    />
+                    <span>Receive SMS backup alerts when offline</span>
+                  </label>
                 </div>
 
                 <div>
@@ -941,14 +1030,12 @@ export default function DriverOnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setHasVehicle(!hasVehicle)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                    hasVehicle ? 'bg-[#84cc16]' : 'bg-slate-300'
-                  }`}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${hasVehicle ? 'bg-[#84cc16]' : 'bg-slate-300'
+                    }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      hasVehicle ? 'translate-x-5' : 'translate-x-0'
-                    }`}
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${hasVehicle ? 'translate-x-5' : 'translate-x-0'
+                      }`}
                   />
                 </button>
               </div>
@@ -1075,22 +1162,20 @@ export default function DriverOnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setPayout({ ...payout, payoutType: 'bank' })}
-                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                    payout.payoutType === 'bank'
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${payout.payoutType === 'bank'
                       ? 'bg-[#daf83c] text-[#15220f] shadow-sm'
                       : 'text-[#526353]'
-                  }`}
+                    }`}
                 >
                   Bank Account
                 </button>
                 <button
                   type="button"
                   onClick={() => setPayout({ ...payout, payoutType: 'upi' })}
-                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                    payout.payoutType === 'upi'
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${payout.payoutType === 'upi'
                       ? 'bg-[#daf83c] text-[#15220f] shadow-sm'
                       : 'text-[#526353]'
-                  }`}
+                    }`}
                 >
                   UPI ID
                 </button>
@@ -1247,7 +1332,7 @@ export default function DriverOnboardingPage() {
                     Digital Personal Data Protection Act, 2023 Consent
                   </h4>
                   <p className="text-[11px] text-[#3f6212] leading-relaxed mb-3">
-                    By submitting this application, I explicitly consent to DriverGo verifying my identity, licence credentials, and background records for platform safety and insurance purposes. My data will be encrypted and stored in compliance with applicable Indian privacy laws.
+                    By submitting this application, I explicitly consent to ActDrive verifying my identity, licence credentials, and background records for platform safety and insurance purposes. My data will be encrypted and stored in compliance with applicable Indian privacy laws.
                   </p>
 
                   <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#142216]">

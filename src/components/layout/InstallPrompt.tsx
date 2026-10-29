@@ -12,7 +12,7 @@ export function InstallPrompt() {
   const [isIOS, setIsIOS] = useState(false)
 
   useEffect(() => {
-    const dismissed = localStorage.getItem('drivergo_install_dismissed')
+    const dismissed = localStorage.getItem('actdrive_install_dismissed')
     if (dismissed && Date.now() - Number(dismissed) < 86400000 * 3) {
       return
     }
@@ -53,7 +53,7 @@ export function InstallPrompt() {
 
   const handleDismiss = () => {
     setShowPrompt(false)
-    localStorage.setItem('drivergo_install_dismissed', String(Date.now()))
+    localStorage.setItem('actdrive_install_dismissed', String(Date.now()))
   }
 
   if (!showPrompt) return null
@@ -66,7 +66,7 @@ export function InstallPrompt() {
             <Download className="w-4 h-4 text-[#2b3e02]" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-bold text-[#142216] truncate">Install DriverGo App</p>
+            <p className="text-xs font-bold text-[#142216] truncate">Install ActDrive App</p>
             <p className="text-[11px] text-[#526353] truncate">
               {isIOS ? 'Tap Share and "Add to Home Screen"' : 'Instant access & live ride updates'}
             </p>

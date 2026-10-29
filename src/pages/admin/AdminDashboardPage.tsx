@@ -2,28 +2,30 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { usePendingDrivers } from '@/hooks/useDrivers'
 import { useAllBookings } from '@/hooks/useBookings'
+import { useEscalatedCancelRequests } from '@/hooks/useCancelRequests'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
-import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt } from 'lucide-react'
+import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt, AlertTriangle } from 'lucide-react'
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate()
   const { userDoc } = useAuth()
   const { drivers: pendingDrivers } = usePendingDrivers()
   const { bookings } = useAllBookings()
+  const { escalatedCount } = useEscalatedCancelRequests()
 
   const stats = [
     { label: 'Total Bookings', value: bookings.length, icon: <BookOpen size={18} />, tag: 'All' },
     { label: 'Pending Drivers', value: pendingDrivers.length, icon: <AlertCircle size={18} />, tag: 'Review' },
     { label: 'Completed Rides', value: bookings.filter(b => b.status === 'completed').length, icon: <CheckCircle2 size={18} />, tag: 'Success' },
-    { label: 'Active Bookings', value: bookings.filter(b => ['open','booked','started'].includes(b.status)).length, icon: <TrendingUp size={18} />, tag: 'Live' },
+    { label: 'Active Bookings', value: bookings.filter(b => ['open', 'booked', 'started'].includes(b.status)).length, icon: <TrendingUp size={18} />, tag: 'Live' },
   ]
 
   return (
     <div className="page">
       <Header title={T.adminDashboard} showLogout />
-      
+
       <div className="page-content px-4 py-3">
         {/* Admin Header */}
         <div className="glass !p-4 mb-4">
@@ -47,7 +49,7 @@ export default function AdminDashboardPage() {
                   {s.tag}
                 </span>
               </div>
-              <p className="text-2xl font-extrabold font-editorial text-[#142216]">{s.value}</p>
+              <p className="text-2xl font-extrabold text-[#142216]">{s.value}</p>
               <p className="text-[11px] font-semibold text-[#526353] mt-0.5">{s.label}</p>
             </div>
           ))}
@@ -63,6 +65,13 @@ export default function AdminDashboardPage() {
 
         <div className="space-y-2.5">
           {[
+            {
+              label: 'Escalated Cancellations',
+              count: `${escalatedCount} Pending Action`,
+              path: '/admin/cancellations',
+              icon: <AlertTriangle size={18} className={escalatedCount > 0 ? 'text-amber-700 animate-pulse' : ''} />,
+              urgent: escalatedCount > 0,
+            },
             {
               label: T.pendingDrivers,
               count: pendingDrivers.length,

@@ -38,7 +38,7 @@ export default function RatesAndTermsPage() {
               <FileText size={22} />
             </div>
             <div className="flex-1">
-              <h2 className="font-editorial text-2xl font-bold text-[#142216] leading-tight">
+              <h2 className="text-2xl font-bold text-[#142216] leading-tight">
                 {T.ratesAndTermsTitle}
               </h2>
               <p className="text-xs text-[#526353] mt-1 leading-relaxed">
@@ -84,13 +84,13 @@ export default function RatesAndTermsPage() {
                     <p className="font-bold text-[#142216]">Local Trip</p>
                     <p className="text-[10px] text-[#526353]">Inside city (1 to 12 hrs)</p>
                   </td>
-                  <td className="py-3 px-3 text-right font-editorial font-bold text-base text-[#142216]">
+                  <td className="py-3 px-3 text-right font-bold text-base text-[#142216]">
                     ₹{rates.local.own}
                     <span className="block text-[10px] font-sans font-normal text-[#526353]">
                       / 12h duty day
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-right font-editorial font-bold text-base text-[#142216]">
+                  <td className="py-3 px-3 text-right font-bold text-base text-[#142216]">
                     ₹{rates.local.t}
                     <span className="block text-[10px] font-sans font-normal text-[#526353]">
                       / 12h duty day
@@ -102,13 +102,13 @@ export default function RatesAndTermsPage() {
                     <p className="font-bold text-[#142216]">Long Trip</p>
                     <p className="text-[10px] text-[#526353]">Outstation duty</p>
                   </td>
-                  <td className="py-3 px-3 text-right font-editorial font-bold text-base text-[#142216]">
+                  <td className="py-3 px-3 text-right font-bold text-base text-[#142216]">
                     ₹{rates.long.own}
                     <span className="block text-[10px] font-sans font-normal text-[#526353]">
                       / 12h duty day
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-right font-editorial font-bold text-base text-[#142216]">
+                  <td className="py-3 px-3 text-right font-bold text-base text-[#142216]">
                     ₹{rates.long.t}
                     <span className="block text-[10px] font-sans font-normal text-[#526353]">
                       / 12h duty day
@@ -125,7 +125,7 @@ export default function RatesAndTermsPage() {
               <li><strong>Local One Way:</strong> Prorated by hours (₹{rates.local.own} ÷ 12 × hours driven, approx. ₹{Math.round(rates.local.own / 12)}/hr).</li>
               <li><strong>Long Trip One Way:</strong> Prorated by hours (Default rate ÷ 12 × hours driven).</li>
               <li><strong>Long Trip Round Trip:</strong> Standard rate per day × duration in days.</li>
-              <li><strong>Platform Fees:</strong> ₹49 Application fee + ₹29 Secure fee + ₹19 Convenience fee = ₹97 total.</li>
+              <li><strong>Platform Fees:</strong> ₹39 ActDrive fee + ₹19 Secure fee + ₹9 Convenience fee = ₹67 total.</li>
               <li><strong>One-Way Return Travel:</strong> Driver return transport is <em>not included in the fare</em>. The owner must arrange or book the driver's return travel from the drop location at the owner's expense.</li>
             </ul>
           </div>

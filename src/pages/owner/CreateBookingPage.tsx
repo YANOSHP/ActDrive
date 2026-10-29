@@ -14,7 +14,15 @@ import {
   getCitiesForState,
   findStateForCity,
 } from '@/data/indiaLocations'
-import { VEHICLE_BODY_TYPES } from '@/constants/vehicleBodyTypes'
+import {
+  VEHICLE_BODY_TYPES,
+  CAR_MODEL_SUGGESTIONS_BY_TYPE,
+  ALL_CAR_MODEL_SUGGESTIONS,
+} from '@/constants/vehicleBodyTypes'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { urgentBookingSchema, UrgentBookingInput } from '@/lib/bookingValidation'
 import toast from 'react-hot-toast'
 import {
   TripType,
@@ -27,6 +35,13 @@ import {
 } from '@/types'
 import { requestNotificationPermission } from '@/lib/fcm'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import { computeBookingPriority } from '@/lib/bookingPriority'
+import {
+  resolveNearestCity,
+  calculateEstimatedEndDatetime,
+  DEFAULT_CITIES,
+} from '@/lib/cityRoutes'
+import { computeFare, FIXED_PLATFORM_FEES } from '@/lib/fareEngine'
 import {
   Calendar,
   Clock,
@@ -45,6 +60,7 @@ import {
   Navigation,
   RotateCcw,
   Bus,
+  Moon,
 } from 'lucide-react'
 
 const FUEL_TYPES: { type: FuelType; label: string }[] = [
@@ -59,19 +75,6 @@ const FUEL_TYPES: { type: FuelType; label: string }[] = [
 const TRANSMISSIONS: { type: Transmission; label: string }[] = [
   { type: 'manual', label: 'Manual' },
   { type: 'automatic', label: 'Automatic' },
-]
-
-const CAR_MODEL_SUGGESTIONS = [
-  'Suzuki - Swift',
-  'Hyundai - Creta',
-  'Honda - City',
-  'Tata - Nexon',
-  'Toyota - Innova',
-  'Mahindra - Scorpio',
-  'Mahindra - Thar',
-  'Suzuki - Baleno',
-  'Kia - Seltos',
-  'Toyota - Fortuner',
 ]
 
 const HOURS_LIST = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -105,6 +108,15 @@ export default function CreateBookingPage() {
   const initialBoard = (searchParams.get('boardType') as BoardType) || 'own'
   const [boardType, setBoardType] = useState<BoardType>(initialBoard)
 
+  // React Hook Form + Zod for Urgent Booking toggle
+  const { register, watch } = useForm<z.input<typeof urgentBookingSchema>, any, UrgentBookingInput>({
+    resolver: zodResolver(urgentBookingSchema),
+    defaultValues: {
+      is_urgent: false,
+    },
+  })
+  const isUrgent = watch('is_urgent')
+
   // 6. Rates from configuration
   const { rates } = useRates()
   const ownBoardLongRate = rates.long.own || 1500
@@ -112,55 +124,13 @@ export default function CreateBookingPage() {
   const ownBoardLocalRate = rates.local.own || 1300
   const tBoardLocalRate = rates.local.t || 1000
 
-  // Board Type is shown for Long trips & for Local Round Trip (Local One Way uses prorated 1300/12*hr)
-  const shouldShowBoardType = mainTripType === 'long' || subTripMode === 'round_trip'
-
-  const activeDailyRate =
-    mainTripType === 'local'
-      ? (boardType === 'own' ? ownBoardLocalRate : tBoardLocalRate)
-      : (boardType === 'own' ? ownBoardLongRate : tBoardLongRate)
-
-  // Effective days: Long Round Trip uses durationDays; Local and One Way are 1 day
-  const effectiveDays =
-    mainTripType === 'long' && subTripMode === 'round_trip' ? durationDays : 1
-
-  // 7. Pricing Calculation Engine
-  // - Local One Way: ₹1300 / 12h * hrs (1 to 12 hrs)
-  // - Long One Way: prorated = default price / 12 * hours
-  // - Local Round Trip: standard 1-day duty rate (no days selector)
-  // - Long Round Trip: daily rate * durationDays
-  let driverFare = 0
-  let driverFareFormula = ''
-
-  if (subTripMode === 'one_way') {
-    if (mainTripType === 'local') {
-      const baseDailyRate = ownBoardLocalRate || 1300
-      driverFare = Math.round((baseDailyRate / 12) * tripHours)
-      driverFareFormula = `₹${baseDailyRate}/12h × ${tripHours} hr${tripHours > 1 ? 's' : ''}`
-    } else {
-      driverFare = Math.round((activeDailyRate / 12) * tripHours)
-      driverFareFormula = `₹${activeDailyRate} / 12h × ${tripHours} hr${tripHours > 1 ? 's' : ''}`
-    }
-  } else if (mainTripType === 'local') {
-    // Local Round Trip: single day 12h duty
-    driverFare = activeDailyRate
-    driverFareFormula = `₹${activeDailyRate} (12h duty day)`
-  } else {
-    // Long Round Trip: multi-day duty
-    driverFare = activeDailyRate * durationDays
-    driverFareFormula = `₹${activeDailyRate}/day × ${durationDays} day${durationDays > 1 ? 's' : ''}`
-  }
-
-  // Exactly three fixed fees: 49 / 29 / 19 = 97
-  const applicationFee = 49
-  const secureFee = 29
-  const convenienceFee = 19
-  const fixedFeesTotal = applicationFee + secureFee + convenienceFee // 97
-  const totalPayable = driverFare + fixedFeesTotal
+  // Board Type applies to all trip types (Own Board vs T Board)
+  const shouldShowBoardType = true
 
   // 8. All-India State and Dependent City Dropdowns (Start with empty placeholders)
   const [selectedState, setSelectedState] = useState<string>('')
   const [selectedCity, setSelectedCity] = useState<string>('')
+  const [dropCity, setDropCity] = useState<string>('')
 
   const cityOptions = useMemo(() => {
     if (!selectedState) return []
@@ -187,10 +157,26 @@ export default function CreateBookingPage() {
     landmark: '',
   })
 
+  // Auto-resolve destination city for One-Way trips when drop location changes
+  useEffect(() => {
+    if (subTripMode === 'one_way' && dropLoc?.lat && dropLoc?.lng) {
+      const nearest = resolveNearestCity(dropLoc.lat, dropLoc.lng, DEFAULT_CITIES, 40)
+      if (nearest) {
+        setDropCity(nearest.id)
+      }
+    }
+  }, [subTripMode, dropLoc?.lat, dropLoc?.lng])
+
   // 10. Dates & Times Schedule
   const today = new Date().toISOString().split('T')[0]
   const [startDate, setStartDate] = useState(today)
-  const [startTime, setStartTime] = useState('09:00')
+  const [startTime, setStartTime] = useState(() => {
+    const d = new Date()
+    d.setMinutes(d.getMinutes() + 60)
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = d.getMinutes() < 30 ? '30' : '00'
+    return `${hh}:${mm}`
+  })
 
   const calculateReturnDate = (start: string, days: number) => {
     const d = new Date(start)
@@ -207,9 +193,72 @@ export default function CreateBookingPage() {
     }
   }, [startDate, durationDays, subTripMode])
 
+  const startIso = `${startDate}T${startTime}`
+  const endIso =
+    mainTripType === 'long' && subTripMode === 'round_trip'
+      ? `${returnDate}T${returnTime}`
+      : startIso
+
+  const effectiveDropCity =
+    mainTripType === 'long'
+      ? (dropCity || selectedCity || 'coimbatore').toLowerCase().trim()
+      : (selectedCity || 'coimbatore').toLowerCase().trim()
+
+  const recordedTripType: TripType =
+    subTripMode === 'round_trip'
+      ? mainTripType === 'long'
+        ? 'round_trip'
+        : 'local'
+      : mainTripType === 'long'
+        ? 'long'
+        : 'one_way'
+
+  const estimatedEndIso = useMemo(() => {
+    return calculateEstimatedEndDatetime({
+      tripType: recordedTripType,
+      subTripMode,
+      city: (selectedCity || 'coimbatore').toLowerCase().trim(),
+      dropCity: effectiveDropCity,
+      startDatetime: startIso,
+      endDatetime: endIso,
+      durationHours: subTripMode === 'round_trip' ? durationDays * 12 : tripHours,
+      durationDays,
+    })
+  }, [recordedTripType, subTripMode, selectedCity, effectiveDropCity, startIso, endIso, durationDays, tripHours])
+
+  const computedFare = useMemo(() => {
+    return computeFare({
+      tripType: mainTripType,
+      subTripMode,
+      boardType,
+      startDatetime: startIso,
+      endDatetime: mainTripType === 'long' && subTripMode === 'round_trip' ? endIso : undefined,
+      estimatedEndDatetime: subTripMode === 'one_way' ? estimatedEndIso : undefined,
+      durationHours: tripHours,
+      durationDays,
+    })
+  }, [mainTripType, subTripMode, boardType, startIso, endIso, estimatedEndIso, tripHours, durationDays])
+
+  const driverFare = computedFare.driverFare
+  const driverBase = computedFare.driverBase
+  const nightAllowance = computedFare.nightAllowance
+  const isNightPickup = computedFare.isNightPickup
+  const billedDays = computedFare.billedDays
+  const driverFareFormula = computedFare.formula
+  const applicationFee = computedFare.applicationFee
+  const secureFee = computedFare.secureFee
+  const convenienceFee = computedFare.convenienceFee
+  const fixedFeesTotal = applicationFee + secureFee + convenienceFee
+  const totalPayable = computedFare.totalPayable
+  const effectiveDays = billedDays
+  const activeDailyRate =
+    mainTripType === 'local'
+      ? (boardType === 'own' ? ownBoardLocalRate : tBoardLocalRate)
+      : (boardType === 'own' ? ownBoardLongRate : tBoardLongRate)
+
   // 11. Car Details with Car Images
   const [carType, setCarType] = useState<CarType>('sedan')
-  const [carName, setCarName] = useState('City')
+  const [carName, setCarName] = useState('')
   const [fuelType, setFuelType] = useState<FuelType>('petrol')
   const [transmission, setTransmission] = useState<Transmission>('manual')
   const [saveThisCar, setSaveThisCar] = useState(true)
@@ -250,7 +299,13 @@ export default function CreateBookingPage() {
   const isPickupValid = Boolean(pickupLoc && pickupLoc.address.trim().length > 2)
   const isDropValid =
     subTripMode === 'round_trip'
-      ? true
+      ? mainTripType === 'long'
+        ? Boolean(
+          dropLoc &&
+          dropLoc.address.trim().length > 2 &&
+          pickupLoc.address.trim().toLowerCase() !== dropLoc.address.trim().toLowerCase()
+        )
+        : true
       : Boolean(
         dropLoc &&
         dropLoc.address.trim().length > 2 &&
@@ -284,8 +339,19 @@ export default function CreateBookingPage() {
       return
     }
 
+    const selectedPickup = new Date(`${startDate}T${startTime}`)
+    if (!isNaN(selectedPickup.getTime()) && selectedPickup.getTime() <= Date.now()) {
+      toast.error('Scheduled pickup time cannot be in the past. Please select a future time.')
+      return
+    }
+
     if (subTripMode === 'one_way' && !isDropValid) {
       toast.error('Please enter a valid drop-off address distinct from pickup')
+      return
+    }
+
+    if (subTripMode === 'round_trip' && mainTripType === 'long' && !isDropValid) {
+      toast.error('Please enter where you are traveling to (reaching location)')
       return
     }
 
@@ -325,26 +391,17 @@ export default function CreateBookingPage() {
       const pickupArea = pickupLoc.address.split(',')[0]?.trim() || pickupLoc.address
       const dropoffArea =
         subTripMode === 'round_trip'
-          ? 'Returns to pickup'
+          ? mainTripType === 'long' && dropLoc?.address
+            ? `${dropLoc.address.split(',')[0]?.trim() || dropLoc.address} (Return)`
+            : 'Returns to pickup'
           : dropLoc?.address.split(',')[0]?.trim() || dropLoc?.address || 'Destination'
 
-      const effectiveDrop = subTripMode === 'round_trip' ? pickupLoc : dropLoc
-      const startIso = `${startDate}T${startTime}`
-      const endIso =
-        mainTripType === 'long' && subTripMode === 'round_trip'
-          ? `${returnDate}T${returnTime}`
-          : startIso
-
-      // Map trip type for backward compatibility
-      const recordedTripType: TripType =
+      const effectiveDrop =
         subTripMode === 'round_trip'
-          ? mainTripType === 'long'
-            ? 'round_trip'
-            : 'local'
-          : mainTripType === 'long'
-            ? 'long'
-            : 'one_way'
-
+          ? mainTripType === 'long' && dropLoc
+            ? dropLoc
+            : pickupLoc
+          : dropLoc
       await createBooking(
         {
           ownerId: user.uid,
@@ -355,7 +412,7 @@ export default function CreateBookingPage() {
 
           tripType: recordedTripType,
           subTripMode: subTripMode,
-          ...(shouldShowBoardType ? { boardType } : {}),
+          boardType,
           days: effectiveDays,
           durationDays: effectiveDays,
           durationHours:
@@ -368,14 +425,7 @@ export default function CreateBookingPage() {
           price: totalPayable,
           driverPay: driverFare,
 
-          fareSummary: {
-            driverFare,
-            applicationFee,
-            secureFee,
-            convenienceFee,
-            totalPayable,
-            formula: driverFareFormula,
-          } as any,
+          fareSummary: computedFare.fareSummary as any,
 
           mealsAcknowledged: true,
           ...(subTripMode === 'one_way' ? { returnTransportAcknowledged: true } : {}),
@@ -386,6 +436,7 @@ export default function CreateBookingPage() {
 
           startDatetime: startIso,
           endDatetime: endIso,
+          estimatedEndDatetime: estimatedEndIso,
           date: startDate,
           time: startTime,
 
@@ -404,11 +455,25 @@ export default function CreateBookingPage() {
           notes: notes.trim(),
           status: 'open',
           city: selectedCity,
+          dropCity: effectiveDropCity,
           state: selectedState,
+          isUrgent: Boolean(isUrgent),
+          priority: computeBookingPriority({
+            status: 'open',
+            date: startDate,
+            time: startTime,
+            startDatetime: startIso,
+            isUrgent: Boolean(isUrgent),
+          }),
         },
         {
           pickupAddress: pickupLoc.address,
-          dropoffAddress: subTripMode === 'round_trip' ? pickupLoc.address : dropLoc?.address || '',
+          dropoffAddress:
+            subTripMode === 'round_trip'
+              ? mainTripType === 'long' && dropLoc?.address
+                ? `Destination: ${dropLoc.address} (Returns to ${pickupLoc.address})`
+                : `Return to: ${pickupLoc.address}`
+              : dropLoc?.address || pickupLoc.address,
           ownerPhone: userDoc.phone || '',
           landmark: pickupLoc.landmark || '',
         }
@@ -664,7 +729,7 @@ export default function CreateBookingPage() {
                   {boardType === 'own' && (
                     <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
                       <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
-                      <span className="font-editorial font-bold text-xs text-[#142216]">
+                      <span className="font-bold text-xs text-[#142216]">
                         {subTripMode === 'one_way'
                           ? `₹${ownBoardLongRate} / 12h (₹${driverFare} for ${tripHours}h)`
                           : `₹${mainTripType === 'local' ? ownBoardLocalRate : ownBoardLongRate}/day`}
@@ -695,7 +760,7 @@ export default function CreateBookingPage() {
                   {boardType === 't_board' && (
                     <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
                       <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
-                      <span className="font-editorial font-bold text-xs text-[#142216]">
+                      <span className="font-bold text-xs text-[#142216]">
                         {subTripMode === 'one_way'
                           ? `₹${tBoardLongRate} / 12h (₹${driverFare} for ${tripHours}h)`
                           : `₹${mainTripType === 'local' ? tBoardLocalRate : tBoardLongRate}/day`}
@@ -763,21 +828,73 @@ export default function CreateBookingPage() {
               onChange={setPickupLoc}
               placeholder="Search pickup address or tap map…"
               color="brand"
-              routeDestination={subTripMode === 'one_way' ? dropLoc : null}
+              routeDestination={subTripMode === 'one_way' || mainTripType === 'long' ? dropLoc : null}
             />
 
-            {/* Drop-off is shown ONLY for One Way */}
+            {/* Drop-off for One Way OR Reaching Location for Long Round Trip */}
             {subTripMode === 'one_way' ? (
-              <MapLocationPicker
-                label="Drop-off Destination *"
-                location={dropLoc}
-                onChange={setDropLoc}
-                placeholder="Search drop-off address or tap map…"
-                color="rose"
-                routeDestination={pickupLoc}
-              />
+              <div className="space-y-3">
+                <MapLocationPicker
+                  label="Drop-off Destination *"
+                  location={dropLoc}
+                  onChange={setDropLoc}
+                  placeholder="Search drop-off address or tap map…"
+                  color="rose"
+                  routeDestination={pickupLoc}
+                />
+                <div>
+                  <SearchableSelect
+                    id="select-drop-city"
+                    label="Destination City / Town *"
+                    placeholder="Select or auto-detected destination city…"
+                    options={DEFAULT_CITIES.map((c) => c.name)}
+                    value={
+                      DEFAULT_CITIES.find(
+                        (c) => c.id.toLowerCase() === dropCity.toLowerCase()
+                      )?.name || dropCity
+                    }
+                    onChange={(val) => {
+                      const found = DEFAULT_CITIES.find(
+                        (c) => c.name.toLowerCase() === val.toLowerCase()
+                      )
+                      setDropCity(found ? found.id : val.toLowerCase())
+                    }}
+                    required
+                  />
+                  {dropCity && (
+                    <p className="text-[11px] text-[#526353] mt-1 pl-1">
+                      Matched route city: <span className="font-bold text-[#142216] capitalize">{dropCity}</span> (used for accurate travel time & driver matching)
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : mainTripType === 'long' ? (
+              <div className="space-y-3">
+                <MapLocationPicker
+                  label="Reaching Location (Destination) *"
+                  location={dropLoc}
+                  onChange={setDropLoc}
+                  placeholder="Search where you are traveling to or tap map…"
+                  color="rose"
+                  routeDestination={pickupLoc}
+                />
+                <div className="liquid-capsule-input !bg-white/60 !border-dashed">
+                  <div className="liquid-icon-bubble">
+                    <RotateCcw size={16} className="text-[#2b3e02]" />
+                  </div>
+                  <div className="flex-1 min-w-0 py-1">
+                    <p className="text-xs font-bold text-[#142216]">
+                      Final Return: Returns to Pickup Location
+                    </p>
+                    <p className="text-[11px] text-[#526353]">
+                      Driver travels with you to the destination and brings you & your vehicle back to starting point.
+                    </p>
+                  </div>
+                  <span className="badge badge-completed text-[9px]">Auto Included</span>
+                </div>
+              </div>
             ) : (
-              /* Round Trip: auto-returns to pickup banner */
+              /* Local Round Trip: auto-returns to pickup banner */
               <div className="liquid-capsule-input !bg-white/60 !border-dashed">
                 <div className="liquid-icon-bubble">
                   <RotateCcw size={16} className="text-[#2b3e02]" />
@@ -787,7 +904,7 @@ export default function CreateBookingPage() {
                     Drop-off: Returns to Pickup Location
                   </p>
                   <p className="text-[11px] text-[#526353]">
-                    Your assigned driver brings you and your vehicle back to your starting point.
+                    12-hour local city duty. Driver drives you locally and returns you to your starting point.
                   </p>
                 </div>
                 <span className="badge badge-completed text-[9px]">Auto Included</span>
@@ -921,7 +1038,7 @@ export default function CreateBookingPage() {
               </div>
             )}
 
-            {/* Visual Body Type Cards with High-Quality Car Vector Images */}
+            {/* Visual Body Type Cards with High-Quality Car Images */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {VEHICLE_BODY_TYPES.map((bt) => {
                 const isSelected = carType === bt.type
@@ -939,20 +1056,25 @@ export default function CreateBookingPage() {
                       }`}
                   >
                     {isSelected && (
-                      <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#84cc16] text-[#15220f] flex items-center justify-center shadow-xs">
+                      <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#84cc16] text-[#15220f] flex items-center justify-center shadow-xs z-10">
                         <Check size={11} strokeWidth={3} />
                       </div>
                     )}
 
                     <div className="w-full h-14 flex items-center justify-center mb-1">
-                      {bt.renderImage(isSelected)}
+                      <img
+                        src={bt.imageSrc}
+                        alt={bt.label}
+                        className="max-h-12 max-w-full object-contain transition-transform duration-200 group-hover:scale-105"
+                        loading="lazy"
+                      />
                     </div>
 
                     <div className="pt-1 border-t border-white/60">
                       <p className="font-bold text-xs text-[#142216]">{bt.label}</p>
                       <div className="flex items-center justify-between text-[10px] text-[#526353] mt-0.5">
                         <span>{bt.seats}</span>
-                        <span className="opacity-75">{bt.subtitle}</span>
+                        <span className="opacity-75 truncate max-w-[85px]">{bt.subtitle}</span>
                       </div>
                     </div>
                   </button>
@@ -968,7 +1090,7 @@ export default function CreateBookingPage() {
               <input
                 id="car-name-input"
                 className="input-field text-xs"
-                placeholder="e.g. Toyato - Glanza"
+                placeholder="e.g. Honda - City"
                 value={carName}
                 onChange={(e) => {
                   setCarName(e.target.value)
@@ -978,7 +1100,7 @@ export default function CreateBookingPage() {
               />
 
               <div className="flex flex-wrap gap-1.5 mt-2">
-                {CAR_MODEL_SUGGESTIONS.map((sug) => (
+                {(CAR_MODEL_SUGGESTIONS_BY_TYPE[carType] || ALL_CAR_MODEL_SUGGESTIONS).map((sug) => (
                   <button
                     key={sug}
                     type="button"
@@ -1048,10 +1170,10 @@ export default function CreateBookingPage() {
           {/* ══════════════════════════════════════════════════════════════
               8. FARE SUMMARY: EXACTLY 4 LINES AS INSTRUCTED
                  - Driver fare
-                 - Application fee: ₹49
-                 - Secure fee: ₹29
-                 - Convenience fee: ₹19
-                 - Total payable = driver fare + ₹97
+                 - ActDrive fee: ₹39
+                 - Secure fee: ₹19
+                 - Convenience fee: ₹9
+                 - Total payable = driver fare + ₹67
              ══════════════════════════════════════════════════════════════ */}
           <div className="glass !p-4 space-y-3">
             <div className="flex justify-between items-center border-b border-white/60 pb-2">
@@ -1066,48 +1188,77 @@ export default function CreateBookingPage() {
 
             {/* Exact fee lines */}
             <div className="space-y-2 text-xs">
-              {/* 1. Driver fare */}
+              {/* 1. Driver Base */}
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[#142216] font-bold block">Driver Fare</span>
+                  <span className="text-[#142216] font-bold block">
+                    Driver Base ({subTripMode === 'one_way' && mainTripType !== 'long' ? `${tripHours}h` : `${billedDays} ${billedDays > 1 ? 'Days' : 'Day'}`})
+                  </span>
                   <span className="text-[10px] text-[#526353] font-mono">
                     {driverFareFormula}
                   </span>
                 </div>
-                <span className="font-bold text-sm text-[#142216]">₹{driverFare}</span>
+                <span className="font-bold text-sm text-[#142216]">₹{driverBase}</span>
               </div>
 
-              {/* 2. Application fee */}
+              {/* 2. Night pickup allowance when applicable */}
+              {isNightPickup && (
+                <div className="flex items-center justify-between p-2 rounded-xl bg-amber-500/10 border border-amber-300/60 text-amber-900">
+                  <div className="flex items-center gap-1.5">
+                    <Moon size={14} className="text-amber-700 shrink-0" />
+                    <div>
+                      <span className="font-bold text-xs block">Night pickup allowance (9 PM to 6 AM)</span>
+                      <span className="text-[10px] text-amber-700">Applied once for night pickup • Paid 100% to driver</span>
+                    </div>
+                  </div>
+                  <span className="font-bold text-sm text-amber-900">₹{nightAllowance}</span>
+                </div>
+              )}
+
+              {/* Driver Total Pay line if night pickup */}
+              {isNightPickup && (
+                <div className="flex items-center justify-between text-[#142216] font-semibold pt-1 border-t border-dashed border-[#142216]/10">
+                  <span>Driver Total Pay:</span>
+                  <span>₹{driverFare}</span>
+                </div>
+              )}
+
+              {/* 3. ActDrive fee */}
               <div className="flex items-center justify-between text-[#526353]">
-                <span>Application Fee</span>
+                <span>ActDrive Fee</span>
                 <span className="font-semibold text-[#142216]">₹{applicationFee}</span>
               </div>
 
-              {/* 3. Secure fee */}
+              {/* 4. Secure fee */}
               <div className="flex items-center justify-between text-[#526353]">
                 <span>Secure Fee</span>
                 <span className="font-semibold text-[#142216]">₹{secureFee}</span>
               </div>
 
-              {/* 4. Convenience fee */}
+              {/* 5. Convenience fee */}
               <div className="flex items-center justify-between text-[#526353]">
                 <span>Convenience Fee</span>
                 <span className="font-semibold text-[#142216]">₹{convenienceFee}</span>
               </div>
 
-              {/* 5. Total payable */}
+              {/* 6. Total payable */}
               <div className="pt-2 border-t border-[#142216]/15 flex items-baseline justify-between">
                 <div>
                   <span className="font-bold text-sm text-[#142216]">Total Payable:</span>
                   <span className="text-[10px] text-[#526353] block">
-                    Driver fare + ₹97 fees
+                    Driver pay ₹{driverFare} + ₹67 fees
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-2xl font-extrabold font-editorial text-[#142216]">
+                  <span className="text-2xl font-extrabold text-[#142216]">
                     ₹{totalPayable}
                   </span>
                 </div>
+              </div>
+
+              {/* 7. Tolls & Parking note */}
+              <div className="pt-1.5 text-[10px] text-[#526353] italic">
+                ℹ Tolls, parking, and interstate permits are paid separately by the vehicle owner as actuals.
               </div>
             </div>
 

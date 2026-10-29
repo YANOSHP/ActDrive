@@ -43,6 +43,8 @@ const tables = [
   'bookings_private',
   'config',
   'audit_logs',
+  'notifications',
+  'cancel_requests',
 ]
 
 async function checkDatabase() {

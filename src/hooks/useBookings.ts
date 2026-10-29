@@ -8,6 +8,7 @@ import {
   fetchSupabaseAllBookings,
   subscribeToSupabaseBookings,
   createSupabaseBooking,
+  fetchNextSupabaseBookingId,
   acceptSupabaseBooking,
   updateSupabaseBookingStatus,
   driverCancelSupabaseBooking,
@@ -18,8 +19,24 @@ import {
   acknowledgeSupabaseExtension,
   saveSupabaseUserCar,
   checkSupabaseDriverAvailability,
+  updateBookingDetailsByOwner,
+  OwnerBookingEditInput,
+  escalateSupabaseBookingPriority,
+  rescheduleBookingRpc,
+  extendBookingWindowRpc,
+  boostBookingPriceRpc,
+  cancelExpiredBookingRpc,
+  cancelBookingByOwnerRpc,
+  adminAssignDriverRpc,
 } from '@/services/supabaseService'
 import { Booking, BookingPrivate, SavedCar } from '@/types'
+import { computeBookingPriority } from '@/lib/bookingPriority'
+import { isRidePickupExpired, checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
+import { cancelDriverBookingDirect } from '@/services/cancellationService'
+import {
+  sendBookingCreatedNotifications,
+  sendDriverAcceptedNotifications,
+} from '@/services/notificationService'
 import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 
@@ -46,7 +63,15 @@ export function useOwnerBookings(ownerId: string | undefined) {
         fetchSupabaseOwnerBookings(ownerId)
           .then((res) => {
             if (active) {
-              setBookings(res)
+              const nowMs = Date.now()
+              const mapped = res.map((b) => {
+                if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
+                  updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
+                  return { ...b, status: 'expired' as const }
+                }
+                return b
+              })
+              setBookings(mapped)
               setLoading(false)
             }
           })
@@ -58,24 +83,69 @@ export function useOwnerBookings(ownerId: string | undefined) {
 
       load()
       const unsub = subscribeToSupabaseBookings(load, { key: 'owner_id', value: ownerId })
+      const handleCustom = () => load()
+      window.addEventListener('actdrive:bookings-changed', handleCustom)
       return () => {
         active = false
         unsub()
+        window.removeEventListener('actdrive:bookings-changed', handleCustom)
       }
     }
 
     // Mock fallback
-    const list = mockBookings.filter((b) => b.ownerId === ownerId)
+    const nowMs = Date.now()
+    const list = mockBookings
+      .filter((b) => b.ownerId === ownerId)
+      .map((b) => {
+        if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
+          return { ...b, status: 'expired' as const }
+        }
+        return b
+      })
     setBookings(list)
     setLoading(false)
   }, [ownerId])
+
+  // Live priority escalation and auto-expiry check: automatically marks expired rides and escalates <= 5h
+  useEffect(() => {
+    if (bookings.length === 0) return
+
+    const timer = setInterval(() => {
+      const nowMs = Date.now()
+      setBookings((prev) => {
+        let hasChanges = false
+        const next: Booking[] = prev.map((b) => {
+          // 1. Auto-expire unaccepted open rides whose pickup time has passed
+          if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
+            hasChanges = true
+            updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
+            return { ...b, status: 'expired' as const }
+          }
+
+          // 2. Priority escalation
+          if (b.status === 'open' && b.priority === 'normal' && !b.isUrgent) {
+            const evaluated = computeBookingPriority(b)
+            if (evaluated === 'high') {
+              hasChanges = true
+              escalateSupabaseBookingPriority(b.id).catch(() => {})
+              return { ...b, priority: 'high' as const }
+            }
+          }
+          return b
+        })
+        return hasChanges ? next : prev
+      })
+    }, 5000)
+
+    return () => clearInterval(timer)
+  }, [bookings.length])
 
   return { bookings, loading }
 }
 
 // ─── Driver hooks ────────────────────────────────────────────────────────────
 
-export function useOpenBookings(city?: string | undefined) {
+export function useOpenBookings(city?: string | undefined, driverId?: string | undefined) {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -83,7 +153,7 @@ export function useOpenBookings(city?: string | undefined) {
     if (isSupabaseConfigured) {
       let active = true
       const load = () => {
-        fetchSupabaseOpenBookings(city)
+        fetchSupabaseOpenBookings(city, driverId)
           .then((res) => {
             if (active) {
               setBookings(res)
@@ -98,21 +168,60 @@ export function useOpenBookings(city?: string | undefined) {
 
       load()
       const unsub = subscribeToSupabaseBookings(load)
+      const handleCustom = () => load()
+      window.addEventListener('actdrive:bookings-changed', handleCustom)
       return () => {
         active = false
         unsub()
+        window.removeEventListener('actdrive:bookings-changed', handleCustom)
       }
     }
 
     // Mock fallback
-    let list = mockBookings.filter((b) => b.status === 'open')
+    let list = mockBookings.filter((b) => b.status === 'open' && !isRidePickupExpired(b.date, b.time, b.startDatetime))
     if (city && city !== 'all' && city.trim()) {
       const target = city.toLowerCase().trim()
       list = list.filter((b) => (b.city || '').toLowerCase().trim() === target)
     }
     setBookings(list)
     setLoading(false)
-  }, [city])
+  }, [city, driverId])
+
+  // Live priority escalation & expired ride cleanup check: automatically removes expired open rides and escalates <= 5h
+  useEffect(() => {
+    if (bookings.length === 0) return
+
+    const timer = setInterval(() => {
+      const nowMs = Date.now()
+      setBookings((prev) => {
+        let hasChanges = false
+
+        // Automatically hide unaccepted expired rides from driver feed
+        const nonExpired = prev.filter((b) => {
+          if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
+            hasChanges = true
+            return false
+          }
+          return true
+        })
+
+        const next: Booking[] = nonExpired.map((b) => {
+          if (b.status === 'open' && b.priority === 'normal' && !b.isUrgent) {
+            const evaluated = computeBookingPriority(b)
+            if (evaluated === 'high') {
+              hasChanges = true
+              escalateSupabaseBookingPriority(b.id).catch(() => {})
+              return { ...b, priority: 'high' as const }
+            }
+          }
+          return b
+        })
+        return hasChanges ? next : prev
+      })
+    }, 5000)
+
+    return () => clearInterval(timer)
+  }, [bookings.length])
 
   return { bookings, loading }
 }
@@ -180,6 +289,11 @@ export function useBooking(bookingId: string | undefined) {
         fetchSupabaseBookingById(bookingId)
           .then((res) => {
             if (active) {
+              const nowMs = Date.now()
+              if (res && res.status === 'open' && isRidePickupExpired(res.date, res.time, res.startDatetime, nowMs)) {
+                updateSupabaseBookingStatus(res.id, 'expired').catch(() => {})
+                res = { ...res, status: 'expired' }
+              }
               setBooking(res)
               setLoading(false)
             }
@@ -192,18 +306,66 @@ export function useBooking(bookingId: string | undefined) {
 
       load()
       const unsub = subscribeToSupabaseBookings(load, { key: 'id', value: bookingId })
+      const handleCustom = () => load()
+      window.addEventListener('actdrive:bookings-changed', handleCustom)
       return () => {
         active = false
         unsub()
+        window.removeEventListener('actdrive:bookings-changed', handleCustom)
       }
     }
 
     const found = mockBookings.find((b) => b.id === bookingId) || null
-    setBooking(found)
+    const nowMs = Date.now()
+    if (found && found.status === 'open' && isRidePickupExpired(found.date, found.time, found.startDatetime, nowMs)) {
+      setBooking({ ...found, status: 'expired' })
+    } else {
+      setBooking(found)
+    }
     setLoading(false)
   }, [bookingId])
 
-  return { booking, loading }
+  // Live priority escalation and auto-expiry check for single booking
+  useEffect(() => {
+    if (!booking || booking.status !== 'open') {
+      return
+    }
+
+    const checkStatus = () => {
+      const nowMs = Date.now()
+      // 1. Check if unaccepted open ride has passed pickup time (expired)
+      if (isRidePickupExpired(booking.date, booking.time, booking.startDatetime, nowMs)) {
+        setBooking((prev) => (prev ? { ...prev, status: 'expired' } : prev))
+        updateSupabaseBookingStatus(booking.id, 'expired').catch(() => {})
+        return
+      }
+
+      // 2. Priority escalation
+      if (booking.priority === 'normal' && !booking.isUrgent) {
+        const evaluated = computeBookingPriority(booking)
+        if (evaluated === 'high') {
+          setBooking((prev) => (prev ? { ...prev, priority: 'high' } : prev))
+          escalateSupabaseBookingPriority(booking.id).catch(() => {})
+        }
+      }
+    }
+
+    checkStatus()
+    const timer = setInterval(checkStatus, 5000)
+    return () => clearInterval(timer)
+  }, [booking?.id, booking?.status, booking?.priority, booking?.date, booking?.time, booking?.startDatetime])
+
+  const refresh = () => {
+    if (!bookingId) return
+    if (isSupabaseConfigured) {
+      fetchSupabaseBookingById(bookingId).then((res) => setBooking(res))
+    } else {
+      const found = mockBookings.find((b) => b.id === bookingId) || null
+      setBooking(found ? { ...found } : null)
+    }
+  }
+
+  return { booking, loading, refresh }
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -213,12 +375,40 @@ export async function acceptBooking(
   driver: { uid: string; name: string; phone: string }
 ): Promise<boolean> {
   if (isSupabaseConfigured) {
-    const ok = await acceptSupabaseBooking(bookingId, driver)
-    if (!ok) {
-      toast.error(T.rideTaken)
+    try {
+      const ok = await acceptSupabaseBooking(bookingId, driver)
+      if (!ok) {
+        toast.error(T.rideTaken)
+        return false
+      }
+
+      try {
+        const updated = await fetchSupabaseBookingById(bookingId)
+        if (updated) {
+          await sendDriverAcceptedNotifications(updated, driver)
+        }
+      } catch (err) {
+        console.warn('Failed to dispatch driver accepted notification:', err)
+      }
+
+      return true
+    } catch (err: any) {
+      const msg = err?.message || ''
+      if (msg.includes('You already have a ride scheduled during this time')) {
+        toast.error(CONFLICT_ERROR_MESSAGE)
+        return false
+      }
+      if (msg.includes('expired')) {
+        toast.error('This ride has already expired as the scheduled pickup time has passed.')
+        return false
+      }
+      if (msg.includes('cannot accept this trip because you previously cancelled it')) {
+        toast.error('You cannot accept this trip because you previously cancelled it.')
+        return false
+      }
+      toast.error(msg || T.rideTaken)
       return false
     }
-    return true
   }
 
   const b = mockBookings.find((item) => item.id === bookingId)
@@ -226,16 +416,41 @@ export async function acceptBooking(
     toast.error(T.rideTaken)
     return false
   }
+
+  if (isRidePickupExpired(b.date, b.time, b.startDatetime)) {
+    toast.error('This ride has already expired as the scheduled pickup time has passed.')
+    return false
+  }
+
+  const driverActiveRides = mockBookings.filter(
+    (item) =>
+      item.driverId === driver.uid &&
+      ['booked', 'started', 'confirmed'].includes(item.status) &&
+      item.id !== bookingId
+  )
+  const conflict = checkDriverRideConflict(b, driverActiveRides)
+  if (conflict.hasConflict) {
+    toast.error(CONFLICT_ERROR_MESSAGE)
+    return false
+  }
+
   b.status = 'booked'
   b.driverId = driver.uid
   b.driverName = driver.name
   b.driverPhone = driver.phone
+
+  try {
+    await sendDriverAcceptedNotifications(b, driver)
+  } catch (err) {
+    console.warn('Failed to dispatch driver accepted notification:', err)
+  }
+
   return true
 }
 
 export async function updateBookingStatus(
   bookingId: string,
-  status: 'open' | 'booked' | 'started' | 'completed' | 'cancelled',
+  status: 'open' | 'booked' | 'started' | 'completed' | 'cancelled' | 'cancel_requested',
   extraFields?: Record<string, unknown>
 ) {
   if (isSupabaseConfigured) {
@@ -246,23 +461,43 @@ export async function updateBookingStatus(
   const b = mockBookings.find((item) => item.id === bookingId)
   if (b) {
     b.status = status
+    if (status === 'cancelled') {
+      b.cancelledBy = (extraFields?.cancelledBy as any) || 'owner'
+      b.cancelledAt = (extraFields?.cancelledAt as string) || new Date().toISOString()
+      b.cancelReason = (extraFields?.cancelReason as string) || 'Cancelled'
+    }
     Object.assign(b, extraFields || {})
   }
 }
 
-export async function driverCancelBooking(bookingId: string) {
+export async function driverCancelBooking(
+  bookingId: string,
+  reason: string = 'Driver requested cancellation',
+  actorId?: string
+) {
   if (isSupabaseConfigured) {
-    await driverCancelSupabaseBooking(bookingId)
+    await driverCancelSupabaseBooking(bookingId, reason, actorId)
     return
   }
 
   const b = mockBookings.find((item) => item.id === bookingId)
   if (b) {
-    b.status = 'open'
-    b.driverId = null
-    b.driverName = null
-    b.driverPhone = null
+    b.status = 'cancelled'
+    b.cancelledBy = 'driver'
+    b.cancelReason = reason
+    b.cancelledAt = new Date().toISOString()
   }
+}
+
+/**
+ * Driver directly cancels booking without owner approval when > 5 hours remain before pickup.
+ */
+export async function driverDirectCancelBooking(
+  bookingId: string,
+  reason: string = 'Driver direct cancellation (>5h notice)',
+  actorId?: string
+) {
+  return await cancelDriverBookingDirect(bookingId, reason, actorId)
 }
 
 export async function rateDriver(bookingId: string, driverId: string, rating: number) {
@@ -293,28 +528,64 @@ export async function getBookingPrivate(bookingId: string): Promise<BookingPriva
 
 // ─── Create booking ───────────────────────────────────────────────────────────
 
+export async function getNextBookingId(): Promise<string> {
+  if (isSupabaseConfigured) {
+    return await fetchNextSupabaseBookingId()
+  }
+  const numericIds = (mockBookings || [])
+    .map((b) => parseInt(b.id, 10))
+    .filter((n) => !isNaN(n) && n >= 1000)
+  const max = numericIds.length > 0 ? Math.max(...numericIds) : 1000
+  return String(max + 1)
+}
+
 export async function createBooking(
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
-  const bookingId =
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : 'bk-' + Date.now().toString(36)
+  const bookingId = await getNextBookingId()
+
+  const evaluatedPriority = computeBookingPriority(data)
+  const preparedData = {
+    ...data,
+    priority: data.priority === 'urgent' || data.isUrgent ? 'urgent' : (data.priority || evaluatedPriority),
+  }
 
   if (isSupabaseConfigured) {
-    await createSupabaseBooking(bookingId, data, privateDetails)
-    return bookingId
+    const finalId = await createSupabaseBooking(bookingId, preparedData, privateDetails)
+    try {
+      const created = await fetchSupabaseBookingById(finalId)
+      if (created) {
+        await sendBookingCreatedNotifications(created)
+      } else {
+        await sendBookingCreatedNotifications({
+          ...preparedData,
+          id: finalId,
+          createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
+          updatedAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
+        } as Booking)
+      }
+    } catch (err) {
+      console.warn('Failed to dispatch booking created notifications:', err)
+    }
+    return finalId
   }
 
   const newBooking: Booking = {
-    ...data,
+    ...preparedData,
     id: bookingId,
     createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
     updatedAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
   }
   mockBookings.unshift(newBooking)
   mockPrivate[bookingId] = privateDetails
+
+  try {
+    await sendBookingCreatedNotifications(newBooking)
+  } catch (err) {
+    console.warn('Failed to dispatch booking created notifications:', err)
+  }
+
   return bookingId
 }
 
@@ -389,6 +660,17 @@ export async function acknowledgeExtension(bookingId: string, extensionId: strin
   }
 }
 
+/**
+ * Edit booking details by owner (pickup, dropoff, schedule, duration/days, vehicle, notes)
+ * and automatically notify the assigned driver.
+ */
+export async function editBookingDetails(
+  bookingId: string,
+  updates: OwnerBookingEditInput
+): Promise<{ success: boolean; changes: string[]; error?: string }> {
+  return await updateBookingDetailsByOwner(bookingId, updates)
+}
+
 // ─── Saved Cars Helpers ──────────────────────────────────────────────────────
 
 export async function saveUserCar(uid: string, car: Omit<SavedCar, 'id'>): Promise<SavedCar> {
@@ -445,9 +727,12 @@ export function useAllBookings() {
 
       load()
       const unsub = subscribeToSupabaseBookings(load)
+      const handleCustom = () => load()
+      window.addEventListener('actdrive:bookings-changed', handleCustom)
       return () => {
         active = false
         unsub()
+        window.removeEventListener('actdrive:bookings-changed', handleCustom)
       }
     }
 
@@ -456,4 +741,54 @@ export function useAllBookings() {
   }, [])
 
   return { bookings, loading }
+}
+
+// ─── Expired Booking Owner Recovery Operations ────────────────────────────────
+
+export async function rescheduleBooking(
+  bookingId: string,
+  newStartDatetime: string,
+  newEndDatetime?: string,
+  actorId?: string
+) {
+  return await rescheduleBookingRpc(bookingId, newStartDatetime, newEndDatetime, actorId)
+}
+
+export async function extendBookingWindow(
+  bookingId: string,
+  extraHours: number,
+  actorId?: string
+) {
+  return await extendBookingWindowRpc(bookingId, extraHours, actorId)
+}
+
+export async function boostBookingPrice(
+  bookingId: string,
+  newDriverPay: number,
+  actorId?: string
+) {
+  return await boostBookingPriceRpc(bookingId, newDriverPay, actorId)
+}
+
+export async function cancelExpiredBooking(
+  bookingId: string,
+  actorId?: string
+) {
+  return await cancelExpiredBookingRpc(bookingId, actorId)
+}
+
+export async function cancelBookingByOwner(
+  bookingId: string,
+  reason: string = 'Cancelled by owner',
+  actorId?: string
+) {
+  return await cancelBookingByOwnerRpc(bookingId, reason, actorId)
+}
+
+export async function adminAssignDriver(
+  bookingId: string,
+  driverId: string,
+  actorId?: string
+) {
+  return await adminAssignDriverRpc(bookingId, driverId, actorId)
 }

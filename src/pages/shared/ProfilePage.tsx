@@ -213,9 +213,9 @@ export default function ProfilePage() {
 
   const memberSince = userDoc?.createdAt
     ? new Date(userDoc.createdAt.toMillis?.() || Date.now()).toLocaleDateString('en-IN', {
-        month: 'short',
-        year: 'numeric',
-      })
+      month: 'short',
+      year: 'numeric',
+    })
     : 'Recently'
 
   return (
@@ -269,7 +269,7 @@ export default function ProfilePage() {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="text-3xl font-bold font-editorial text-[#2b3e02]">
+                <div className="text-3xl font-bold text-[#2b3e02]">
                   {(userDoc?.name || 'U').charAt(0).toUpperCase()}
                 </div>
               )}
@@ -298,7 +298,7 @@ export default function ProfilePage() {
             )}
           </div>
 
-          <h2 className="text-xl font-bold text-[#142216] font-editorial mb-1">
+          <h2 className="text-xl font-bold text-[#142216] mb-1">
             {userDoc?.name || 'Anonymous User'}
           </h2>
           <p className="text-xs text-[#526353] flex items-center justify-center gap-1 mb-3">
@@ -314,13 +314,12 @@ export default function ProfilePage() {
             {(userDoc?.roles || [userDoc?.role || 'owner']).map((r) => (
               <span
                 key={r}
-                className={`badge text-[11px] font-bold uppercase tracking-wider ${
-                  r === 'admin'
-                    ? 'bg-purple-100 text-purple-800 border-purple-200'
-                    : r === 'driver'
+                className={`badge text-[11px] font-bold uppercase tracking-wider ${r === 'admin'
+                  ? 'bg-purple-100 text-purple-800 border-purple-200'
+                  : r === 'driver'
                     ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                     : 'badge-open'
-                }`}
+                  }`}
               >
                 {r === 'owner' ? 'Car Owner' : r === 'driver' ? 'Driver' : 'Admin'}
               </span>
@@ -504,19 +503,19 @@ export default function ProfilePage() {
 
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2.5 rounded-2xl bg-white/70 border border-white">
-                    <p className="text-lg font-bold font-editorial text-[#142216]">
+                    <p className="text-lg font-bold text-[#142216]">
                       {ownerBookings.length}
                     </p>
                     <p className="text-[10px] text-[#526353] font-semibold">Total Rides</p>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-white/70 border border-white">
-                    <p className="text-lg font-bold font-editorial text-[#2b3e02]">
+                    <p className="text-lg font-bold text-[#2b3e02]">
                       {ownerBookings.filter((b) => b.status === 'booked' || b.status === 'started').length}
                     </p>
                     <p className="text-[10px] text-[#526353] font-semibold">Active</p>
                   </div>
                   <div className="p-2.5 rounded-2xl bg-white/70 border border-white">
-                    <p className="text-lg font-bold font-editorial text-emerald-800">
+                    <p className="text-lg font-bold text-emerald-800">
                       {ownerBookings.filter((b) => b.status === 'completed').length}
                     </p>
                     <p className="text-[10px] text-[#526353] font-semibold">Completed</p>
@@ -548,13 +547,12 @@ export default function ProfilePage() {
                       Verification Status
                     </span>
                     <span
-                      className={`badge text-[11px] font-bold uppercase ${
-                        driver.status === 'approved'
-                          ? 'badge-completed'
-                          : driver.status === 'rejected'
+                      className={`badge text-[11px] font-bold uppercase ${driver.status === 'approved'
+                        ? 'badge-completed'
+                        : driver.status === 'rejected'
                           ? 'bg-red-100 text-red-700'
                           : 'badge-open'
-                      }`}
+                        }`}
                     >
                       {driver.status.replace('_', ' ')}
                     </span>
@@ -640,9 +638,8 @@ export default function ProfilePage() {
                             </p>
                             {doc.expiryDate && (
                               <p
-                                className={`text-[10px] mt-0.5 ${
-                                  isExpiring ? 'text-amber-700 font-bold' : 'text-[#6e806f]'
-                                }`}
+                                className={`text-[10px] mt-0.5 ${isExpiring ? 'text-amber-700 font-bold' : 'text-[#6e806f]'
+                                  }`}
                               >
                                 {isExpiring ? '⚠️ Expiring soon: ' : 'Expiry: '}
                                 {doc.expiryDate}
@@ -652,13 +649,12 @@ export default function ProfilePage() {
 
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`badge text-[9px] uppercase ${
-                                doc.status === 'approved'
-                                  ? 'badge-completed'
-                                  : doc.status === 'rejected'
+                              className={`badge text-[9px] uppercase ${doc.status === 'approved'
+                                ? 'badge-completed'
+                                : doc.status === 'rejected'
                                   ? 'bg-red-100 text-red-700'
                                   : 'badge-open'
-                              }`}
+                                }`}
                             >
                               {doc.status}
                             </span>
@@ -705,7 +701,7 @@ export default function ProfilePage() {
                           </span>
                         </div>
                         <p className="text-[11px] text-[#526353] mt-0.5">
-                          By {log.adminNameOrEmail} • Target UID: {log.targetUid?.slice(0, 8)}...
+                          By {log.adminNameOrEmail} • Target: {log.targetUid || 'N/A'}
                         </p>
                       </div>
                     ))}

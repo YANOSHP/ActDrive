@@ -12,6 +12,7 @@ export default function DriverMyBookingsPage() {
 
   const activeRides = bookings.filter((b) => b.status === 'booked' || b.status === 'started').length
   const completedRides = bookings.filter((b) => b.status === 'completed').length
+  const cancelledRides = bookings.filter((b) => b.status === 'cancelled').length
 
   return (
     <div className="page pb-24">
@@ -51,12 +52,21 @@ export default function DriverMyBookingsPage() {
               <div className="flex items-center gap-2 mt-2">
                 <span className="badge badge-booked text-[10px]">{activeRides} Active</span>
                 <span className="badge badge-completed text-[10px]">{completedRides} Completed</span>
+                {cancelledRides > 0 && (
+                  <span className="badge badge-cancelled text-[10px]">{cancelledRides} Cancelled</span>
+                )}
               </div>
             </div>
 
             <div className="space-y-3.5">
               {bookings.map((b) => (
-                <BookingCard key={b.id} booking={b} href={`/ride/${b.id}`} showDriverPay />
+                <BookingCard
+                  key={b.id}
+                  booking={b}
+                  href={`/ride/${b.id}`}
+                  showDriverPay
+                  viewerRole="driver"
+                />
               ))}
             </div>
           </>
