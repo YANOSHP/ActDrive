@@ -19,6 +19,9 @@ import {
 import toast from 'react-hot-toast'
 import { UserRole, UserDoc, DriverDoc } from '@/types'
 
+const isDemoLoginEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
+
 const DEMO_ACCOUNTS = [
   {
     uid: 'demo-owner-uid',
@@ -175,12 +178,18 @@ export default function LoginPage() {
       if (isSupabaseConfigured) {
         const { error } = await signInWithSupabasePhone(fullPhoneNumber)
         if (error) {
+          if (!isDemoLoginEnabled) {
+            throw error
+          }
           console.warn('Supabase SMS OTP notice:', error.message)
           toast.success(`OTP requested for ${fullPhoneNumber}. (Enter code on next screen)`)
         } else {
           toast.success(`OTP sent successfully to ${fullPhoneNumber}`)
         }
       } else {
+        if (!isDemoLoginEnabled) {
+          throw new Error('Authentication service is not configured.')
+        }
         toast.success(`Demo mode: Proceeding with ${fullPhoneNumber}`)
       }
 
@@ -210,15 +219,12 @@ export default function LoginPage() {
         {/* Brand Header */}
         <div className="flex flex-col items-center mb-6">
           <div className="relative mb-3">
-            <div
-              className="w-16 h-16 rounded-3xl flex items-center justify-center shadow-xl backdrop-blur-md"
-              style={{
-                background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.7))',
-                boxShadow: '0 12px 30px rgba(70, 95, 80, 0.15)',
-                border: '1.5px solid rgba(255, 255, 255, 0.95)',
-              }}
-            >
-              <span className="text-3xl">🚗</span>
+            <div className="w-20 h-20 rounded-full p-0.5 bg-gradient-to-b from-white via-white/80 to-[#daf83c]/50 shadow-xl ring-2 ring-white/90">
+              <img
+                src="/images/actdrive-logo.jpg"
+                alt="ActDrive"
+                className="w-full h-full rounded-full object-cover shadow-inner"
+              />
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
@@ -229,7 +235,8 @@ export default function LoginPage() {
           <p className="text-[#526353] text-xs tracking-widest uppercase">{T.appTagline}</p>
         </div>
 
-        {/* 1-CLICK QUICK DEMO ACCOUNTS (CAR OWNER, DRIVER, ADMIN) */}
+        {/* 1-CLICK QUICK DEMO ACCOUNTS (DEV / EXPLICIT DEMO MODE ONLY) */}
+        {isDemoLoginEnabled && (
         <div className="glass !p-3.5 mb-4 shadow-xl border-white/95">
           <div className="flex items-center justify-between mb-2.5 px-1">
             <div className="flex items-center gap-1.5">
@@ -268,12 +275,13 @@ export default function LoginPage() {
             ))}
           </div>
         </div>
+        )}
 
         {/* Regular Phone OTP Login Card */}
         <div className="glass p-5 shadow-2xl">
           <div className="flex items-center justify-between mb-3 px-1">
             <span className="text-[11px] font-bold text-[#526353] uppercase tracking-wider">
-              Or Sign In with Phone &amp; OTP
+              {isDemoLoginEnabled ? 'Or Sign In with Phone & OTP' : 'Sign In with Phone & OTP'}
             </span>
           </div>
 

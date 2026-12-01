@@ -151,11 +151,9 @@ describe('Booking Expiry & Auto-Escalation Logic', () => {
     })
 
     assert.strictEqual(recalculated.driverPay, 1600)
-    assert.strictEqual(recalculated.price, 1600 + FIXED_PLATFORM_FEES.total) // 1600 + 67 = 1667
-    assert.strictEqual(recalculated.fareSummary.applicationFee, 39)
-    assert.strictEqual(recalculated.fareSummary.secureFee, 19)
-    assert.strictEqual(recalculated.fareSummary.convenienceFee, 9)
-    assert.strictEqual(recalculated.fareSummary.totalPayable, 1667)
+    assert.strictEqual(recalculated.price, 1600 + FIXED_PLATFORM_FEES.total)
+    assert.strictEqual(recalculated.fareSummary.applicationFee, FIXED_PLATFORM_FEES.applicationFee)
+    assert.strictEqual(recalculated.fareSummary.totalPayable, 1600 + FIXED_PLATFORM_FEES.total)
     assert.strictEqual(recalculated.fareSummary.isBoosted, true)
   })
 

@@ -44,6 +44,7 @@ import {
   RefreshCw,
   LogOut,
   X,
+  QrCode,
 } from 'lucide-react'
 
 const TOTAL_STEPS = 6
@@ -151,6 +152,9 @@ export default function DriverOnboardingPage() {
         setPayout((prev) => ({ ...prev, ...driver.payout }))
         if (driver.payout.accountNumber) setConfirmAccount(driver.payout.accountNumber)
       }
+      if (driver.upiQrUrl) {
+        setPayout((prev) => ({ ...prev, upiQrUrl: driver.upiQrUrl }))
+      }
       if (driver.dpdpConsentGiven) setDpdpConsent(driver.dpdpConsentGiven)
 
       // If already submitted and under review, redirect to pending page
@@ -184,8 +188,10 @@ export default function DriverOnboardingPage() {
         vehicle: hasVehicle ? vehicle : undefined,
         payout: {
           ...payout,
+          upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
           accountNumberMasked: payout.accountNumber ? `••••${payout.accountNumber.slice(-4)}` : undefined,
         },
+        upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
         dpdpConsentGiven: dpdpConsent,
       })
     } catch (e) {
@@ -267,6 +273,14 @@ export default function DriverOnboardingPage() {
         expiryDate: expiryDate || '',
         status: 'pending',
       })
+
+      if (docType === 'upi_qr') {
+        setPayout((prev) => ({ ...prev, upiQrUrl: res.downloadUrl }))
+        saveDriverDraft(user.uid, {
+          payout: { ...payout, upiQrUrl: res.downloadUrl },
+          upiQrUrl: res.downloadUrl,
+        }).catch(() => {})
+      }
 
       toast.success(`${docType.replace('_', ' ').toUpperCase()} uploaded successfully!`)
     } catch (err: any) {
@@ -486,8 +500,10 @@ export default function DriverOnboardingPage() {
         vehicle: hasVehicle ? vehicle : undefined,
         payout: {
           ...payout,
+          upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
           accountNumberMasked: payout.accountNumber ? `••••${payout.accountNumber.slice(-4)}` : undefined,
         },
+        upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
         dpdpConsentGiven: true,
         dpdpConsentTimestamp: new Date().toISOString(),
         currentStep: TOTAL_STEPS,
@@ -1266,6 +1282,32 @@ export default function DriverOnboardingPage() {
                   </div>
                 </div>
               )}
+
+              {/* Personal UPI QR Code Upload */}
+              <div className="pt-4 mt-4 border-t border-white/60 space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-[#daf83c]/30 flex items-center justify-center text-[#15220f]">
+                    <QrCode size={16} className="text-[#2b3e02]" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-[#142216]">Upload Your UPI QR Code</h4>
+                    <p className="text-[10px] text-[#526353]">Direct customer payment scanning during ride completion</p>
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#526353] leading-relaxed">
+                  Upload a photo or screenshot of your personal UPI QR code (Google Pay, PhonePe, Paytm, BHIM). When a ride is completed and you select UPI / QR Transfer, this exact QR code will be displayed on-screen for the car owner to scan and pay you.
+                </p>
+
+                <DocUploadCard
+                  label="Personal UPI Payment QR Code"
+                  hint="Upload your personal Google Pay / PhonePe / Paytm payment QR code image."
+                  docType="upi_qr"
+                  docItem={documents['upi_qr']}
+                  progress={uploadProgress['upi_qr']}
+                  allowCameraCapture={true}
+                  onUpload={(f) => handleFileUpload('upi_qr', f)}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -1312,6 +1354,12 @@ export default function DriverOnboardingPage() {
                     {payout.payoutType === 'bank'
                       ? `Bank (${payout.ifsc})`
                       : `UPI (${payout.upiId})`}
+                  </span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-[#526353]">Personal UPI QR:</span>
+                  <span className="font-bold text-[#2b3e02]">
+                    {documents['upi_qr']?.downloadUrl || payout.upiQrUrl ? '✓ Uploaded & Linked' : 'Not Uploaded'}
                   </span>
                 </div>
                 <div className="pt-2 flex justify-between">

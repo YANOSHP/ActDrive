@@ -301,7 +301,7 @@ export default function ProfilePage() {
           <h2 className="text-xl font-bold text-[#142216] mb-1">
             {userDoc?.name || 'Anonymous User'}
           </h2>
-          <p className="text-xs text-[#526353] flex items-center justify-center gap-1 mb-3">
+          <p className="text-xs text-[#526353] flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 mb-3">
             <Phone size={12} />
             <span className="font-mono">{userDoc?.phone}</span>
             <span className="mx-1">•</span>

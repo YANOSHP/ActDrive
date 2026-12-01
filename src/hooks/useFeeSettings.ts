@@ -18,6 +18,7 @@ export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
   gstRate: 18, // 18% standard GST on services
   gstEnabled: true,
   nightAllowancePerNight: 500,
+  localNightAllowancePerNight: 200,
   longTripFoodStayPerDay: 500,
   fees: [
     {
@@ -161,8 +162,12 @@ export function calculateDynamicFare(
   let driverPay = baseFare
   let driverAllowance = 0
 
-  if (isNightTrip && feeSettings.nightAllowancePerNight > 0) {
-    driverAllowance += feeSettings.nightAllowancePerNight
+  if (isNightTrip) {
+    const nightAllowance =
+      normalizedTrip === 'long'
+        ? (feeSettings.nightAllowancePerNight > 0 ? feeSettings.nightAllowancePerNight : 500)
+        : (feeSettings.localNightAllowancePerNight ?? 200)
+    driverAllowance += nightAllowance
   }
 
   let platformFee = 0

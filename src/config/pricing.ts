@@ -10,10 +10,15 @@ export { DEFAULT_FARE_CONFIG, FIXED_PLATFORM_FEES }
 export const PRICING = {
   currency: '₹',
   currencyCode: 'INR',
-  fixedFees: 67,
-  platformFee: 39,
-  safetyFee: 19,
-  convenienceFee: 9,
+  ratePerHour: 125,
+  ownerFeePercent: 3,
+  driverFeePercent: 3,
+  minFee: 10,
+  minWalletBalance: 100,
+  fixedFees: 45,
+  platformFee: 45,
+  safetyFee: 0,
+  convenienceFee: 0,
 }
 
 /**

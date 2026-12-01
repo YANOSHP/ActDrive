@@ -176,7 +176,7 @@ export default function FeesAndTaxesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-[#526353] block mb-1">
-                  Night Allowance (₹ per night)
+                  Long Trip Night Allowance (₹)
                 </label>
                 <div className="flex items-center gap-1.5 bg-white/70 rounded-2xl px-3 py-2 border border-white">
                   <span className="text-xs font-bold text-[#526353]">₹</span>
@@ -194,7 +194,30 @@ export default function FeesAndTaxesPage() {
                     className="w-full bg-transparent text-sm font-bold text-[#142216] outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-[#526353] mt-1">Applied once for pickup between 09:00 PM – 06:00 AM IST</p>
+                <p className="text-[10px] text-[#526353] mt-1">Outstation pickups between 09:00 PM – 06:00 AM IST</p>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#526353] block mb-1">
+                  Local Trip Night Allowance (₹)
+                </label>
+                <div className="flex items-center gap-1.5 bg-white/70 rounded-2xl px-3 py-2 border border-white">
+                  <span className="text-xs font-bold text-[#526353]">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="50"
+                    value={form.localNightAllowancePerNight ?? 200}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        localNightAllowancePerNight: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full bg-transparent text-sm font-bold text-[#142216] outline-none"
+                  />
+                </div>
+                <p className="text-[10px] text-[#526353] mt-1">Local pickups between 09:00 PM – 06:00 AM IST</p>
               </div>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
 import { TrendingUp, Star, Car, IndianRupee } from 'lucide-react'
+import { DriverWalletCard } from '@/components/driver/DriverWalletCard'
 
 export default function EarningsPage() {
   const { user, driverDoc } = useAuth()
@@ -19,6 +20,13 @@ export default function EarningsPage() {
       <Header title="Earnings & Payouts" showLogout />
 
       <div className="page-content px-4 py-3">
+        {/* Driver In-App Wallet */}
+        {user?.uid && (
+          <div className="mb-4">
+            <DriverWalletCard driverId={user.uid} />
+          </div>
+        )}
+
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
             <div className="w-10 h-10 rounded-full border-2 border-[#15220f]/30 border-t-[#15220f] animate-spin mb-3" />
@@ -66,12 +74,12 @@ export default function EarningsPage() {
                   tag: 'Rating',
                 },
               ].map((stat) => (
-                <div key={stat.label} className="glass !p-3 text-center flex flex-col items-center">
+                <div key={stat.label} className="glass !p-3 text-center flex flex-col items-center min-w-0">
                   <div className="liquid-icon-bubble mb-2 !w-8 !h-8">
                     {stat.icon}
                   </div>
-                  <p className="text-xl font-extrabold text-[#142216]">{stat.value}</p>
-                  <p className="text-[10px] font-semibold text-[#526353] mt-0.5">{stat.label}</p>
+                  <p className="text-lg sm:text-xl font-extrabold text-[#142216] truncate w-full">{stat.value}</p>
+                  <p className="text-[10px] font-semibold text-[#526353] mt-0.5 truncate w-full">{stat.label}</p>
                   <span className="badge badge-open text-[9px] mt-2 !py-0.5 !px-2">
                     {stat.tag}
                   </span>
@@ -101,7 +109,7 @@ export default function EarningsPage() {
                       {formatDate(b.date)} · {formatTime12h(b.time)} · {b.durationHours}h · {b.carType}
                     </p>
                   </div>
-                  <p className="text-base font-extrabold text-[#2b3e02]">
+                  <p className="text-base font-extrabold text-[#2b3e02] shrink-0">
                     +{PRICING.currency}{b.driverPay}
                   </p>
                 </div>

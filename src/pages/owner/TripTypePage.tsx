@@ -63,7 +63,7 @@ export default function TripTypePage() {
   const longEstimatedPay = longRatePerDay * activeDays
 
   return (
-    <div className="page pb-15">
+    <div className="page">
       <Header title="Book a Driver" showLogout />
 
       <div className="page-content px-4 py-3 space-y-4">

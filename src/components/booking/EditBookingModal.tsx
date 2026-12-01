@@ -517,7 +517,7 @@ export function EditBookingModal({
                 <Fuel size={12} className="text-gray-600" />
                 <span>Fuel Type</span>
               </span>
-              <div className="grid grid-cols-5 gap-1 p-1 bg-gray-100 rounded-xl text-center">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-gray-100 rounded-xl text-center">
                 {(['petrol', 'diesel', 'cng', 'electric', 'hybrid'] as FuelType[]).map((f) => (
                   <button
                     key={f}

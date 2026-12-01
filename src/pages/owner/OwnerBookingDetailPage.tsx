@@ -19,7 +19,9 @@ import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
-import { BookingPrivate, TripType, UserDoc } from '@/types'
+import { BookingPrivate, TripType, UserDoc, PaymentMode } from '@/types'
+import { InvoiceModal } from '@/components/booking/InvoiceModal'
+import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
 import { useDriverProfile } from '@/hooks/useDrivers'
 import { fetchSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
@@ -62,6 +64,7 @@ import {
   Flame,
   RotateCcw,
   Moon,
+  KeyRound,
 } from 'lucide-react'
 
 // ─── Confirm Cancel Modal ────────────────────────────────────────────────────
@@ -76,7 +79,7 @@ function ConfirmModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-100"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
     >
       <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
@@ -106,7 +109,7 @@ function RatingModal({
   const [hover, setHover] = useState(0)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-100"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
     >
       <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
@@ -371,6 +374,7 @@ export default function OwnerBookingDetailPage() {
   const [showBoostModal, setShowBoostModal] = useState(false)
   const { request: cancelRequest, refresh: refreshCancelRequest } = useBookingCancelRequest(id)
   const { notifications, markAsRead } = useNotifications()
+  const [showInvoice, setShowInvoice] = useState(false)
 
   const delayAlert = useMemo(() => {
     return notifications.find((n) => n.bookingId === id && n.type === 'driver_delay_alert')
@@ -671,6 +675,78 @@ export default function OwnerBookingDetailPage() {
           </div>
         </div>
 
+        {/* Live Driver Tracking Map for Owner */}
+        {booking.driverId &&
+          ['booked', 'driver_arrived', 'start_pending', 'started', 'complete_pending'].includes(booking.status) &&
+          booking.pickup && (
+            <OwnerDriverMap
+              bookingId={booking.id}
+              driverId={booking.driverId}
+              pickup={booking.pickup}
+              drop={booking.drop}
+              status={booking.status}
+              className="w-full mb-3"
+            />
+          )}
+
+        {/* Dynamic Start Ride OTP Handshake Card (Only visible AFTER driver taps Start Ride) */}
+        {['booked', 'driver_arrived', 'start_pending'].includes(booking.status) && booking.startOtpRequested && (
+          <div
+            id="card-start-otp-reveal"
+            className="p-4 rounded-3xl bg-gradient-to-r from-emerald-500/20 via-lime-500/15 to-emerald-500/20 border-2 border-emerald-500 shadow-lg space-y-2.5 animate-in fade-in zoom-in-95"
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 font-black text-sm text-emerald-950 uppercase tracking-wide">
+                <KeyRound size={18} className="text-emerald-700 animate-pulse" />
+                <span>Driver Has Arrived • Start Ride OTP</span>
+              </span>
+              <span className="badge badge-completed text-[10px] font-bold">Key Handover</span>
+            </div>
+            <p className="text-xs text-emerald-950 font-medium">
+              Your driver <strong>{booking.driverName || 'Driver'}</strong> has arrived at pickup. Please meet them, verify car keys, and share this 4-digit OTP:
+            </p>
+            <div className="flex items-center justify-center py-1">
+              <div className="px-6 py-2 rounded-2xl bg-white border-2 border-emerald-500 shadow-md flex items-center gap-2">
+                <span className="text-3xl font-mono font-black tracking-widest text-[#142216]">
+                  {booking.startOtp}
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-emerald-900 text-center font-semibold">
+              ⚠️ Share this OTP only after meeting the driver in person and verifying their identity.
+            </p>
+          </div>
+        )}
+
+        {/* Dynamic End Ride OTP Handshake Card (Only visible AFTER driver taps Complete Ride) */}
+        {['started', 'complete_pending'].includes(booking.status) && booking.completeOtpRequested && (
+          <div
+            id="card-end-otp-reveal"
+            className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-amber-500/20 border-2 border-amber-500 shadow-lg space-y-2.5 animate-in fade-in zoom-in-95"
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 font-black text-sm text-amber-950 uppercase tracking-wide">
+                <CheckCircle2 size={18} className="text-amber-700 animate-pulse" />
+                <span>Driver Requested Completion • End Ride OTP</span>
+              </span>
+              <span className="badge bg-amber-500 text-white text-[10px] font-bold">Vehicle Handover</span>
+            </div>
+            <p className="text-xs text-amber-950 font-medium">
+              Your driver <strong>{booking.driverName || 'Driver'}</strong> has finished driving. Inspect your vehicle, take back your car keys, and share this 4-digit OTP to finalize the trip:
+            </p>
+            <div className="flex items-center justify-center py-1">
+              <div className="px-6 py-2 rounded-2xl bg-white border-2 border-amber-500 shadow-md flex items-center gap-2">
+                <span className="text-3xl font-mono font-black tracking-widest text-[#142216]">
+                  {booking.endOtp}
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-amber-900 text-center font-semibold">
+              ⚠️ Verify car keys are returned and vehicle condition is checked before sharing this OTP.
+            </p>
+          </div>
+        )}
+
         {/* Booking Cancellation Banner */}
         {booking.status === 'cancelled' && (
           <div className="glass !p-4 border-rose-300/80 bg-rose-500/10 text-xs rounded-2xl shadow-xs space-y-1">
@@ -904,15 +980,15 @@ export default function OwnerBookingDetailPage() {
                   {route.isLongRoundTrip
                     ? 'Final Return Drop-off'
                     : isRoundTrip
-                    ? 'Return / Destination'
-                    : T.dropoffAddress}
+                      ? 'Return / Destination'
+                      : T.dropoffAddress}
                 </p>
                 <p className="text-[#142216] font-semibold text-sm">
                   {route.isLongRoundTrip
                     ? route.finalReturnDropoff
                     : isRoundTrip
-                    ? 'Return to pickup location'
-                    : privateDetails?.dropoffAddress || booking.dropoffArea}
+                      ? 'Return to pickup location'
+                      : privateDetails?.dropoffAddress || booking.dropoffArea}
                 </p>
               </div>
             </div>
@@ -1081,139 +1157,174 @@ export default function OwnerBookingDetailPage() {
         )}
 
         {/* Total Driver Pay & Fare Summary Card */}
-        <div className="glass space-y-3">
-          <div className="flex justify-between items-center">
-            <div>
-              <p className="text-xs text-[#526353] font-medium">{T.fareCalculation}</p>
-              <div className="flex items-baseline gap-1 mt-0.5">
-                <p className="text-3xl font-extrabold text-[#142216]">
-                  ₹{booking.fareSummary?.totalPayable || booking.totalPay || booking.driverPay || booking.price}
-                </p>
-                <span className="text-xs font-semibold text-[#526353]">
-                  {booking.fareSummary ? 'Total Payable' : 'Total Driver Pay'}
-                </span>
-              </div>
-            </div>
-            <div className="text-right">
-              {booking.tripType === 'local' && !booking.boardType ? (
-                <>
-                  <span className="badge badge-completed text-xs font-bold">
-                    ₹{booking.ratePerDay || 1300} / 12h
-                  </span>
-                  <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
-                    {booking.durationHours || 1} Hour{booking.durationHours === 1 ? '' : 's'}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <span className="badge badge-completed text-xs font-bold">
-                    ₹{booking.ratePerDay || 1500}/day
-                  </span>
-                  {booking.boardType && (
-                    <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
-                      {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+        {(() => {
+          const fs = booking.fareSummary as any
+          const isLocal = booking.tripType === 'local'
+          const durationH = booking.durationHours || 1
+          const ratePerDay = booking.ratePerDay || (isLocal ? 1300 : 1500)
+          const driverBase =
+            fs?.driverBase ||
+            (isLocal ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (booking.days || 1))
+          const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
+          const hasNight = !isOvernightRoundTrip && (Number(fs?.nightAllowance ?? 0) > 0 || (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
+          const nightAllowance = hasNight
+            ? Number(fs?.nightAllowance ?? (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200))
+            : 0
+          const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.max(10, Math.round(driverBase * 0.03))
+          const ownerGst = fs?.gstEnabled ? (fs?.ownerGst ?? Math.round(ownerFee * 0.18)) : 0
+          const totalPayable =
+            fs?.ownerFee != null && fs?.totalPayable
+              ? fs.totalPayable
+              : driverBase + nightAllowance + ownerFee + ownerGst
+
+          return (
+            <div className="glass space-y-3">
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="text-xs text-[#526353] font-medium">{T.fareCalculation}</p>
+                  <div className="flex items-baseline gap-1 mt-0.5">
+                    <p className="text-3xl font-extrabold text-[#142216]">
+                      ₹{totalPayable}
                     </p>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="border-t border-white/60 pt-2 text-xs space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[#526353]">Driver Fare:</span>
-              <span className="font-bold text-[#142216] font-mono">
-                {(booking.fareSummary as any)?.formula ||
-                  (booking.tripType === 'local'
-                    ? `₹${booking.ratePerDay || 1300}/12h × ${booking.durationHours || 1}h = ₹${booking.driverPay || booking.totalPay || 108}`
-                    : `₹${booking.ratePerDay || 1500}/day × ${booking.days || 1} day(s) = ₹${booking.totalPay || booking.price}`)}
-              </span>
-            </div>
-
-            {/* Night pickup allowance when applicable */}
-            {((booking.fareSummary as any)?.isNightPickup || ((booking.fareSummary as any)?.nightAllowance && (booking.fareSummary as any).nightAllowance > 0)) && (
-              <div className="flex items-center justify-between text-[11px] p-1.5 rounded-lg bg-amber-500/10 border border-amber-300/60 text-amber-900">
-                <span className="font-semibold flex items-center gap-1">
-                  <Moon size={11} className="text-amber-700" />
-                  Night Pickup Allowance (9 PM to 6 AM):
-                </span>
-                <span className="font-bold text-amber-900">₹{(booking.fareSummary as any).nightAllowance || 500}</span>
-              </div>
-            )}
-
-            {/* If fareSummary with simplified 3 fees exists */}
-            {booking.fareSummary && ((booking.fareSummary as any).applicationFee !== undefined) && (
-              <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
-                <div className="flex items-center justify-between text-[#526353]">
-                  <span>ActDrive Fee:</span>
-                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).applicationFee}</span>
+                    <span className="text-xs font-semibold text-[#526353]">
+                      Total Payable
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-[#526353]">
-                  <span>Secure Fee:</span>
-                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).secureFee}</span>
-                </div>
-                <div className="flex items-center justify-between text-[#526353]">
-                  <span>Convenience Fee:</span>
-                  <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any).convenienceFee}</span>
-                </div>
-              </div>
-            )}
-
-            <div className="text-[10px] text-[#526353] italic pt-1 border-t border-white/40">
-              ℹ Tolls, parking, and interstate permits are paid separately by the vehicle owner as actuals.
-            </div>
-
-            {/* If detailed fare breakdown exists */}
-            {booking.fareBreakdown && booking.fareBreakdown.length > 0 && (
-              <div className="pt-1 border-t border-white/40 space-y-1">
-                {booking.fareBreakdown
-                  .filter((item) => item.key !== 'base_fare')
-                  .map((item) => (
-                    <div key={item.key} className="flex items-center justify-between text-[11px]">
-                      <span className="text-[#526353]">{item.label}:</span>
-                      {item.asActual ? (
-                        <span className="badge bg-slate-200/80 text-slate-700 text-[9px]">
-                          As actual
-                        </span>
-                      ) : (
-                        <span
-                          className={`font-semibold ${item.isDeduction ? 'text-emerald-700' : 'text-[#142216]'
-                            }`}
-                        >
-                          {item.isDeduction ? '-' : '+'}₹{item.amount}
-                        </span>
+                <div className="text-right">
+                  {booking.tripType === 'local' && !booking.boardType ? (
+                    <>
+                      <span className="badge badge-completed text-xs font-bold">
+                        ₹{booking.ratePerDay || 1300} / 12h
+                      </span>
+                      <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
+                        {booking.durationHours || 1} Hour{booking.durationHours === 1 ? '' : 's'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <span className="badge badge-completed text-xs font-bold">
+                        ₹{booking.ratePerDay || 1500}/day
+                      </span>
+                      {booking.boardType && (
+                        <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
+                          {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+                        </p>
                       )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-white/60 pt-2 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#526353]">Driver Fare:</span>
+                  <span className="font-bold text-[#142216] font-mono">
+                    {fs?.formula ||
+                      (booking.tripType === 'local'
+                        ? `₹${booking.ratePerDay || 1300}/12h × ${durationH}h = ₹${driverBase}`
+                        : `₹${booking.ratePerDay || 1500}/day × ${booking.days || 1} day(s) = ₹${driverBase}`)}
+                  </span>
+                </div>
+
+                {/* Night drive allowance when applicable */}
+                {hasNight && (
+                  <div className="flex items-center justify-between text-[11px] p-1.5 rounded-lg bg-amber-500/10 border border-amber-300/60 text-amber-900">
+                    <span className="font-semibold flex items-center gap-1">
+                      <Moon size={11} className="text-amber-700" />
+                      Night Drive Allowance (9 PM to 6 AM):
+                    </span>
+                    <span className="font-bold text-amber-900">
+                      ₹{nightAllowance}
+                    </span>
+                  </div>
+                )}
+
+                {/* Platform Fee (3%) */}
+                <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between text-[#526353]">
+                    <span>Platform Fee (3%):</span>
+                    <span className="font-semibold text-[#142216]">
+                      ₹{ownerFee}
+                    </span>
+                  </div>
+                  {fs?.gstEnabled && (
+                    <div className="flex items-center justify-between text-indigo-900 font-semibold bg-indigo-50/50 p-1.5 rounded-lg">
+                      <span>GST (18% on Platform Fee):</span>
+                      <span>₹{ownerGst}</span>
                     </div>
-                  ))}
+                  )}
+                </div>
+
+                {/* View Official Invoice / Receipt Button */}
+                <div className="pt-2 border-t border-white/40 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoice(true)}
+                    className="btn-liquid-glass !py-1.5 !px-3 text-xs font-bold flex items-center gap-1.5 text-stone-800"
+                  >
+                    <FileText size={13} className="text-[#84cc16]" />
+                    <span>View Tax Invoice</span>
+                  </button>
+                </div>
+
+                <div className="text-[10px] text-[#526353] italic pt-1 border-t border-white/40">
+                  ℹ Tolls, parking, and interstate permits are paid separately by the vehicle owner as actuals.
+                </div>
+
+                {/* If detailed fare breakdown exists */}
+                {booking.fareBreakdown && booking.fareBreakdown.length > 0 && (
+                  <div className="pt-1 border-t border-white/40 space-y-1">
+                    {booking.fareBreakdown
+                      .filter((item) => item.key !== 'base_fare')
+                      .map((item) => (
+                        <div key={item.key} className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#526353]">{item.label}:</span>
+                          {item.asActual ? (
+                            <span className="badge bg-slate-200/80 text-slate-700 text-[9px]">
+                              As actual
+                            </span>
+                          ) : (
+                            <span
+                              className={`font-semibold ${item.isDeduction ? 'text-emerald-700' : 'text-[#142216]'
+                                }`}
+                            >
+                              {item.isDeduction ? '-' : '+'}₹{item.amount}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-[11px] text-[#526353] pt-1 border-t border-white/40">
+                  <span className="flex items-center gap-1">
+                    <Clock size={11} className="text-[#84cc16]" />
+                    <span>Duty Limit:</span>
+                  </span>
+                  <span className="font-semibold text-[#142216]">12 hours per day</span>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-[#526353]">
+                  <span>Overtime Policy:</span>
+                  <span className="font-semibold text-[#142216]">
+                    {booking.overtimeRuleApplied || T.overtimeAsPerAgreement}
+                  </span>
+                </div>
+
+                {/* Note if one-way trip */}
+                {isOneWay && (
+                  <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-300/70 text-[11px] text-[#526353] flex items-start gap-2 pt-2 mt-1">
+                    <Bus size={14} className="text-amber-700 shrink-0 mt-0.5" />
+                    <span className="leading-snug">
+                      <strong className="text-[#142216]">Driver Return Transport:</strong> Not included in this fare. On one-way trips, the vehicle owner is responsible for booking or arranging the driver's return travel.
+                    </span>
+                  </div>
+                )}
               </div>
-            )}
-
-            <div className="flex items-center justify-between text-[11px] text-[#526353] pt-1 border-t border-white/40">
-              <span className="flex items-center gap-1">
-                <Clock size={11} className="text-[#84cc16]" />
-                <span>Duty Limit:</span>
-              </span>
-              <span className="font-semibold text-[#142216]">12 hours per day</span>
             </div>
-
-            <div className="flex items-center justify-between text-[11px] text-[#526353]">
-              <span>Overtime Policy:</span>
-              <span className="font-semibold text-[#142216]">
-                {booking.overtimeRuleApplied || T.overtimeAsPerAgreement}
-              </span>
-            </div>
-
-            {/* Note if one-way trip */}
-            {isOneWay && (
-              <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-300/70 text-[11px] text-[#526353] flex items-start gap-2 pt-2 mt-1">
-                <Bus size={14} className="text-amber-700 shrink-0 mt-0.5" />
-                <span className="leading-snug">
-                  <strong className="text-[#142216]">Driver Return Transport:</strong> Not included in this fare. On one-way trips, the vehicle owner is responsible for booking or arranging the driver's return travel.
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
+          )
+        })()}
 
         {/* Owner Obligations & Shelter Recommendation Cards */}
         <div className="space-y-3">
@@ -1470,6 +1581,13 @@ export default function OwnerBookingDetailPage() {
           loading={actionLoading}
           onClose={() => setShowBoostModal(false)}
           onConfirm={handleBoostPrice}
+        />
+      )}
+
+      {showInvoice && (
+        <InvoiceModal
+          booking={booking}
+          onClose={() => setShowInvoice(false)}
         />
       )}
 

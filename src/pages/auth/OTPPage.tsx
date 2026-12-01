@@ -84,19 +84,27 @@ export default function OTPPage() {
       let uid = ''
       let userPhone = phone
 
+      const isDemoLoginEnabled =
+        import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
+
       const cleanPhone = phone.replace(/\D/g, '')
       let knownDemoUid: string | null = null
-      if (cleanPhone.endsWith('9876543210')) knownDemoUid = 'demo-owner-uid'
-      else if (cleanPhone.endsWith('9876543211')) knownDemoUid = 'demo-driver-uid'
-      else if (cleanPhone.endsWith('9876543212')) knownDemoUid = 'demo-admin-uid'
-      else if (cleanPhone.endsWith('9876543213')) knownDemoUid = 'demo-owner-2-uid'
-      else if (cleanPhone.endsWith('9876543214')) knownDemoUid = 'demo-driver-2-uid'
+      if (isDemoLoginEnabled) {
+        if (cleanPhone.endsWith('9876543210')) knownDemoUid = 'demo-owner-uid'
+        else if (cleanPhone.endsWith('9876543211')) knownDemoUid = 'demo-driver-uid'
+        else if (cleanPhone.endsWith('9876543212')) knownDemoUid = 'demo-admin-uid'
+        else if (cleanPhone.endsWith('9876543213')) knownDemoUid = 'demo-owner-2-uid'
+        else if (cleanPhone.endsWith('9876543214')) knownDemoUid = 'demo-driver-2-uid'
+      }
 
       if (isSupabaseConfigured) {
         const { data, error } = await verifySupabasePhoneOtp(phone, code)
         if (knownDemoUid) {
           uid = knownDemoUid
         } else if (error) {
+          if (!isDemoLoginEnabled) {
+            throw error
+          }
           console.warn('Supabase OTP verification message:', error.message)
           // Allow code in dev/demo if needed
           uid = 'user-' + phone.slice(-6)
@@ -104,9 +112,15 @@ export default function OTPPage() {
           uid = data.user.id
           userPhone = data.user.phone || phone
         } else {
+          if (!isDemoLoginEnabled) {
+            throw new Error('Invalid or expired OTP code.')
+          }
           uid = 'user-' + phone.slice(-6)
         }
       } else {
+        if (!isDemoLoginEnabled) {
+          throw new Error('Authentication service is not configured.')
+        }
         uid = knownDemoUid || ('demo-user-' + phone.slice(-4))
       }
 
@@ -325,7 +339,7 @@ export default function OTPPage() {
 
             <form onSubmit={handleVerify} id="form-otp">
               {/* 6 Digit Inputs */}
-              <div className="flex gap-2 justify-center mb-6" onPaste={handlePaste}>
+              <div className="flex gap-1.5 sm:gap-2 justify-center mb-6" onPaste={handlePaste}>
                 {otp.map((digit, idx) => (
                   <input
                     key={idx}
@@ -339,7 +353,7 @@ export default function OTPPage() {
                     value={digit}
                     onChange={(e) => handleChange(idx, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(idx, e)}
-                    className="w-11 h-14 text-center text-xl font-bold rounded-2xl border transition-all outline-none"
+                    className="flex-1 min-w-0 max-w-[2.75rem] h-12 sm:h-14 text-center text-lg sm:text-xl font-bold rounded-2xl border transition-all outline-none"
                     style={{
                       background: digit ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.7)',
                       borderColor: digit ? '#daf83c' : 'rgba(255, 255, 255, 0.95)',

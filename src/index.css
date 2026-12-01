@@ -113,7 +113,7 @@
       inset 0 -2px 4px 0 rgba(255, 255, 255, 0.6),
       inset 0 0 14px 1px rgba(185, 225, 255, 0.45);
     padding: 0.5rem 0.75rem;
-    margin: 0.65rem 0.85rem;
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -161,6 +161,7 @@
      ───────────────────────────────────────────────────────────── */
   .liquid-capsule-input {
     width: 100%;
+    min-width: 0;
     min-height: 3.5rem;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0%, rgba(240, 248, 242, 0.48) 100%);
     backdrop-filter: blur(28px) saturate(190%);
@@ -436,10 +437,9 @@
 
   .card:hover {
     border-color: rgba(255, 255, 255, 1);
-    transform: translateY(-2px);
     box-shadow:
-      0 24px 50px -10px rgba(70, 95, 80, 0.2),
-      0 0 26px 2px rgba(185, 225, 255, 0.5),
+      0 22px 48px -10px rgba(70, 95, 80, 0.18),
+      0 0 24px 2px rgba(185, 225, 255, 0.45),
       inset 0 2.5px 3.5px 0 rgba(255, 255, 255, 1);
   }
 
@@ -448,10 +448,10 @@
      ───────────────────────────────────────────────────────────── */
   .bottom-nav {
     position: fixed;
-    bottom: 1.15rem;
-    left: 1.15rem;
-    right: 1.15rem;
-    max-width: 430px;
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    left: 1rem;
+    right: 1rem;
+    max-width: 448px;
     margin: 0 auto;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0%, rgba(240, 248, 242, 0.5) 100%);
     backdrop-filter: blur(32px) saturate(200%);
@@ -473,16 +473,18 @@
 
   .bottom-nav-item {
     flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 0.65rem 0.75rem;
+    gap: 0.45rem;
+    padding: 0.6rem 0.5rem;
     color: #4a5c4c;
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     text-decoration: none;
-    font-size: 0.85rem;
+    font-size: 0.825rem;
     font-weight: 600;
+    white-space: nowrap;
     border-radius: 9999px;
     cursor: pointer;
     background: transparent;
@@ -583,13 +585,24 @@
     margin: 0 auto;
     width: 100%;
     position: relative;
+    overflow-x: clip;
   }
 
   .page-content {
     flex: 1;
-    overflow-y: auto;
-    padding: 1.125rem;
-    padding-bottom: 6rem;
+    padding: 0.75rem 1rem calc(6.5rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    min-width: 0;
+  }
+
+  .no-scrollbar,
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar,
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 
   /* Shimmer loading */
@@ -630,6 +643,82 @@
     100% {
       box-shadow: 0 0 0 0 rgba(212, 249, 51, 0);
     }
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     3D SPLASH SCREEN ANIMATIONS & LIGHT EFFECTS
+     ───────────────────────────────────────────────────────────── */
+  @keyframes float3d {
+    0%, 100% {
+      transform: translateY(0px) rotateX(4deg) rotateY(-4deg) rotateZ(0deg) scale(1);
+    }
+    50% {
+      transform: translateY(-10px) rotateX(-3deg) rotateY(4deg) rotateZ(1deg) scale(1.025);
+    }
+  }
+
+  @keyframes shadow3d {
+    0%, 100% {
+      transform: scale(0.88);
+      opacity: 0.35;
+    }
+    50% {
+      transform: scale(1.1);
+      opacity: 0.65;
+    }
+  }
+
+  @keyframes specularSweep {
+    0% {
+      transform: translateX(-160%) rotate(28deg);
+      opacity: 0;
+    }
+    20% {
+      opacity: 0.85;
+    }
+    55% {
+      transform: translateX(180%) rotate(28deg);
+      opacity: 0;
+    }
+    100% {
+      transform: translateX(180%) rotate(28deg);
+      opacity: 0;
+    }
+  }
+
+  @keyframes haloPulse {
+    0% {
+      transform: scale(0.92);
+      opacity: 0.75;
+    }
+    50% {
+      transform: scale(1.25);
+      opacity: 0.25;
+    }
+    100% {
+      transform: scale(1.45);
+      opacity: 0;
+    }
+  }
+
+  .animate-float-3d {
+    animation: float3d 3.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+
+  .animate-shadow-3d {
+    animation: shadow3d 3.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+
+  .animate-specular {
+    animation: specularSweep 2.8s ease-in-out infinite;
+  }
+
+  .animate-halo-1 {
+    animation: haloPulse 3s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+  }
+
+  .animate-halo-2 {
+    animation: haloPulse 3s cubic-bezier(0.25, 1, 0.5, 1) 1.2s infinite;
   }
 
   /* Star rating */
@@ -709,5 +798,138 @@
   .bg-slate-700,
   .bg-slate-700\/60 {
     background-color: rgba(228, 224, 216, 0.7) !important;
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Night Duty Card Theme - Ultra High Contrast Typography & Glow
+     ───────────────────────────────────────────────────────────── */
+  .night-card {
+    background: linear-gradient(135deg, #0b1120 0%, #1e1b4b 55%, #0f172a 100%) !important;
+    border: 2px solid rgba(129, 140, 248, 0.75) !important;
+    box-shadow: 0 10px 36px rgba(79, 70, 229, 0.3), 0 0 20px rgba(99, 102, 241, 0.2) !important;
+    color: #ffffff !important;
+  }
+
+  .night-card:hover {
+    box-shadow: 0 14px 44px rgba(79, 70, 229, 0.4), 0 0 26px rgba(99, 102, 241, 0.3) !important;
+  }
+
+  .night-card .badge-open,
+  .night-badge-open {
+    background: rgba(34, 197, 94, 0.2) !important;
+    color: #4ade80 !important;
+    border: 1.5px solid rgba(74, 222, 128, 0.85) !important;
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.35) !important;
+  }
+
+  .night-card .night-chip-neutral {
+    background: rgba(30, 41, 59, 0.95) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(148, 163, 184, 0.45) !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+  }
+
+  .night-card .night-chip-highlight {
+    background: rgba(49, 46, 129, 0.9) !important;
+    color: #c7d2fe !important;
+    border: 1px solid rgba(129, 140, 248, 0.65) !important;
+    box-shadow: 0 2px 6px rgba(99, 102, 241, 0.3) !important;
+  }
+
+  .night-card .night-chip-night {
+    background: rgba(30, 27, 75, 0.95) !important;
+    color: #e0e7ff !important;
+    border: 1.5px solid rgba(165, 180, 252, 0.85) !important;
+    box-shadow: 0 0 14px rgba(99, 102, 241, 0.4) !important;
+  }
+
+  .night-card .night-surface-box {
+    background: rgba(15, 23, 42, 0.9) !important;
+    border: 1px solid rgba(99, 102, 241, 0.35) !important;
+  }
+
+  .night-card .night-label {
+    color: #a5b4fc !important;
+  }
+
+  .night-card .night-val-primary {
+    color: #ffffff !important;
+  }
+
+  .night-card .night-val-secondary {
+    color: #f1f5f9 !important;
+  }
+
+  .night-card .night-val-muted {
+    color: #cbd5e1 !important;
+  }
+
+  .night-card .night-divider {
+    border-color: rgba(51, 65, 85, 0.8) !important;
+  }
+
+  .night-card .night-time-val {
+    color: #fde047 !important;
+  }
+
+  .night-card .night-earn-val {
+    color: #34d399 !important;
+  }
+
+  .night-card .night-allowance-banner {
+    background: rgba(41, 23, 10, 0.9) !important;
+    border: 1.5px solid rgba(245, 158, 11, 0.7) !important;
+    color: #fde047 !important;
+  }
+
+  .night-card .night-btn-view {
+    background: rgba(30, 41, 59, 0.95) !important;
+    border: 1px solid rgba(148, 163, 184, 0.45) !important;
+    color: #ffffff !important;
+  }
+
+  .night-card .night-btn-view:hover {
+    background: rgba(51, 65, 85, 0.95) !important;
+    color: #ffffff !important;
+  }
+
+  .night-card .night-btn-accept {
+    background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%) !important;
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.45) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(165, 180, 252, 0.7) !important;
+  }
+
+  /* Scoped color overrides ensuring all text and icons inside night-card are luminous & ultra-high contrast */
+  .night-card .text-slate-100 { color: #f8fafc !important; }
+  .night-card .text-slate-200 { color: #f1f5f9 !important; }
+  .night-card .text-slate-300 { color: #cbd5e1 !important; }
+  .night-card .text-slate-400 { color: #94a3b8 !important; }
+  .night-card .text-slate-500 { color: #64748b !important; }
+  .night-card .text-indigo-200 { color: #c7d2fe !important; }
+  .night-card .text-indigo-300 { color: #a5b4fc !important; }
+  .night-card .text-indigo-400 { color: #818cf8 !important; }
+  .night-card .text-indigo-600 { color: #6366f1 !important; }
+  .night-card .text-amber-200 { color: #fde68a !important; }
+  .night-card .text-amber-300 { color: #fcd34d !important; }
+  .night-card .text-amber-400 { color: #fbbf24 !important; }
+
+  /* Automatic fail-safe overrides for any hardcoded SOMA dark hex classes inside night cards */
+  .night-card .text-\[\#142216\],
+  .night-card .text-\[\#28382a\],
+  .night-card .text-\[\#15220f\],
+  .night-card .text-\[\#162014\] {
+    color: #ffffff !important;
+  }
+  .night-card .text-\[\#526353\],
+  .night-card .text-\[\#6e806f\],
+  .night-card .text-\[\#46654e\],
+  .night-card .text-\[\#35543c\],
+  .night-card .text-\[\#486b4f\] {
+    color: #cbd5e1 !important;
+  }
+  .night-card .text-gray-300,
+  .night-card .text-gray-400 {
+    color: #94a3b8 !important;
   }
 }

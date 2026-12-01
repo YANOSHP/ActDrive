@@ -1,8 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
-const rawSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim()
+const globalObj: any = typeof globalThis !== 'undefined' ? globalThis : {}
+const env: any =
+  typeof import.meta !== 'undefined' && (import.meta as any).env
+    ? (import.meta as any).env
+    : globalObj.process?.env || {}
+
+const rawSupabaseUrl = (env.VITE_SUPABASE_URL || '').trim()
 const cleanedUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '')
-const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim()
+const supabaseAnonKey = (env.VITE_SUPABASE_ANON_KEY || '').trim()
 
 export const isSupabaseConfigured = Boolean(
   cleanedUrl &&

@@ -5,6 +5,10 @@ export const TRIP_BUFFER_MINUTES = 30
 export const SAME_CITY_TRAVEL_MINUTES = 20
 export const MAX_LOCATION_SUGGESTION_DISTANCE_KM = 40
 
+export const NEXT_TRIP_MIN_GAP_MINUTES = 60 // Minimum 1-hour gap between back-to-back rides
+export const NEXT_TRIP_MAX_DISTANCE_KM_LOCAL = 8 // Within 8 km for local drops
+export const NEXT_TRIP_MAX_DISTANCE_KM_LONG = 15 // Within 15 km for long/outstation drops
+
 export const DEFAULT_CITIES: City[] = [
   { id: 'coimbatore', name: 'Coimbatore', state: 'Tamil Nadu', lat: 11.016844, lng: 76.955833, active: true },
   { id: 'chennai', name: 'Chennai', state: 'Tamil Nadu', lat: 13.08268, lng: 80.270721, active: true },
@@ -98,9 +102,9 @@ export function calculateHaversineDistanceKm(
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2)
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2)
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
   return R * c
 }
@@ -203,14 +207,19 @@ export function calculateEstimatedEndDatetime(
 
   const isOneWay =
     booking.tripType === 'one_way' ||
+    booking.subTripMode === 'one_way' ||
     (booking.tripType === 'long' && booking.subTripMode === 'one_way')
 
   if (isOneWay) {
     const fromCity = (booking.city || '').toLowerCase().trim()
     const toCity = (booking.dropCity || fromCity).toLowerCase().trim()
     const travelTimeMin = getTravelTimeMinutes(fromCity, toCity, durations, cities)
-    // start + route duration + 30m buffer
-    const endMs = startMs + (travelTimeMin + TRIP_BUFFER_MINUTES) * 60 * 1000
+    // If explicit durationHours is provided for a local hourly trip, use durationHours
+    const durationMin =
+      booking.durationHours && (!booking.dropCity || booking.dropCity === fromCity)
+        ? Math.round(booking.durationHours * 60)
+        : travelTimeMin + TRIP_BUFFER_MINUTES
+    const endMs = startMs + durationMin * 60 * 1000
     return new Date(endMs).toISOString()
   }
 
@@ -219,6 +228,12 @@ export function calculateEstimatedEndDatetime(
     if (!isNaN(parsed.getTime()) && parsed.getTime() > startMs) {
       return parsed.toISOString()
     }
+  }
+
+  // Local trips (day duty) default to 12 hours duty, not 24 hours
+  if (booking.tripType === 'local') {
+    const hours = booking.durationHours || 12
+    return new Date(startMs + hours * 60 * 60 * 1000).toISOString()
   }
 
   const days = booking.durationDays || booking.days
@@ -230,6 +245,197 @@ export function calculateEstimatedEndDatetime(
   return new Date(startMs + hours * 60 * 60 * 1000).toISOString()
 }
 
+/**
+ * Determines whether a booking is considered a long/outstation trip or a local trip.
+ */
+export function isLongTrip(booking: Partial<Booking>): boolean {
+  if (booking.tripType === 'long' || (booking.subTripMode as string) === 'outstation') return true
+  if (booking.tripType === 'local') return false
+  const c1 = (booking.city || '').toLowerCase().trim()
+  const c2 = (booking.dropCity || '').toLowerCase().trim()
+  if (c1 && c2 && c1 !== c2) return true
+  return false
+}
+
+/**
+ * Extracts coordinates for either pickup or dropoff location of a booking.
+ * Respects round trips (returning to pickup) and falls back to default city coordinates when available.
+ */
+export function getBookingLocationCoords(
+  booking: Partial<Booking>,
+  type: 'pickup' | 'drop',
+  cities: City[] = DEFAULT_CITIES
+): { lat: number; lng: number } | null {
+  if (!booking) return null
+
+  if (type === 'pickup') {
+    if (
+      typeof booking.pickup?.lat === 'number' &&
+      typeof booking.pickup?.lng === 'number' &&
+      (booking.pickup.lat !== 0 || booking.pickup.lng !== 0)
+    ) {
+      return { lat: booking.pickup.lat, lng: booking.pickup.lng }
+    }
+    const cityName = (booking.city || '').toLowerCase().trim()
+    const city = cities.find((c) => c.id.toLowerCase() === cityName || c.name.toLowerCase() === cityName)
+    if (city) {
+      return { lat: city.lat, lng: city.lng }
+    }
+    return null
+  }
+
+  // type === 'drop'
+  const isRoundOrDuty =
+    booking.subTripMode === 'round_trip' ||
+    (booking.subTripMode as string) === 'day_duty' ||
+    (booking.tripType === 'local' && !booking.dropCity && !booking.drop)
+
+  if (
+    typeof booking.drop?.lat === 'number' &&
+    typeof booking.drop?.lng === 'number' &&
+    (booking.drop.lat !== 0 || booking.drop.lng !== 0)
+  ) {
+    return { lat: booking.drop.lat, lng: booking.drop.lng }
+  }
+
+  if (isRoundOrDuty) {
+    if (
+      typeof booking.pickup?.lat === 'number' &&
+      typeof booking.pickup?.lng === 'number' &&
+      (booking.pickup.lat !== 0 || booking.pickup.lng !== 0)
+    ) {
+      return { lat: booking.pickup.lat, lng: booking.pickup.lng }
+    }
+  }
+
+  const dropCityName = (booking.dropCity || booking.city || '').toLowerCase().trim()
+  const city = cities.find((c) => c.id.toLowerCase() === dropCityName || c.name.toLowerCase() === dropCityName)
+  if (city) {
+    return { lat: city.lat, lng: city.lng }
+  }
+
+  if (
+    typeof booking.pickup?.lat === 'number' &&
+    typeof booking.pickup?.lng === 'number' &&
+    (booking.pickup.lat !== 0 || booking.pickup.lng !== 0)
+  ) {
+    return { lat: booking.pickup.lat, lng: booking.pickup.lng }
+  }
+
+  return null
+}
+
+export interface BackToBackValidationResult {
+  ok: boolean
+  reason: string
+  distanceKm?: number
+  gapMinutes?: number
+  requiredGapMinutes?: number
+  maxDistanceKm?: number
+}
+
+/**
+ * Validates whether secondTrip can be accepted as a back-to-back next trip following firstTrip.
+ * Rules:
+ * 1. Pickup distance must be within 8 km (for local first trip) or 15 km (for long first trip) of drop location.
+ * 2. Pickup time must be at least 1 hour after first trip's end time.
+ * 3. Gap must cover travel time between drop & pickup + 20-30m buffer (Math.max(60, travel + buffer)).
+ * 4. Destination is unrestricted (can be any destination, not limited to return).
+ */
+export function validateBackToBackTrip(
+  firstTrip: Partial<Booking>,
+  secondTrip: Partial<Booking>,
+  durations: CityPairDuration[] = DEFAULT_CITY_PAIR_DURATIONS,
+  cities: City[] = DEFAULT_CITIES
+): BackToBackValidationResult {
+  if (!firstTrip || !secondTrip) {
+    return { ok: true, reason: 'Available' }
+  }
+
+  const firstStart = parsePickupDateTime(firstTrip.date, firstTrip.time, firstTrip.startDatetime) || new Date()
+  let firstEndMs: number
+  if (firstTrip.estimatedEndDatetime) {
+    firstEndMs = new Date(firstTrip.estimatedEndDatetime).getTime()
+  } else if (firstTrip.endDatetime) {
+    firstEndMs = new Date(firstTrip.endDatetime).getTime()
+  } else {
+    firstEndMs = new Date(calculateEstimatedEndDatetime(firstTrip, durations, cities)).getTime()
+  }
+
+  if (isNaN(firstEndMs) || firstEndMs <= firstStart.getTime()) {
+    firstEndMs = firstStart.getTime() + 4 * 60 * 60 * 1000
+  }
+
+  const secondStart = parsePickupDateTime(secondTrip.date, secondTrip.time, secondTrip.startDatetime) || new Date()
+  const secondStartMs = secondStart.getTime()
+
+  // 1. Distance Constraint Check
+  const isFirstLong = isLongTrip(firstTrip)
+  const maxDistanceKm = isFirstLong ? NEXT_TRIP_MAX_DISTANCE_KM_LONG : NEXT_TRIP_MAX_DISTANCE_KM_LOCAL
+  const firstDropCoords = getBookingLocationCoords(firstTrip, 'drop', cities)
+  const secondPickupCoords = getBookingLocationCoords(secondTrip, 'pickup', cities)
+
+  let distanceKm: number | undefined
+  if (firstDropCoords && secondPickupCoords) {
+    distanceKm = calculateHaversineDistanceKm(
+      firstDropCoords.lat,
+      firstDropCoords.lng,
+      secondPickupCoords.lat,
+      secondPickupCoords.lng
+    )
+    if (distanceKm > maxDistanceKm) {
+      return {
+        ok: false,
+        reason: `Pickup is ${Math.round(distanceKm)} km away from your drop location (max ${maxDistanceKm} km allowed for back-to-back ${isFirstLong ? 'long' : 'local'} trips).`,
+        distanceKm,
+        maxDistanceKm,
+      }
+    }
+  }
+
+  // 2. Timing & Gap Check: at least 1 hour and covers travel time + buffer
+  const firstDropCity = (firstTrip.dropCity || firstTrip.city || 'coimbatore').toLowerCase().trim()
+  const secondPickupCity = (secondTrip.city || 'coimbatore').toLowerCase().trim()
+
+  const travelMin = getTravelTimeMinutes(firstDropCity, secondPickupCity, durations, cities)
+  const requiredGapMinutes = Math.max(NEXT_TRIP_MIN_GAP_MINUTES, travelMin + TRIP_BUFFER_MINUTES)
+  const requiredGapMs = requiredGapMinutes * 60 * 1000
+  const actualGapMinutes = Math.round((secondStartMs - firstEndMs) / (60 * 1000))
+
+  if (secondStartMs < firstEndMs + requiredGapMs) {
+    if (secondStartMs < firstEndMs) {
+      const fromPlace = firstTrip.pickupArea || firstTrip.city || 'pickup'
+      const toPlace = firstTrip.dropoffArea || firstTrip.dropCity || 'dropoff'
+      return {
+        ok: false,
+        reason: `Overlaps your ${fromPlace} to ${toPlace} trip (#${firstTrip.id})`,
+        gapMinutes: actualGapMinutes,
+        requiredGapMinutes,
+        distanceKm,
+        maxDistanceKm,
+      }
+    }
+
+    return {
+      ok: false,
+      reason: `Pickup must be at least ${requiredGapMinutes >= 60 ? '1 hour' : `${requiredGapMinutes} mins`} after your current trip ends (includes travel time and buffer, currently ${actualGapMinutes} mins).`,
+      gapMinutes: actualGapMinutes,
+      requiredGapMinutes,
+      distanceKm,
+      maxDistanceKm,
+    }
+  }
+
+  return {
+    ok: true,
+    reason: 'Available',
+    distanceKm,
+    gapMinutes: actualGapMinutes,
+    requiredGapMinutes,
+    maxDistanceKm,
+  }
+}
+
 export interface DriverCanTakeResult {
   ok: boolean
   reason: string
@@ -238,9 +444,10 @@ export interface DriverCanTakeResult {
 
 /**
  * Checks whether a driver can accept a booking without scheduling conflict.
- * Synchronized with the PostgreSQL driver_can_take RPC:
- * EITHER: new.start >= existing.end + buffer + travel_time(existing.drop -> new.pickup)
- * OR:     new.end + buffer + travel_time(new.drop -> existing.pickup) <= existing.start
+ * Synchronized with the PostgreSQL driver_can_take RPC & Back-to-Back next trip rules:
+ * - Direct overlap is blocked.
+ * - If target is after existing: target pickup must be within 8 km (local) or 15 km (long) of drop, and >= 1 hr gap (covers travel + buffer).
+ * - If target is before existing: existing pickup must be within 8 km (local) or 15 km (long) of target drop, and >= 1 hr gap.
  */
 export function driverCanTakeTrip(
   targetBooking: Partial<Booking>,
@@ -268,16 +475,21 @@ export function driverCanTakeTrip(
     targetEndMs = targetStartMs + 4 * 60 * 60 * 1000
   }
 
-  const newPickupCity = (targetBooking.city || 'coimbatore').toLowerCase().trim()
-  const newDropCity = (targetBooking.dropCity || newPickupCity).toLowerCase().trim()
-
   const activeBookings = driverBookings.filter(
     (b) =>
       b.id !== targetBooking.id &&
       (b.status === 'booked' || b.status === 'started' || (b.status as string) === 'confirmed')
   )
 
-  const bufferMs = TRIP_BUFFER_MINUTES * 60 * 1000
+  // Strict In-Progress Lock: A driver cannot accept or take another ride until the active started ride is completed with the owner's End OTP
+  for (const existing of activeBookings) {
+    if (existing.status === 'started' || existing.startOtpRequested) {
+      return {
+        ok: false,
+        reason: `Active trip in progress (Trip #${existing.id}). Complete current ride with car owner OTP before taking another ride.`,
+      }
+    }
+  }
 
   for (const existing of activeBookings) {
     const existStart = parsePickupDateTime(existing.date, existing.time, existing.startDatetime) || new Date()
@@ -296,26 +508,37 @@ export function driverCanTakeTrip(
       existEndMs = existStartMs + 4 * 60 * 60 * 1000
     }
 
-    const existPickupCity = (existing.city || 'coimbatore').toLowerCase().trim()
-    const existDropCity = (existing.dropCity || existPickupCity).toLowerCase().trim()
-
-    // Travel times
-    const travelAfterMin = getTravelTimeMinutes(existDropCity, newPickupCity, durations, cities)
-    const travelAfterMs = travelAfterMin * 60 * 1000
-
-    const travelBeforeMin = getTravelTimeMinutes(newDropCity, existPickupCity, durations, cities)
-    const travelBeforeMs = travelBeforeMin * 60 * 1000
-
-    const condition1 = targetStartMs >= existEndMs + bufferMs + travelAfterMs
-    const condition2 = targetEndMs + bufferMs + travelBeforeMs <= existStartMs
-
-    if (!condition1 && !condition2) {
-      const fromPlace = existing.pickupArea || existPickupCity
-      const toPlace = existing.dropoffArea || existDropCity
+    // Direct temporal overlap check
+    if (targetStartMs < existEndMs && targetEndMs > existStartMs) {
+      const fromPlace = existing.pickupArea || existing.city || 'pickup'
+      const toPlace = existing.dropoffArea || existing.dropCity || 'dropoff'
       return {
         ok: false,
         reason: `Overlaps your ${fromPlace} to ${toPlace} trip (#${existing.id})`,
         conflictingBooking: existing,
+      }
+    }
+
+    // Back-to-back: target is scheduled after existing
+    if (targetStartMs >= existEndMs) {
+      const val = validateBackToBackTrip(existing, targetBooking, durations, cities)
+      if (!val.ok) {
+        return {
+          ok: false,
+          reason: val.reason,
+          conflictingBooking: existing,
+        }
+      }
+    }
+    // Back-to-back: target is scheduled before existing
+    else if (targetEndMs <= existStartMs) {
+      const val = validateBackToBackTrip(targetBooking, existing, durations, cities)
+      if (!val.ok) {
+        return {
+          ok: false,
+          reason: val.reason,
+          conflictingBooking: existing,
+        }
       }
     }
   }

@@ -106,7 +106,7 @@ describe('Owner Actions: Expired Cancel, Reschedule, Owner Cancel, Modify Trip',
   })
 
   it('3. Rescheduling an expired booking reopens it for drivers and clears cancellation state', () => {
-    const futureDate = '2026-11-15'
+    const futureDate = '2027-11-15'
     const futureTime = '10:00'
     const futureStart = `${futureDate}T${futureTime}:00`
 
@@ -129,7 +129,7 @@ describe('Owner Actions: Expired Cancel, Reschedule, Owner Cancel, Modify Trip',
     const mapped = mapDbRowToBookingMock(rescheduledBooking)
     assert.equal(mapped.status, 'open')
     assert.equal(mapped.driverId, null)
-    assert.equal(mapped.date, '2026-11-15')
+    assert.equal(mapped.date, futureDate)
     assert.equal(mapped.time, '10:00')
     assert.equal(mapped.cancelledBy, null)
     assert.equal(mapped.cancelReason, null)

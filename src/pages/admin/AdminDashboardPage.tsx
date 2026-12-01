@@ -63,6 +63,56 @@ export default function AdminDashboardPage() {
           <span className="text-[11px] text-[#526353]">Quick links</span>
         </div>
 
+        {/* GST Registration Limit Tracker */}
+        {(() => {
+          const completedRides = bookings.filter((b) => b.status === 'completed')
+          const totalFeeRevenue = completedRides.reduce((sum, b) => {
+            const fs = b.fareSummary as any
+            const fee = fs?.platformRevenue || (fs?.ownerFee ? fs.ownerFee * 2 : 90)
+            return sum + Number(fee || 0)
+          }, 0)
+          const limit = 2000000 // 20 Lakhs
+          const pct = Math.min(100, Number(((totalFeeRevenue / limit) * 100).toFixed(2)))
+          const remaining = Math.max(0, limit - totalFeeRevenue)
+
+          return (
+            <div className="glass !p-4 mb-4 space-y-2 border border-emerald-500/20">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#142216]">GST Registration Limit Tracker</p>
+                  <p className="text-[11px] text-[#526353]">
+                    Threshold: ₹20,00,000 (Turnover exemption)
+                  </p>
+                </div>
+                <span className="badge badge-completed text-[10px] font-bold">
+                  {pct >= 80 ? '⚠️ Action Required Soon' : '✅ Exempt (Pre-GST)'}
+                </span>
+              </div>
+
+              <div className="flex justify-between items-baseline pt-1">
+                <span className="text-xl font-black text-[#142216]">
+                  ₹{totalFeeRevenue.toLocaleString('en-IN')}
+                </span>
+                <span className="text-xs font-semibold text-[#526353]">
+                  ₹{remaining.toLocaleString('en-IN')} remaining
+                </span>
+              </div>
+
+              {/* Progress bar */}
+              <div className="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                  style={{ width: `${Math.max(2, pct)}%` }}
+                />
+              </div>
+
+              <p className="text-[10px] text-stone-500 italic">
+                ℹ Current status: You are operating below ₹20L annual platform commission. Keep gstEnabled=false until you reach this threshold.
+              </p>
+            </div>
+          )
+        })()}
+
         <div className="space-y-2.5">
           {[
             {

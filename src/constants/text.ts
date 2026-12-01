@@ -64,7 +64,7 @@ export const T = {
   notesLabel: 'Notes (optional)',
   notesPlaceholder: 'Any special instructions for the driver...',
   estimatedPrice: 'Estimated Price',
-  driverPay: 'Driver Earns',
+  driverPay: 'Your Salary',
   bookNow: 'Book Now',
   bookingCreated: 'Booking created!',
 

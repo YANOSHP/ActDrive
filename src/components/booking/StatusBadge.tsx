@@ -17,10 +17,25 @@ const statusConfig: Record<
     className: 'badge-booked',
     icon: <Car size={10} />,
   },
+  driver_arrived: {
+    label: 'Driver Arrived',
+    className: 'bg-blue-100 text-blue-900 border-blue-300 font-bold',
+    icon: <Car size={10} className="text-blue-700" />,
+  },
+  start_pending: {
+    label: 'Start OTP Pending',
+    className: 'bg-lime-100 text-lime-900 border-lime-400 font-bold',
+    icon: <Clock size={10} className="text-lime-700 animate-pulse" />,
+  },
   started: {
     label: T.statusStarted,
     className: 'badge-started',
     icon: <Clock size={10} />,
+  },
+  complete_pending: {
+    label: 'Completion OTP Pending',
+    className: 'bg-emerald-100 text-emerald-900 border-emerald-400 font-bold',
+    icon: <Clock size={10} className="text-emerald-700 animate-pulse" />,
   },
   completed: {
     label: T.statusCompleted,

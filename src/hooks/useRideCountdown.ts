@@ -20,8 +20,8 @@ export function useRideCountdown(
   )
 
   useEffect(() => {
-    // Rule: Do not display countdown for cancelled or completed rides
-    if (status === 'cancelled' || status === 'completed') {
+    // Rule: Do not display countdown for cancelled, completed, or started (in-progress) rides
+    if (status === 'cancelled' || status === 'completed' || status === 'started') {
       setCountdown(null)
       return
     }

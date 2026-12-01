@@ -22,7 +22,7 @@ export function BottomNav() {
     const isBookingsActive = pathname === '/bookings' || pathname === '/my-bookings' || pathname.startsWith('/booking/')
 
     return (
-      <nav className="bottom-nav safe-bottom">
+      <nav className="bottom-nav">
         {/* Book is on the LEFT */}
         <button
           id="nav-create-booking"
@@ -62,7 +62,7 @@ export function BottomNav() {
 
   if (userDoc?.role === 'driver') {
     return (
-      <nav className="bottom-nav safe-bottom">
+      <nav className="bottom-nav">
         <button id="nav-open-bookings" className={active('/')} onClick={() => navigate('/')}>
           <Home size={19} />
           <span>Rides</span>
@@ -83,7 +83,7 @@ export function BottomNav() {
 
   if (userDoc?.role === 'admin') {
     return (
-      <nav className="bottom-nav safe-bottom">
+      <nav className="bottom-nav">
         <button id="nav-admin-home" className={active('/admin')} onClick={() => navigate('/admin')}>
           <LayoutDashboard size={19} />
           <span>Dashboard</span>

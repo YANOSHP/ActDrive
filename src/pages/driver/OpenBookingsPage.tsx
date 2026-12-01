@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/hooks/useAuth'
 import { useOpenBookings, useDriverBookings, acceptBooking } from '@/hooks/useBookings'
@@ -41,11 +42,14 @@ import {
   AlertTriangle,
   Globe,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Repeat,
   Home,
   Sparkles,
   Moon,
 } from 'lucide-react'
+import { checkDriverCanAccept } from '@/services/walletService'
 import { requestNotificationPermission } from '@/lib/fcm'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { Booking } from '@/types'
@@ -54,20 +58,35 @@ import { computeBookingPriority } from '@/lib/bookingPriority'
 import { checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { useDriverLocationStore, getKolkataDateString } from '@/store/driverLocationStore'
-import { DEFAULT_CITIES, resolveNearestCity, driverCanTakeTrip } from '@/lib/cityRoutes'
-import { setDriverCurrentCity, changeDriverHomeCity } from '@/services/supabaseService'
-import { DriverCityPickerModal } from '@/components/driver/DriverCityPickerModal'
+import {
+  DEFAULT_CITIES,
+  resolveNearestCity,
+  driverCanTakeTrip,
+  calculateEstimatedEndDatetime,
+  getBookingLocationCoords,
+  calculateHaversineDistanceKm,
+  NEXT_TRIP_MAX_DISTANCE_KM_LOCAL,
+  NEXT_TRIP_MAX_DISTANCE_KM_LONG,
+  NEXT_TRIP_MIN_GAP_MINUTES,
+  isLongTrip,
+} from '@/lib/cityRoutes'
+import { isBookingNightPickup } from '@/lib/fareEngine'
+import { setDriverCurrentCity } from '@/services/supabaseService'
 
 export const checkIsRoundTrip = (b: Booking) =>
   b.subTripMode === 'round_trip' || b.tripType === 'round_trip'
 
-export const checkIsLong = (b: Booking) =>
-  b.tripType === 'long' ||
-  b.tripType === 'round_trip' ||
-  (Boolean(b.durationDays) && (b.durationDays || 1) > 1) ||
-  Boolean(b.ratePerDay && b.ratePerDay >= 1500)
+export const checkIsLong = (b: Booking) => {
+  if (b.tripType === 'local' || b.tripType === 'one_way') return false
+  if (b.tripType === 'long') return true
+  if (b.tripType === 'round_trip') {
+    return b.subTripMode !== 'round_trip' && (b as any).subTripMode !== 'day_duty'
+  }
+  return Boolean(b.durationDays && b.durationDays > 1)
+}
 
 export default function OpenBookingsPage() {
+  const navigate = useNavigate()
   const { user, userDoc, driverDoc } = useAuth()
   // Fetch ALL open bookings across the application in real-time
   const { bookings: allBookings, loading } = useOpenBookings(undefined, user?.uid)
@@ -87,7 +106,6 @@ export default function OpenBookingsPage() {
   const [accepting, setAccepting] = useState<string | null>(null)
   const [togglingOnline, setTogglingOnline] = useState(false)
   const [previewBooking, setPreviewBooking] = useState<Booking | null>(null)
-  const [showCityPickerModal, setShowCityPickerModal] = useState(false)
   const [suggestedCity, setSuggestedCity] = useState<string | null>(null)
   const [suggestionSource, setSuggestionSource] = useState<'geo' | 'drop'>('geo')
 
@@ -143,6 +161,17 @@ export default function OpenBookingsPage() {
     setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 6)
   }
 
+  const handleSlidePills = (direction: 'left' | 'right') => {
+    const el = pillScrollContainerRef.current
+    if (!el) return
+    const scrollAmount = 180
+    el.scrollBy({
+      left: direction === 'left' ? -scrollAmount : scrollAmount,
+      behavior: 'smooth',
+    })
+    setTimeout(checkScrollAffordance, 250)
+  }
+
   useEffect(() => {
     if (activePillRef.current) {
       activePillRef.current.scrollIntoView({
@@ -195,112 +224,115 @@ export default function OpenBookingsPage() {
             setSuggestionSource('geo')
           }
         },
-        () => {},
+        () => { },
         { timeout: 6000 }
       )
     }
   }, [activeDriverCity, dismissedSuggestionCity, driverAcceptedBookings, suggestedCity])
 
-  // Return Trips matching (trips ending within next 24 hours)
-  const returnTripsData = useMemo(() => {
+  // Next Trips (Back-to-Back Rides) matching (trips ending within next 48 hours)
+  const nextTripsData = useMemo(() => {
     const nowMs = Date.now()
     const activeTrip = driverAcceptedBookings.find((b) => {
       if (b.status !== 'booked' && b.status !== 'started') return false
       const endMs = b.estimatedEndDatetime
         ? new Date(b.estimatedEndDatetime).getTime()
         : b.endDatetime
-        ? new Date(b.endDatetime).getTime()
-        : 0
-      return endMs >= nowMs - 2 * 60 * 60 * 1000 && endMs <= nowMs + 24 * 60 * 60 * 1000
+          ? new Date(b.endDatetime).getTime()
+          : 0
+      return endMs >= nowMs - 2 * 60 * 60 * 1000 && endMs <= nowMs + 48 * 60 * 60 * 1000
     })
 
     if (!activeTrip) return null
 
-    const dropCity = (activeTrip.dropCity || activeTrip.city).toLowerCase().trim()
+    const isFirstLong = isLongTrip(activeTrip)
+    const maxDistanceKm = isFirstLong ? NEXT_TRIP_MAX_DISTANCE_KM_LONG : NEXT_TRIP_MAX_DISTANCE_KM_LOCAL
+    const dropCoords = getBookingLocationCoords(activeTrip, 'drop')
+    const dropCity = (activeTrip.dropCity || activeTrip.city || '').toLowerCase().trim()
+    const dropAreaName =
+      activeTrip.dropoffArea ||
+      activeTrip.drop?.address ||
+      activeTrip.dropCity ||
+      activeTrip.city ||
+      'Drop Location'
+
     const arrivalDate = activeTrip.estimatedEndDatetime
       ? new Date(activeTrip.estimatedEndDatetime)
       : activeTrip.endDatetime
-      ? new Date(activeTrip.endDatetime)
-      : new Date()
+        ? new Date(activeTrip.endDatetime)
+        : new Date(calculateEstimatedEndDatetime(activeTrip))
     const arrivalTimeMs = arrivalDate.getTime()
-    const freeTimeMs = arrivalTimeMs + 30 * 60 * 1000 // 30 min buffer
+    const minPickupMs = arrivalTimeMs + NEXT_TRIP_MIN_GAP_MINUTES * 60 * 1000 // 1 hr minimum gap
 
     const matching = allBookings
       .filter((b) => {
         if (user?.uid && (b.reopenedFromDriver === user.uid || b.excludedDriverIds?.includes(user.uid))) {
           return false
         }
-        return (b.city || '').toLowerCase().trim() === dropCity
+        // Distance check: pickup of next trip must be within maxDistanceKm of activeTrip drop location
+        const pickupCoords = getBookingLocationCoords(b, 'pickup')
+        if (dropCoords && pickupCoords) {
+          const distKm = calculateHaversineDistanceKm(dropCoords.lat, dropCoords.lng, pickupCoords.lat, pickupCoords.lng)
+          return distKm <= maxDistanceKm
+        }
+        // Fallback: same city
+        const bCity = (b.city || '').toLowerCase().trim()
+        return bCity === dropCity
       })
       .map((b) => {
         const canTake = driverCanTakeTrip(b, driverAcceptedBookings)
         const pickupDate = parsePickupDateTime(b.date, b.time, b.startDatetime) || new Date()
-        const fitsAfterArrival = pickupDate.getTime() >= freeTimeMs
+        const fitsAfterArrival = pickupDate.getTime() >= minPickupMs
         const headingHome = (b.dropCity || '').toLowerCase().trim() === driverHomeCity
+        const pickupCoords = getBookingLocationCoords(b, 'pickup')
+        const distanceKm =
+          dropCoords && pickupCoords
+            ? calculateHaversineDistanceKm(dropCoords.lat, dropCoords.lng, pickupCoords.lat, pickupCoords.lng)
+            : undefined
+        const gapMinutes = Math.round((pickupDate.getTime() - arrivalTimeMs) / (60 * 1000))
+
         return {
           booking: b,
           canTake,
           fitsAfterArrival,
           headingHome,
           pickupDate,
+          distanceKm,
+          gapMinutes,
         }
       })
       .sort((a, b) => {
+        if (a.canTake.ok && !b.canTake.ok) return -1
+        if (!a.canTake.ok && b.canTake.ok) return 1
         if (a.fitsAfterArrival && !b.fitsAfterArrival) return -1
         if (!a.fitsAfterArrival && b.fitsAfterArrival) return 1
-        if (a.headingHome && !b.headingHome) return -1
-        if (!a.headingHome && b.headingHome) return 1
         return a.pickupDate.getTime() - b.pickupDate.getTime()
       })
 
     return {
       activeTrip,
       dropCity,
+      dropAreaName,
+      maxDistanceKm,
+      isFirstLong,
       arrivalTimeFormatted: formatTime12h(arrivalDate.toISOString()),
       rides: matching,
     }
   }, [driverAcceptedBookings, allBookings, driverHomeCity, user?.uid])
 
-  // Counts for pills
-  const myCityCount = useMemo(() => {
+  // Bookings and counts strictly for the single active operating city
+  const activeCityBookings = useMemo(() => {
     return allBookings.filter((b) => {
       if (user?.uid && (b.reopenedFromDriver === user.uid || b.excludedDriverIds?.includes(user.uid))) return false
       const c = (b.city || '').toLowerCase().trim()
-      return c === activeDriverCity || driverAlsoServes.includes(c)
-    }).length
-  }, [allBookings, activeDriverCity, driverAlsoServes, user?.uid])
-
-  const outstationCount = useMemo(() => {
-    return allBookings.filter((b) => {
-      if (user?.uid && (b.reopenedFromDriver === user.uid || b.excludedDriverIds?.includes(user.uid))) return false
-      return (
-        b.tripType === 'long' ||
-        b.tripType === 'one_way' ||
-        b.tripType === 'round_trip' ||
-        b.subTripMode === 'one_way' ||
-        b.subTripMode === 'round_trip'
-      )
-    }).length
-  }, [allBookings, user?.uid])
-
-  const otherCitiesWithRides = useMemo(() => {
-    const cityCountMap = new Map<string, number>()
-    allBookings.forEach((b) => {
-      if (user?.uid && (b.reopenedFromDriver === user.uid || b.excludedDriverIds?.includes(user.uid))) return
-      const c = (b.city || '').toLowerCase().trim()
-      if (c && c !== activeDriverCity && !driverAlsoServes.includes(c)) {
-        cityCountMap.set(c, (cityCountMap.get(c) || 0) + 1)
-      }
+      return c === activeDriverCity
     })
-    return Array.from(cityCountMap.entries()).map(([id, count]) => {
-      const cityDef = DEFAULT_CITIES.find((city) => city.id === id)
-      return {
-        id,
-        name: cityDef ? cityDef.name : id.charAt(0).toUpperCase() + id.slice(1),
-        count,
-      }
-    })
-  }, [allBookings, activeDriverCity, driverAlsoServes, user?.uid])
+  }, [allBookings, activeDriverCity, user?.uid])
+
+  const myCityCount = activeCityBookings.length
+  const localCount = useMemo(() => activeCityBookings.filter((b) => !checkIsLong(b)).length, [activeCityBookings])
+  const longCount = useMemo(() => activeCityBookings.filter((b) => checkIsLong(b)).length, [activeCityBookings])
+  const outstationCount = longCount
 
   useEffect(() => {
     checkScrollAffordance()
@@ -312,7 +344,7 @@ export default function OpenBookingsPage() {
       el.removeEventListener('scroll', checkScrollAffordance)
       window.removeEventListener('resize', checkScrollAffordance)
     }
-  }, [allBookings.length, otherCitiesWithRides.length])
+  }, [allBookings.length])
 
   // Unique cities present across open bookings
   const availableCities = useMemo(() => {
@@ -326,22 +358,12 @@ export default function OpenBookingsPage() {
     return Array.from(set)
   }, [allBookings, user?.uid])
 
-  // Bookings belonging to the selected scope (All, Local, or Long)
+  // Bookings belonging to the selected scope (All, Local, or Long) within active city
   const scopedBookings = useMemo(() => {
-    const visibleBookings = allBookings.filter((b) => {
-      if (user?.uid) {
-        if (b.reopenedFromDriver === user.uid) return false
-        if (b.excludedDriverIds && b.excludedDriverIds.includes(user.uid)) return false
-      }
-      return true
-    })
-    if (scopeFilter === 'local') return visibleBookings.filter((b) => !checkIsLong(b))
-    if (scopeFilter === 'long') return visibleBookings.filter((b) => checkIsLong(b))
-    return visibleBookings
-  }, [allBookings, scopeFilter, user?.uid])
-
-  const localCount = useMemo(() => scopedBookings.filter((b) => !checkIsLong(b)).length, [scopedBookings])
-  const longCount = useMemo(() => scopedBookings.filter((b) => checkIsLong(b)).length, [scopedBookings])
+    if (scopeFilter === 'local') return activeCityBookings.filter((b) => !checkIsLong(b))
+    if (scopeFilter === 'long') return activeCityBookings.filter((b) => checkIsLong(b))
+    return activeCityBookings
+  }, [activeCityBookings, scopeFilter])
 
   const roundTripCount = useMemo(() => scopedBookings.filter((b) => checkIsRoundTrip(b)).length, [scopedBookings])
   const oneWayCount = useMemo(() => scopedBookings.filter((b) => !checkIsRoundTrip(b)).length, [scopedBookings])
@@ -381,28 +403,19 @@ export default function OpenBookingsPage() {
   // Displayed bookings filtered & sorted
   const bookings = useMemo(() => {
     const filtered = allBookings.filter((b) => {
-      // 1. Scope (Local vs Long)
+      // 1. Strictly enforce single active working city:
+      // "A driver sees only the rides whose pickup is in the city he has selected.
+      // A driver set to Coimbatore sees Coimbatore rides, and if he moves to Erode and switches to Erode, he sees Erode rides.
+      // One city at a time: A driver can have only one active city, so he doesn’t see rides from two cities at once."
+      const bCity = (b.city || '').toLowerCase().trim()
+      if (bCity !== activeDriverCity) {
+        return false
+      }
+
+      // 2. Scope (Local vs Long)
       const isLong = checkIsLong(b)
       if (scopeFilter === 'local' && isLong) return false
       if (scopeFilter === 'long' && !isLong) return false
-
-      // 2. City Pill Filtering
-      if (selectedPill === 'my_city') {
-        const bCity = (b.city || '').toLowerCase().trim()
-        const isMyCity = bCity === activeDriverCity || driverAlsoServes.includes(bCity)
-        if (!isMyCity) return false
-      } else if (selectedPill === 'outstation_return') {
-        const isOutstation =
-          b.tripType === 'long' ||
-          b.tripType === 'one_way' ||
-          b.tripType === 'round_trip' ||
-          b.subTripMode === 'one_way' ||
-          b.subTripMode === 'round_trip'
-        if (!isOutstation) return false
-      } else if (selectedPill !== 'all') {
-        const bCity = (b.city || '').toLowerCase().trim()
-        if (bCity !== selectedPill.toLowerCase().trim()) return false
-      }
 
       // 3. Route Mode
       const isRound = checkIsRoundTrip(b)
@@ -486,6 +499,14 @@ export default function OpenBookingsPage() {
 
   const handleAccept = async (bookingId: string) => {
     if (!userDoc || !user) return
+
+    // 1. Check Driver Wallet minimum balance (Rs 100 required)
+    const walletCheck = await checkDriverCanAccept(user.uid)
+    if (!walletCheck.ok) {
+      toast.error(walletCheck.reason || 'Minimum wallet balance of ₹100 is required to accept new rides.')
+      return
+    }
+
     const targetBooking = allBookings.find((b) => b.id === bookingId)
     if (targetBooking?.excludedDriverIds?.includes(user.uid)) {
       toast.error('You cannot accept this trip because you previously requested cancellation.')
@@ -510,6 +531,39 @@ export default function OpenBookingsPage() {
       toast.error(err.message || 'Failed to accept booking')
     } finally {
       setAccepting(null)
+    }
+  }
+
+  const handlePromptCitySwitch = async () => {
+    if (!suggestedCity || !user) return
+
+    // 1. Block changes during an ongoing active trip
+    const hasActiveStartedTrip = driverAcceptedBookings.some(
+      (b) => b.status === 'started' || b.startOtpRequested
+    )
+    if (hasActiveStartedTrip) {
+      toast.error('Cannot change working city during an active trip. Complete current ride first.')
+      return
+    }
+
+    // 2. Check if driver has accepted upcoming bookings in active city
+    const upcoming = driverAcceptedBookings.filter(
+      (b) => b.status === 'booked' && (b.city || '').toLowerCase().trim() === activeDriverCity
+    )
+    if (upcoming.length > 0) {
+      const confirmSwitch = window.confirm(
+        `You have ${upcoming.length} upcoming booking(s) in ${activeDriverCity.toUpperCase()}. Switching working city will keep these bookings active. Proceed to switch to ${suggestedCity.toUpperCase()}?`
+      )
+      if (!confirmSwitch) return
+    }
+
+    try {
+      await setDriverCurrentCity(user.uid, suggestedCity)
+      toast.success(`Working city switched to ${suggestedCity.toUpperCase()}!`)
+      dismissSuggestion(suggestedCity)
+      setSuggestedCity(null)
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to switch working city')
     }
   }
 
@@ -548,17 +602,18 @@ export default function OpenBookingsPage() {
           <button
             type="button"
             id="btn-active-city-chip"
-            onClick={() => setShowCityPickerModal(true)}
+            onClick={() => navigate('/settings')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 border border-white/95 text-xs font-bold text-[#142216] shadow-2xs hover:bg-white active:scale-95 transition-all cursor-pointer"
+            title="Manage working city in Settings"
           >
-            <MapPin size={12} className="text-[#84cc16]" />
+            <MapPin size={12} className={isOverrideActive ? 'text-amber-600' : 'text-[#84cc16]'} />
             <span>Active City: <strong className="capitalize">{activeDriverCity}</strong></span>
             {isOverrideActive && (
               <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-900 font-extrabold">
-                Today
+                Override
               </span>
             )}
-            <ChevronDown size={12} className="text-gray-400 ml-0.5" />
+            <ChevronRight size={12} className="text-gray-400 ml-0.5" />
           </button>
           <span className="text-[11px] text-[#526353] font-medium">
             Home: <strong className="capitalize text-[#142216]">{driverHomeCity}</strong>
@@ -575,26 +630,22 @@ export default function OpenBookingsPage() {
               <div className="min-w-0">
                 <p className="text-xs font-black text-[#142216] leading-tight truncate">
                   {suggestionSource === 'drop'
-                    ? `You arrived in ${suggestedCity.toUpperCase()}`
-                    : `You're in ${suggestedCity.toUpperCase()}`}
+                    ? `You are now in ${suggestedCity.toUpperCase()}`
+                    : `You're near ${suggestedCity.toUpperCase()}`}
                 </p>
                 <p className="text-[11px] text-[#526353] font-semibold">
-                  Show {suggestedCity.toUpperCase()} rides in your feed?
+                  You are now in {suggestedCity.toUpperCase()}. Switch your city?
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedPill(suggestedCity)
-                  dismissSuggestion(suggestedCity)
-                  setSuggestedCity(null)
-                  toast.success(`Switched feed to ${suggestedCity.toUpperCase()}`)
-                }}
-                className="px-2.5 py-1 rounded-full bg-[#15220f] text-white text-[11px] font-extrabold hover:bg-black transition-all cursor-pointer shadow-xs"
+                id="btn-switch-suggested-city"
+                onClick={handlePromptCitySwitch}
+                className="px-3 py-1 rounded-full bg-[#15220f] text-white text-[11px] font-extrabold hover:bg-black transition-all cursor-pointer shadow-xs"
               >
-                Show Rides
+                Switch City
               </button>
               <button
                 type="button"
@@ -610,30 +661,30 @@ export default function OpenBookingsPage() {
           </div>
         )}
 
-        {/* Return Trips from {drop_city} Section (ALWAYS visible regardless of active filter) */}
-        {returnTripsData && returnTripsData.rides.length > 0 && (
+        {/* Next Trips from {drop_location} Section (Back-to-Back Rides) */}
+        {nextTripsData && nextTripsData.rides.length > 0 && (
           <div className="mb-4 p-3.5 rounded-3xl bg-gradient-to-br from-amber-50/90 via-emerald-50/80 to-lime-50/90 border border-amber-300/60 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
                   <Repeat size={15} />
                 </div>
                 <div>
                   <h3 className="text-xs font-black text-[#142216] uppercase tracking-wide flex items-center gap-1.5">
-                    <span>Return Trips from {returnTripsData.dropCity.toUpperCase()}</span>
-                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-amber-500 text-white">
-                      {returnTripsData.rides.length}
+                    <span>Next Trips from {nextTripsData.dropAreaName.toUpperCase()} (Back-to-Back)</span>
+                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-emerald-600 text-white">
+                      {nextTripsData.rides.length}
                     </span>
                   </h3>
                   <p className="text-[11px] text-[#526353]">
-                    Arriving at ~{returnTripsData.arrivalTimeFormatted} from Trip #{returnTripsData.activeTrip.id}
+                    Arriving ~{nextTripsData.arrivalTimeFormatted} (Trip #{nextTripsData.activeTrip.id}) • Max {nextTripsData.maxDistanceKm} km range ({nextTripsData.isFirstLong ? 'Long' : 'Local'} trip)
                   </p>
                 </div>
               </div>
             </div>
 
             <div className="space-y-2.5">
-              {returnTripsData.rides.map(({ booking: rBooking, canTake, fitsAfterArrival, headingHome }) => {
+              {nextTripsData.rides.map(({ booking: rBooking, canTake, fitsAfterArrival, headingHome, distanceKm, gapMinutes }) => {
                 const isAcceptingThis = accepting === rBooking.id
                 return (
                   <div
@@ -642,23 +693,29 @@ export default function OpenBookingsPage() {
                   >
                     <div className="flex items-center justify-between gap-1 flex-wrap">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="badge text-[9px] bg-amber-100 text-amber-900 border-amber-300 font-extrabold">
-                          Return Match
+                        <span className="badge text-[9px] bg-emerald-100 text-emerald-900 border-emerald-300 font-extrabold flex items-center gap-1">
+                          <Sparkles size={9} />
+                          Next Ride Match
                         </span>
+                        {distanceKm !== undefined && (
+                          <span className="badge text-[9px] bg-amber-100 text-amber-900 border-amber-300 font-bold">
+                            📍 {distanceKm.toFixed(1)} km from drop
+                          </span>
+                        )}
                         {fitsAfterArrival && (
-                          <span className="badge text-[9px] bg-emerald-100 text-emerald-900 border-emerald-300 font-bold flex items-center gap-1">
-                            <Sparkles size={9} />
-                            Fits after your {returnTripsData.arrivalTimeFormatted} arrival
+                          <span className="badge text-[9px] bg-blue-100 text-blue-900 border-blue-300 font-bold">
+                            ⏱️ {gapMinutes >= 60 ? `${Math.floor(gapMinutes / 60)}h ${gapMinutes % 60}m` : `${gapMinutes}m`} gap after arrival
                           </span>
                         )}
-                        {headingHome && (
+                        {headingHome ? (
                           <span className="badge text-[9px] bg-indigo-100 text-indigo-900 border-indigo-300 font-bold">
-                            Destination: {driverHomeCity.toUpperCase()} (Home)
+                            🏡 To {driverHomeCity.toUpperCase()} (Home)
+                          </span>
+                        ) : (
+                          <span className="badge text-[9px] bg-gray-100 text-gray-800 font-bold">
+                            ➡️ To {(rBooking.dropoffArea || rBooking.dropCity || rBooking.city).toUpperCase()}
                           </span>
                         )}
-                        <span className="badge text-[9px] bg-gray-100 text-gray-800 font-bold capitalize">
-                          📍 {rBooking.city}
-                        </span>
                       </div>
                       <span className="text-xs font-black text-[#142216]">
                         {PRICING.currency}{rBooking.driverPay}
@@ -695,13 +752,12 @@ export default function OpenBookingsPage() {
                         type="button"
                         disabled={!canTake.ok || isAcceptingThis || !isOnline}
                         onClick={() => handleAccept(rBooking.id)}
-                        className={`flex-1 !py-1.5 text-xs font-black rounded-full shadow-xs transition-all ${
-                          canTake.ok && isOnline
-                            ? 'bg-[#15220f] text-white hover:bg-black cursor-pointer'
-                            : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                        }`}
+                        className={`flex-1 !py-1.5 text-xs font-black rounded-full shadow-xs transition-all ${canTake.ok && isOnline
+                          ? 'bg-[#15220f] text-white hover:bg-black cursor-pointer'
+                          : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
+                          }`}
                       >
-                        {isAcceptingThis ? 'Accepting...' : canTake.ok ? 'Accept Return Ride' : 'Conflict'}
+                        {isAcceptingThis ? 'Accepting...' : canTake.ok ? 'Accept Next Ride' : 'Conflict'}
                       </button>
                     </div>
                   </div>
@@ -732,300 +788,200 @@ export default function OpenBookingsPage() {
           )}
         </div>
 
-        {/* 1. Quick Search Bar */}
-        <div className="relative mb-3">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#526353]" />
-          <input
-            type="text"
-            id="driver-search-rides"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search pickup area, drop, city, car..."
-            className="liquid-inner-input !pl-9 !pr-8 !py-2.5 !text-xs !rounded-2xl"
-          />
-          {searchQuery && (
+        {/* Filter Section Card */}
+        <div className="card p-3.5 mb-3.5 rounded-3xl bg-white/80 border border-white/90 shadow-sm space-y-3">
+
+
+          {/* 2. Primary Scope Tabs (Local vs Long) */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#f0f4ee] border border-gray-200/60 shadow-2xs">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#526353] hover:text-[#142216] cursor-pointer"
+              id="scope-all"
+              onClick={() => setScopeFilter('all')}
+              className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'all'
+                ? 'bg-[#15220f] text-white shadow-xs'
+                : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
+                }`}
             >
-              <X size={14} />
+              <span>All Rides</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-[#15220f]/10 text-[#142216]'
+                  }`}
+              >
+                {myCityCount}
+              </span>
             </button>
+
+            <button
+              type="button"
+              id="scope-local"
+              onClick={() => setScopeFilter('local')}
+              className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'local'
+                ? 'bg-[#15220f] text-white shadow-xs'
+                : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
+                }`}
+            >
+              <span>📍 Local</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'local' ? 'bg-white/20 text-white' : 'bg-lime-500/20 text-lime-900'
+                  }`}
+              >
+                {localCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              id="scope-long"
+              onClick={() => setScopeFilter('long')}
+              className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'long'
+                ? 'bg-[#15220f] text-white shadow-xs'
+                : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
+                }`}
+            >
+              <span>🛣️ Long</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'long' ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-900'
+                  }`}
+              >
+                {longCount}
+              </span>
+            </button>
+          </div>
+
+          {/* 3. Essential Filter Pills Slider: Own Board, T Board & all options in the SAME LINE with slider */}
+          <div className="relative flex items-center gap-1.5 w-full">
+            {canScrollLeft && (
+              <button
+                type="button"
+                id="filter-slide-left"
+                onClick={() => handleSlidePills('left')}
+                className="w-7 h-7 rounded-full bg-white text-[#142216] border border-gray-200 shadow-sm flex items-center justify-center shrink-0 hover:bg-gray-100 cursor-pointer active:scale-95 transition-all z-10"
+                aria-label="Slide filters left"
+              >
+                <ChevronLeft size={14} />
+              </button>
+            )}
+
+            <div
+              ref={pillScrollContainerRef}
+              className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-1 px-0.5 scroll-smooth select-none w-full"
+              style={{
+                WebkitOverflowScrolling: 'touch',
+              }}
+            >
+              {/* Filters Modal Trigger */}
+              <button
+                type="button"
+                id="open-filters-modal"
+                onClick={() => setShowFiltersModal(true)}
+                className={`h-7 px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none shrink-0 whitespace-nowrap ${activeSecondaryFilterCount > 0
+                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
+                  : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
+                  }`}
+              >
+                <SlidersHorizontal size={11} className={activeSecondaryFilterCount > 0 ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
+                <span>Filters</span>
+                {activeSecondaryFilterCount > 0 && (
+                  <span className="w-3.5 h-3.5 rounded-full bg-[#daf83c] text-[#15220f] text-[9px] font-extrabold flex items-center justify-center">
+                    {activeSecondaryFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Pill 4: [One-Way] */}
+              <button
+                type="button"
+                id="pill-one-way"
+                onClick={() => setModeFilter(modeFilter === 'one_way' ? 'all' : 'one_way')}
+                className={`h-7 px-2.5 py-1 text-xs font-semibold flex items-center gap-1 rounded-full border transition-all cursor-pointer select-none shrink-0 whitespace-nowrap ${modeFilter === 'one_way'
+                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
+                  : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
+                  }`}
+              >
+                <Compass size={11} className={modeFilter === 'one_way' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
+                <span>One-Way</span>
+                <span className="text-[10px] opacity-80 font-bold">({oneWayCount})</span>
+              </button>
+
+              {/* Pill 5: [Round Trip] */}
+              <button
+                type="button"
+                id="pill-round-trip"
+                onClick={() => setModeFilter(modeFilter === 'round_trip' ? 'all' : 'round_trip')}
+                className={`h-7 px-2.5 py-1 text-xs font-semibold flex items-center gap-1 rounded-full border transition-all cursor-pointer select-none shrink-0 whitespace-nowrap ${modeFilter === 'round_trip'
+                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
+                  : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
+                  }`}
+              >
+                <ArrowRightLeft size={11} className={modeFilter === 'round_trip' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
+                <span>Round Trip</span>
+                <span className="text-[10px] opacity-80 font-bold">({roundTripCount})</span>
+              </button>
+
+              {/* Board: Own Board (In the same line, not down) */}
+              <button
+                type="button"
+                onClick={() => setBoardFilter(boardFilter === 'own_board' ? 'all' : 'own_board')}
+                className={`h-7 px-2.5 py-1 text-xs font-semibold flex items-center gap-1 rounded-full border transition-all cursor-pointer select-none shrink-0 whitespace-nowrap ${boardFilter === 'own_board'
+                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
+                  : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
+                  }`}
+              >
+                <span>🚗 Own Board</span>
+                <span className="text-[10px] opacity-80 font-bold">({ownBoardCount})</span>
+              </button>
+
+              {/* Board: T Board (In the same line, not down) */}
+              <button
+                type="button"
+                onClick={() => setBoardFilter(boardFilter === 't_board' ? 'all' : 't_board')}
+                className={`h-7 px-2.5 py-1 text-xs font-semibold flex items-center gap-1 rounded-full border transition-all cursor-pointer select-none shrink-0 whitespace-nowrap ${boardFilter === 't_board'
+                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
+                  : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
+                  }`}
+              >
+                <span>🚕 T Board</span>
+                <span className="text-[10px] opacity-80 font-bold">({tBoardCount})</span>
+              </button>
+            </div>
+
+            {canScrollRight && (
+              <button
+                type="button"
+                id="filter-slide-right"
+                onClick={() => handleSlidePills('right')}
+                className="w-7 h-7 rounded-full bg-white text-[#142216] border border-gray-200 shadow-sm flex items-center justify-center shrink-0 hover:bg-gray-100 cursor-pointer active:scale-95 transition-all z-10"
+                aria-label="Slide filters right"
+              >
+                <ChevronRight size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* 4. Active Filters Summary Bar */}
+          {hasAnyFilterActive && (
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-gray-200/60">
+              <span className="text-[#526353] font-medium text-[11px]">
+                Showing <strong className="text-[#142216] font-bold">{bookings.length}</strong> of{' '}
+                {scopeFilter === 'local'
+                  ? `${localCount} Local`
+                  : scopeFilter === 'long'
+                    ? `${longCount} Long`
+                    : `${myCityCount}`}{' '}
+                rides
+              </span>
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="text-[#2b3e02] hover:text-[#142216] font-bold flex items-center gap-1 cursor-pointer text-[11px] px-2 py-0.5 rounded-md hover:bg-black/5"
+              >
+                <RotateCcw size={11} />
+                <span>Reset All</span>
+              </button>
+            </div>
           )}
         </div>
-
-        {/* 2. Primary Scope Tabs (Local vs Long) */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/70 border border-white/90 shadow-2xs mb-3">
-          <button
-            type="button"
-            id="scope-all"
-            onClick={() => setScopeFilter('all')}
-            className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'all'
-              ? 'bg-[#15220f] text-white shadow-xs'
-              : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
-              }`}
-          >
-            <span>All Rides</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-[#15220f]/10 text-[#142216]'
-                }`}
-            >
-              {allBookings.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            id="scope-local"
-            onClick={() => setScopeFilter('local')}
-            className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'local'
-              ? 'bg-[#15220f] text-white shadow-xs'
-              : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
-              }`}
-          >
-            <span>📍 Local</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'local' ? 'bg-white/20 text-white' : 'bg-lime-500/20 text-lime-900'
-                }`}
-            >
-              {localCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            id="scope-long"
-            onClick={() => setScopeFilter('long')}
-            className={`py-2 px-1.5 rounded-xl text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${scopeFilter === 'long'
-              ? 'bg-[#15220f] text-white shadow-xs'
-              : 'text-[#526353] hover:bg-white/80 hover:text-[#142216]'
-              }`}
-          >
-            <span>🛣️ Long</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${scopeFilter === 'long' ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-900'
-                }`}
-            >
-              {longCount}
-            </span>
-          </button>
-        </div>
-
-        {/* 3. Essential Filter Pills (City Navigation & Categories) */}
-        <div className="relative mb-2.5 w-full max-w-full overflow-hidden">
-          <div
-            ref={pillScrollContainerRef}
-            className="flex items-center gap-2 overflow-x-auto py-1 px-1 scrollbar-none touch-pan-x"
-            style={{
-              WebkitMaskImage: scrollMaskStyle,
-              maskImage: scrollMaskStyle,
-              WebkitOverflowScrolling: 'touch',
-            }}
-          >
-            {/* Filters Modal Trigger */}
-            <button
-              type="button"
-              id="open-filters-modal"
-              onClick={() => setShowFiltersModal(true)}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                activeSecondaryFilterCount > 0
-                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
-                  : 'bg-white/80 text-[#142216] border-white/90 hover:bg-white'
-              }`}
-            >
-              <SlidersHorizontal size={12} className={activeSecondaryFilterCount > 0 ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>Filters</span>
-              {activeSecondaryFilterCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-[#daf83c] text-[#15220f] text-[10px] font-extrabold flex items-center justify-center ml-0.5">
-                  {activeSecondaryFilterCount}
-                </span>
-              )}
-            </button>
-
-            {/* Pill 1: [My city] */}
-            <button
-              type="button"
-              id="pill-my-city"
-              ref={selectedPill === 'my_city' ? activePillRef : null}
-              onClick={() => setSelectedPill('my_city')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                selectedPill === 'my_city'
-                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <Home size={12} className={selectedPill === 'my_city' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>My City ({activeDriverCity.charAt(0).toUpperCase() + activeDriverCity.slice(1)})</span>
-              <span className="text-[10px] opacity-80 font-bold">({myCityCount})</span>
-            </button>
-
-            {/* Pill 2: [All] */}
-            <button
-              type="button"
-              id="pill-all-cities"
-              ref={selectedPill === 'all' ? activePillRef : null}
-              onClick={() => setSelectedPill('all')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                selectedPill === 'all'
-                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <Globe size={12} className={selectedPill === 'all' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>All</span>
-              <span className="text-[10px] opacity-80 font-bold">({allBookings.length})</span>
-            </button>
-
-            {/* Pill 3: [Outstation / Return] */}
-            <button
-              type="button"
-              id="pill-outstation-return"
-              ref={selectedPill === 'outstation_return' ? activePillRef : null}
-              onClick={() => setSelectedPill('outstation_return')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                selectedPill === 'outstation_return'
-                  ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <Navigation size={12} className={selectedPill === 'outstation_return' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>Outstation / Return</span>
-              <span className="text-[10px] opacity-80 font-bold">({outstationCount})</span>
-            </button>
-
-            {/* Dynamic Pills: One pill per other city with open rides */}
-            {otherCitiesWithRides.map((c) => {
-              const isSelected = selectedPill.toLowerCase() === c.id.toLowerCase()
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  id={`pill-city-${c.id}`}
-                  ref={isSelected ? activePillRef : null}
-                  onClick={() => setSelectedPill(c.id)}
-                  className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                    isSelected
-                      ? 'bg-[#15220f] text-white border-[#15220f] shadow-xs'
-                      : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-                  }`}
-                >
-                  <MapPin size={11} className={isSelected ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-                  <span>{c.name}</span>
-                  <span className="text-[10px] opacity-80 font-bold">({c.count})</span>
-                </button>
-              )
-            })}
-
-            {/* Mode: Round Trip Chip */}
-            <button
-              type="button"
-              onClick={() => setModeFilter(modeFilter === 'round_trip' ? 'all' : 'round_trip')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                modeFilter === 'round_trip'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <ArrowRightLeft size={12} className={modeFilter === 'round_trip' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>Round Trip</span>
-              <span className="text-[10px] opacity-80 font-bold">({roundTripCount})</span>
-            </button>
-
-            {/* Mode: One Way Chip */}
-            <button
-              type="button"
-              onClick={() => setModeFilter(modeFilter === 'one_way' ? 'all' : 'one_way')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                modeFilter === 'one_way'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <Compass size={12} className={modeFilter === 'one_way' ? 'text-[#daf83c]' : 'text-[#6e806f]'} />
-              <span>One Way</span>
-              <span className="text-[10px] opacity-80 font-bold">({oneWayCount})</span>
-            </button>
-
-            {/* Board: Own Board Chip */}
-            <button
-              type="button"
-              onClick={() => setBoardFilter(boardFilter === 'own_board' ? 'all' : 'own_board')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                boardFilter === 'own_board'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <span>🚗 Own Board</span>
-              <span className="text-[10px] opacity-80 font-bold">({ownBoardCount})</span>
-            </button>
-
-            {/* Board: T Board Chip */}
-            <button
-              type="button"
-              onClick={() => setBoardFilter(boardFilter === 't_board' ? 'all' : 't_board')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                boardFilter === 't_board'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <span>🚕 T Board</span>
-              <span className="text-[10px] opacity-80 font-bold">({tBoardCount})</span>
-            </button>
-
-            {/* Date: Today Chip */}
-            <button
-              type="button"
-              onClick={() => setDateFilter(dateFilter === 'today' ? 'all' : 'today')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                dateFilter === 'today'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <Calendar size={12} className={dateFilter === 'today' ? 'text-[#daf83c]' : 'text-[#6e806f]'} />
-              <span>Today</span>
-            </button>
-
-            {/* Sort: Highest Pay Chip */}
-            <button
-              type="button"
-              onClick={() => setSortBy(sortBy === 'highest_pay' ? 'soonest' : 'highest_pay')}
-              className={`h-8 px-3 py-1 text-xs font-semibold shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full border transition-all cursor-pointer select-none ${
-                sortBy === 'highest_pay'
-                  ? 'bg-[#15220f] text-white border-[#15220f]'
-                  : 'bg-white/70 text-[#142216] border-white/80 hover:bg-white'
-              }`}
-            >
-              <ArrowUpDown size={12} className={sortBy === 'highest_pay' ? 'text-[#daf83c]' : 'text-[#84cc16]'} />
-              <span>Highest Pay</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 4. Active Filters Summary Bar */}
-        {hasAnyFilterActive && (
-          <div className="flex items-center justify-between text-xs py-1.5 px-2 mb-2 rounded-xl bg-white/50 border border-white/70">
-            <span className="text-[#526353] font-medium text-[11px]">
-              Showing <strong className="text-[#142216] font-bold">{bookings.length}</strong> of{' '}
-              {scopeFilter === 'local'
-                ? `${localCount} Local`
-                : scopeFilter === 'long'
-                  ? `${longCount} Long`
-                  : `${allBookings.length}`}{' '}
-              rides
-            </span>
-            <button
-              type="button"
-              onClick={resetAllFilters}
-              className="text-[#2b3e02] hover:text-[#142216] font-bold flex items-center gap-1 cursor-pointer text-[11px]"
-            >
-              <RotateCcw size={11} />
-              <span>Reset All</span>
-            </button>
-          </div>
-        )}
 
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
@@ -1077,12 +1033,31 @@ export default function OpenBookingsPage() {
               })
               const isRoundTrip = booking.subTripMode === 'round_trip' || booking.tripType === 'round_trip'
               const isOneWay = !isRoundTrip
-              const isLong =
-                booking.tripType === 'long' ||
-                booking.tripType === 'round_trip' ||
-                (Boolean(booking.durationDays) && (booking.durationDays || 1) > 1) ||
-                Boolean(booking.ratePerDay && booking.ratePerDay >= 1500)
+              const isLong = checkIsLong(booking)
+              const nightAllowanceAmount =
+                Number((booking.fareSummary as any)?.nightAllowance) > 0
+                  ? Number((booking.fareSummary as any).nightAllowance)
+                  : (isLong ? 500 : 200)
               const boardLabel = booking.boardType === 't_board' ? 'T Board' : 'Own Board'
+
+              // Compute true net earnings for display (base - driver fee + night allowance)
+              const _bfs = booking.fareSummary as any
+              const _bLocal = booking.tripType === 'local'
+              const _bDurationH = booking.durationHours || 1
+              const _bRatePerDay = booking.ratePerDay || (_bLocal ? 1300 : 1500)
+              const _bDriverBase =
+                _bfs?.driverBase ||
+                (_bLocal ? Math.round((_bDurationH * _bRatePerDay) / 12) : _bRatePerDay * (booking.days || 1))
+              const _bDriverFeePercent = _bfs?.driverFeePercent || 3
+              const _bDriverFee =
+                _bfs?.driverFee != null
+                  ? _bfs.driverFee
+                  : Math.max(10, Math.round(_bDriverBase * (_bDriverFeePercent / 100)))
+              const _bNightAllowance = isBookingNightPickup(booking) ? nightAllowanceAmount : 0
+              const cardNetEarnings =
+                _bfs?.driverFee != null && _bfs?.driverPay != null
+                  ? _bfs.driverPay
+                  : _bDriverBase - _bDriverFee + _bNightAllowance
 
               const carLabel = booking.car?.name
                 ? `${booking.car.name} (${booking.car.type})`
@@ -1096,25 +1071,30 @@ export default function OpenBookingsPage() {
               const isAccepting = accepting === booking.id
               const canTake = driverCanTakeTrip(booking, driverAcceptedBookings)
               const route = getTripRouteDetails(booking)
+              const isNightTrip = isBookingNightPickup(booking)
 
               return (
                 <div
                   key={booking.id}
-                  className={`card space-y-3 relative overflow-hidden transition-all duration-300 ${isHighOrUrgent
-                    ? '!border-2 !border-rose-500/80 shadow-[0_8px_30px_rgba(244,63,94,0.18)] hover:shadow-[0_12px_36px_rgba(244,63,94,0.28)] ring-1 ring-rose-400/30'
-                    : ''
+                  className={`card space-y-3 relative overflow-hidden transition-all duration-300 ${isNightTrip
+                    ? 'night-card'
+                    : isHighOrUrgent
+                      ? '!border-2 !border-rose-500/80 shadow-[0_8px_30px_rgba(244,63,94,0.18)] hover:shadow-[0_12px_36px_rgba(244,63,94,0.28)] ring-1 ring-rose-400/30'
+                      : ''
                     }`}
                   style={
-                    isHighOrUrgent
-                      ? {
-                        background:
-                          'linear-gradient(135deg, rgba(255, 241, 242, 0.96) 0%, rgba(255, 255, 255, 0.98) 50%, rgba(254, 226, 226, 0.92) 100%)',
-                      }
-                      : undefined
+                    isNightTrip
+                      ? undefined
+                      : isHighOrUrgent
+                        ? {
+                          background:
+                            'linear-gradient(135deg, rgba(255, 241, 242, 0.96) 0%, rgba(255, 255, 255, 0.98) 50%, rgba(254, 226, 226, 0.92) 100%)',
+                        }
+                        : undefined
                   }
                 >
-                  {/* High Priority / Urgent In-Flow Ribbon */}
-                  {isHighOrUrgent && (
+                  {/* High Priority / Urgent In-Flow Ribbon (Daytime only; Night rides retain existing night UI without redesign) */}
+                  {isHighOrUrgent && !isNightTrip && (
                     <div className="w-full rounded-2xl px-3.5 py-1.5 mb-1 bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white shadow-xs flex items-center justify-between">
                       <div className="flex items-center gap-1.5 font-black text-[11px] tracking-wide uppercase">
                         <Flame size={14} className="text-amber-300 animate-pulse fill-amber-300" />
@@ -1133,7 +1113,14 @@ export default function OpenBookingsPage() {
                       status={booking.status}
                       cancelledBy={booking.cancelledBy}
                       viewerRole="driver"
+                      className={isNightTrip ? 'night-badge-open' : ''}
                     />
+                    {isNightTrip && (
+                      <span className="badge text-[9px] night-chip-night font-black shadow-xs flex items-center gap-1">
+                        <Moon size={10} className="fill-indigo-300 text-indigo-300" />
+                        <span>NIGHT (+₹{nightAllowanceAmount})</span>
+                      </span>
+                    )}
                     {isUrgent && (
                       <span className="badge text-[9px] bg-red-700 text-white font-black uppercase tracking-wide border-red-800 shadow-xs flex items-center gap-1 animate-pulse">
                         <Flame size={10} className="fill-white" />
@@ -1146,7 +1133,7 @@ export default function OpenBookingsPage() {
                         HIGH PRIORITY
                       </span>
                     )}
-                    {isNormalPriority && (
+                    {isNormalPriority && !isNightTrip && (
                       <span className="badge text-[9px] bg-slate-100 text-slate-700 border border-slate-300 font-bold shadow-2xs">
                         Normal
                       </span>
@@ -1156,14 +1143,29 @@ export default function OpenBookingsPage() {
                         Cancelled by You
                       </span>
                     )}
-                    <span className="badge text-[9px] bg-white/90 text-[#142216] border border-white/90 shadow-2xs font-bold">
+                    <span
+                      className={`badge text-[9px] font-extrabold ${isNightTrip
+                        ? 'night-chip-neutral'
+                        : 'bg-white/90 text-[#142216] border border-white/90 shadow-2xs'
+                        }`}
+                    >
                       {boardLabel}
                     </span>
-                    <span className="badge text-[9px] bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold">
+                    <span
+                      className={`badge text-[9px] font-extrabold ${isNightTrip
+                        ? 'night-chip-highlight'
+                        : 'bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold'
+                        }`}
+                    >
                       {isLong ? 'Long' : 'Local'}
                     </span>
                     {booking.city && (
-                      <span className="badge text-[9px] bg-white/90 text-[#142216] border border-white/90 font-bold">
+                      <span
+                        className={`badge text-[9px] font-extrabold ${isNightTrip
+                          ? 'night-chip-neutral'
+                          : 'bg-white/90 text-[#142216] border border-white/90 font-bold'
+                          }`}
+                      >
                         📍 {booking.city}
                       </span>
                     )}
@@ -1173,7 +1175,12 @@ export default function OpenBookingsPage() {
                       </span>
                     )}
                     {isOneWay && (
-                      <span className="badge text-[9px] bg-amber-100 text-amber-800 border-amber-300 font-bold flex items-center gap-1">
+                      <span
+                        className={`badge text-[9px] font-bold flex items-center gap-1 ${isNightTrip
+                          ? 'night-chip-neutral !text-amber-300 !border-amber-500/50'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                          }`}
+                      >
                         <Bus size={9} />
                         <span>arranged return</span>
                       </span>
@@ -1181,7 +1188,12 @@ export default function OpenBookingsPage() {
                   </div>
 
                   {/* 2. Route & Timer Box (Side-by-Side as in Design) */}
-                  <div className="p-3 sm:p-3.5 rounded-2xl bg-white/85 border border-white/90 space-y-2">
+                  <div
+                    className={`p-3 sm:p-3.5 rounded-2xl space-y-2 ${isNightTrip
+                      ? 'night-surface-box'
+                      : 'bg-white/85 border border-white/90'
+                      }`}
+                  >
                     <div className="flex flex-col sm:flex-row items-stretch gap-3">
                       {/* Left Column: Route Details */}
                       <div className="min-w-0 flex-1 space-y-2 justify-center flex flex-col">
@@ -1190,14 +1202,33 @@ export default function OpenBookingsPage() {
                           <div
                             className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 shadow-xs mt-0.5 ${isHighOrUrgent
                               ? 'bg-rose-500/15 border border-rose-400/50 text-rose-700'
-                              : 'bg-emerald-500/15 border border-emerald-400 text-emerald-700'
+                              : isNightTrip
+                                ? 'bg-indigo-500/25 border border-indigo-400 text-indigo-200'
+                                : 'bg-emerald-500/15 border border-emerald-400 text-emerald-700'
                               }`}
                           >
-                            <MapPin size={11} className={isHighOrUrgent ? 'text-rose-600' : 'text-emerald-700'} />
+                            <MapPin
+                              size={11}
+                              className={
+                                isHighOrUrgent
+                                  ? 'text-rose-600'
+                                  : isNightTrip
+                                    ? 'text-indigo-200'
+                                    : 'text-emerald-700'
+                              }
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] text-[#6e806f] font-semibold uppercase tracking-wider">Pickup Location</p>
-                            <p className="text-sm font-bold text-[#142216] leading-snug break-words">
+                            <p
+                              className={`text-[10px] font-bold uppercase tracking-wider ${isNightTrip ? 'night-label' : 'text-[#6e806f]'
+                                }`}
+                            >
+                              Pickup Location
+                            </p>
+                            <p
+                              className={`text-sm font-bold leading-snug break-words ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                                }`}
+                            >
                               {route.pickupArea}
                             </p>
                           </div>
@@ -1205,13 +1236,32 @@ export default function OpenBookingsPage() {
 
                         {/* 2. Reaching Location (For Long Round Trip) */}
                         {route.isLongRoundTrip && (
-                          <div className="flex items-start gap-2.5 pt-2 border-t border-gray-100/80">
-                            <div className="w-5 h-5 rounded-full bg-blue-500/15 border border-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                              <Compass size={11} className="text-blue-700" />
+                          <div
+                            className={`flex items-start gap-2.5 pt-2 border-t ${isNightTrip ? 'night-divider' : 'border-gray-100/80'
+                              }`}
+                          >
+                            <div
+                              className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${isNightTrip
+                                ? 'bg-blue-500/25 border border-blue-400 text-blue-200'
+                                : 'bg-blue-500/15 border border-blue-400 text-blue-700'
+                                }`}
+                            >
+                              <Compass
+                                size={11}
+                                className={isNightTrip ? 'text-blue-200' : 'text-blue-700'}
+                              />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-[10px] text-blue-700 font-bold uppercase tracking-wider">Reaching Location</p>
-                              <p className="text-sm font-bold text-[#142216] leading-snug break-words">
+                              <p
+                                className={`text-[10px] font-bold uppercase tracking-wider ${isNightTrip ? 'night-label' : 'text-blue-700'
+                                  }`}
+                              >
+                                Reaching Location
+                              </p>
+                              <p
+                                className={`text-sm font-bold leading-snug break-words ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                                  }`}
+                              >
                                 {route.reachingArea}
                               </p>
                             </div>
@@ -1219,32 +1269,67 @@ export default function OpenBookingsPage() {
                         )}
 
                         {/* 3. Final Return Drop-off (for Long Round Trip) OR Destination */}
-                        <div className="flex items-start gap-2.5 pt-2 border-t border-gray-100/80">
-                          <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                            route.isLongRoundTrip ? 'bg-emerald-500/15 border border-emerald-400' : 'bg-blue-500/15 border border-blue-400'
-                          }`}>
+                        <div
+                          className={`flex items-start gap-2.5 pt-2 border-t ${isNightTrip ? 'night-divider' : 'border-gray-100/80'
+                            }`}
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${route.isLongRoundTrip
+                              ? isNightTrip
+                                ? 'bg-indigo-500/25 border border-indigo-400 text-indigo-200'
+                                : 'bg-emerald-500/15 border border-emerald-400'
+                              : isNightTrip
+                                ? 'bg-cyan-500/25 border border-cyan-400 text-cyan-200'
+                                : 'bg-blue-500/15 border border-blue-400'
+                              }`}
+                          >
                             {isRoundTrip ? (
-                              <ArrowRightLeft size={11} className={route.isLongRoundTrip ? 'text-emerald-700' : 'text-blue-700'} />
+                              <ArrowRightLeft
+                                size={11}
+                                className={
+                                  route.isLongRoundTrip
+                                    ? isNightTrip
+                                      ? 'text-indigo-200'
+                                      : 'text-emerald-700'
+                                    : isNightTrip
+                                      ? 'text-cyan-200'
+                                      : 'text-blue-700'
+                                }
+                              />
                             ) : (
-                              <Navigation size={11} className="text-blue-700" />
+                              <Navigation
+                                size={11}
+                                className={isNightTrip ? 'text-cyan-200' : 'text-blue-700'}
+                              />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] text-[#6e806f] font-semibold uppercase tracking-wider">
+                            <p
+                              className={`text-[10px] font-bold uppercase tracking-wider ${isNightTrip ? 'night-label' : 'text-[#6e806f]'
+                                }`}
+                            >
                               {route.isLongRoundTrip
                                 ? 'Final Return Drop-off'
                                 : isRoundTrip
-                                ? 'Return / Destination'
-                                : 'Destination'}
+                                  ? 'Return / Destination'
+                                  : 'Destination'}
                             </p>
-                            <p className="text-sm font-semibold text-[#28382a] leading-snug break-words">
+                            <p
+                              className={`text-sm font-bold leading-snug break-words ${isNightTrip ? 'night-val-primary' : 'text-[#28382a]'
+                                }`}
+                            >
                               {route.isLongRoundTrip
                                 ? route.finalReturnArea
                                 : isRoundTrip
-                                ? isLong && booking.dropoffArea && booking.dropoffArea !== 'Returns to pickup' && booking.dropoffArea !== 'Return to pickup location'
-                                  ? booking.dropoffArea.includes('Return') ? booking.dropoffArea : `${booking.dropoffArea} (Return)`
-                                  : 'Returns to pickup location'
-                                : booking.dropoffArea}
+                                  ? isLong &&
+                                    booking.dropoffArea &&
+                                    booking.dropoffArea !== 'Returns to pickup' &&
+                                    booking.dropoffArea !== 'Return to pickup location'
+                                    ? booking.dropoffArea.includes('Return')
+                                      ? booking.dropoffArea
+                                      : `${booking.dropoffArea} (Return)`
+                                    : 'Returns to pickup location'
+                                  : booking.dropoffArea}
                             </p>
                           </div>
                         </div>
@@ -1259,6 +1344,8 @@ export default function OpenBookingsPage() {
                             status={booking.status}
                             startDatetime={booking.startDatetime}
                             className="w-full h-full"
+                            isNight={isNightTrip}
+                            isHighPriority={isHighOrUrgent}
                           />
                         </div>
                       )}
@@ -1266,34 +1353,76 @@ export default function OpenBookingsPage() {
                   </div>
 
                   {/* 3. Schedule & Mode Details (Clean Flow) */}
-                  <div className="flex items-center gap-x-3 gap-y-1.5 text-xs text-[#526353] flex-wrap px-1">
-                    <span className="flex items-center gap-1 font-semibold text-[#142216]">
-                      {isRoundTrip ? <ArrowRightLeft size={12} className="text-[#84cc16]" /> : <Compass size={12} className="text-[#84cc16]" />}
+                  <div
+                    className={`flex items-center gap-x-3 gap-y-1.5 text-xs flex-wrap px-1 ${isNightTrip ? 'night-val-secondary' : 'text-[#526353]'
+                      }`}
+                  >
+                    <span
+                      className={`flex items-center gap-1 font-bold ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                        }`}
+                    >
+                      {isRoundTrip ? (
+                        <ArrowRightLeft
+                          size={12}
+                          className={isNightTrip ? 'text-indigo-300' : 'text-[#84cc16]'}
+                        />
+                      ) : (
+                        <Compass
+                          size={12}
+                          className={isNightTrip ? 'text-indigo-300' : 'text-[#84cc16]'}
+                        />
+                      )}
                       <span>
                         {isRoundTrip
                           ? isLong
-                            ? `${booking.durationDays || 1}d Round Trip`
+                            ? `${booking.durationDays || 1}days Round Trip`
                             : 'Local Round Trip'
                           : isLong
                             ? 'Long One Way'
-                            : 'One Way'}
+                            : 'Local One Way'}
                       </span>
                     </span>
-                    <span className="text-gray-300">•</span>
+                    <span className={isNightTrip ? 'text-slate-400 font-bold' : 'text-gray-300'}>•</span>
                     <span className="flex items-center gap-1">
-                      <Calendar size={12} className="text-[#6e806f]" />
-                      <span className="font-medium text-[#142216]">{formatDate(booking.date)}</span>
+                      <Calendar
+                        size={12}
+                        className={isNightTrip ? 'text-indigo-300' : 'text-[#6e806f]'}
+                      />
+                      <span
+                        className={
+                          isNightTrip
+                            ? 'font-bold night-val-primary'
+                            : 'font-medium text-[#142216]'
+                        }
+                      >
+                        {formatDate(booking.date)}
+                      </span>
                     </span>
-                    <span className="text-gray-300">•</span>
-                    <span className="flex items-center gap-1 font-semibold text-[#142216]">
-                      <Clock size={12} className="text-[#84cc16]" />
+                    <span className={isNightTrip ? 'text-slate-400 font-bold' : 'text-gray-300'}>•</span>
+                    <span
+                      className={`flex items-center gap-1 font-bold ${isNightTrip ? 'night-time-val' : 'text-[#142216]'
+                        }`}
+                    >
+                      {isNightTrip ? (
+                        <Moon size={12} className="text-amber-300 fill-amber-300" />
+                      ) : (
+                        <Clock size={12} className="text-[#84cc16]" />
+                      )}
                       <span>{formatTime12h(booking.time)}</span>
                     </span>
                   </div>
 
                   {/* 4. Car & Customer Details Summary */}
-                  <div className="p-2.5 rounded-2xl bg-white/70 border border-white/90 text-xs flex items-center justify-between gap-2 flex-wrap">
-                    <span className="flex items-center gap-2 font-bold text-[#142216] capitalize truncate min-w-0">
+                  <div
+                    className={`p-2.5 rounded-2xl text-xs flex items-center justify-between gap-2 flex-wrap ${isNightTrip
+                      ? 'night-surface-box'
+                      : 'bg-white/70 border border-white/90'
+                      }`}
+                  >
+                    <span
+                      className={`flex items-center gap-2 font-bold capitalize truncate min-w-0 ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                        }`}
+                    >
                       <img
                         src={getCarImage(booking.car?.type || booking.carType)}
                         alt="Car"
@@ -1302,21 +1431,40 @@ export default function OpenBookingsPage() {
                       />
                       <span className="truncate">{carLabel}</span>
                     </span>
-                    <span className="text-[11px] text-[#526353] capitalize shrink-0 font-medium">
+                    <span
+                      className={`text-[11px] capitalize shrink-0 font-medium ${isNightTrip ? 'night-val-muted' : 'text-[#526353]'
+                        }`}
+                    >
                       {booking.car?.fuelType || 'Petrol'} · {booking.transmission}
                     </span>
                   </div>
 
                   {/* 5. Owner preview & rating */}
-                  <div className="flex items-center justify-between px-1 text-xs text-[#526353]">
+                  <div
+                    className={`flex items-center justify-between px-1 text-xs ${isNightTrip ? 'night-val-muted' : 'text-[#526353]'
+                      }`}
+                  >
                     <span className="flex items-center gap-1">
-                      <User size={12} className="text-[#6e806f]" />
-                      <span>Owner: <strong className="text-[#142216]">{booking.ownerName}</strong></span>
+                      <User
+                        size={12}
+                        className={isNightTrip ? 'text-indigo-300' : 'text-[#6e806f]'}
+                      />
+                      <span>
+                        Owner:{' '}
+                        <strong className={isNightTrip ? 'night-val-primary' : 'text-[#142216]'}>
+                          {booking.ownerName}
+                        </strong>
+                      </span>
                     </span>
-                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
-                      <Star size={9} className="fill-amber-500 text-amber-500" />
+                    <span
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${isNightTrip
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                        : 'bg-amber-500/15 text-amber-900 border border-amber-400/40'
+                        }`}
+                    >
+                      <Star size={9} className="fill-amber-400 text-amber-400" />
                       <span>5.0</span>
-                      <span className="opacity-70 font-normal ml-0.5">• Owner</span>
+                      <span className="opacity-80 font-normal ml-0.5">• Owner</span>
                     </span>
                   </div>
 
@@ -1324,13 +1472,29 @@ export default function OpenBookingsPage() {
                   <div
                     className="grid grid-cols-3 items-center py-2.5 px-3 rounded-2xl border text-center"
                     style={{
-                      background: isHighOrUrgent ? 'rgba(255, 241, 242, 0.85)' : 'rgba(255, 255, 255, 0.7)',
-                      borderColor: isHighOrUrgent ? 'rgba(244, 63, 94, 0.35)' : 'rgba(255, 255, 255, 0.8)',
+                      background: isNightTrip
+                        ? 'rgba(15, 23, 42, 0.85)'
+                        : isHighOrUrgent
+                          ? 'rgba(255, 241, 242, 0.85)'
+                          : 'rgba(255, 255, 255, 0.7)',
+                      borderColor: isNightTrip
+                        ? 'rgba(99, 102, 241, 0.35)'
+                        : isHighOrUrgent
+                          ? 'rgba(244, 63, 94, 0.35)'
+                          : 'rgba(255, 255, 255, 0.8)',
                     }}
                   >
                     <div>
-                      <p className="text-[10px] text-[#6e806f] font-semibold uppercase">Duration</p>
-                      <p className="text-xs font-bold text-[#142216] mt-0.5">
+                      <p
+                        className={`text-[10px] font-bold uppercase tracking-wider ${isNightTrip ? 'night-label' : 'text-[#6e806f]'
+                          }`}
+                      >
+                        Duration
+                      </p>
+                      <p
+                        className={`text-xs font-bold mt-0.5 ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                          }`}
+                      >
                         {isRoundTrip
                           ? isLong
                             ? `${booking.durationDays || 1} Day${(booking.durationDays || 1) > 1 ? 's' : ''}`
@@ -1339,18 +1503,43 @@ export default function OpenBookingsPage() {
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-[#6e806f] font-semibold uppercase">Transmission</p>
-                      <p className="text-xs font-bold text-[#142216] capitalize mt-0.5">{booking.transmission}</p>
+                      <p
+                        className={`text-[10px] font-bold uppercase tracking-wider ${isNightTrip ? 'night-label' : 'text-[#6e806f]'
+                          }`}
+                      >
+                        Transmission
+                      </p>
+                      <p
+                        className={`text-xs font-bold capitalize mt-0.5 ${isNightTrip ? 'night-val-primary' : 'text-[#142216]'
+                          }`}
+                      >
+                        {booking.transmission}
+                      </p>
                     </div>
                     <div>
-                      <p className={`text-[10px] font-bold uppercase ${isHighOrUrgent ? 'text-rose-700' : 'text-[#6e806f]'}`}>
+                      <p
+                        className={`text-[10px] font-bold uppercase tracking-wider ${isHighOrUrgent ? 'text-rose-700' : isNightTrip ? 'text-emerald-300' : 'text-[#6e806f]'
+                          }`}
+                      >
                         You earn
                       </p>
-                      <p className={`text-base font-black mt-0.5 ${isHighOrUrgent ? 'text-rose-700' : 'text-[#142216]'}`}>
-                        {PRICING.currency}{booking.driverPay}
+                      <p
+                        className={`text-base font-black mt-0.5 ${isHighOrUrgent ? 'text-rose-700' : isNightTrip ? 'night-earn-val' : 'text-[#142216]'
+                          }`}
+                      >
+                        {PRICING.currency}
+                        {cardNetEarnings}
                       </p>
                     </div>
                   </div>
+
+                  {/* Night Drive Allowance Highlight Chip */}
+                  {isNightTrip && (
+                    <div className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold night-allowance-banner px-2.5 py-1 rounded-xl -mt-1 shadow-xs">
+                      <Moon size={11} className="text-amber-300 fill-amber-300" />
+                      <span>Includes ₹{nightAllowanceAmount} Night Drive Allowance</span>
+                    </div>
+                  )}
 
                   {/* 7. Actions: View Details + Accept */}
                   {/* Scheduling Conflict Banner */}
@@ -1358,10 +1547,10 @@ export default function OpenBookingsPage() {
                     <div className="w-full rounded-xl p-2.5 bg-amber-500/15 border border-amber-400/40 text-amber-950 text-xs flex items-start gap-2 shadow-2xs">
                       <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
                       <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-[10px] uppercase tracking-wider text-amber-900">
-                          Scheduling Conflict
+                        <p className="font-extrabold text-[10px] uppercase tracking-wider text-white">
+                          {canTake.reason.includes('Active trip') ? 'Active Ride In Progress' : 'Scheduling Conflict'}
                         </p>
-                        <p className="text-[11px] leading-tight text-amber-950 font-medium">
+                        <p className="text-[11px] leading-tight text-white font-medium">
                           {canTake.reason}
                         </p>
                       </div>
@@ -1373,10 +1562,23 @@ export default function OpenBookingsPage() {
                       type="button"
                       id={`btn-view-details-${booking.id}`}
                       onClick={() => setPreviewBooking(booking)}
-                      className={`btn-liquid-glass flex-1 !py-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${isHighOrUrgent ? 'border-rose-300/80 text-rose-950 bg-white/95 hover:bg-white' : ''
+                      className={`btn-liquid-glass flex-1 !py-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${isNightTrip
+                        ? 'night-btn-view'
+                        : isHighOrUrgent
+                          ? 'border-rose-300/80 text-rose-950 bg-white/95 hover:bg-white'
+                          : ''
                         }`}
                     >
-                      <Info size={14} className={isHighOrUrgent ? 'text-rose-600' : 'text-[#84cc16]'} />
+                      <Info
+                        size={14}
+                        className={
+                          isNightTrip
+                            ? 'text-indigo-300'
+                            : isHighOrUrgent
+                              ? 'text-rose-600'
+                              : 'text-[#84cc16]'
+                        }
+                      />
                       <span>View Trip Details</span>
                     </button>
 
@@ -1388,7 +1590,7 @@ export default function OpenBookingsPage() {
                         className="btn-liquid-glass flex-1 !py-2 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 opacity-80 cursor-not-allowed flex items-center justify-center gap-1.5 shadow-2xs"
                       >
                         <AlertTriangle size={13} className="text-amber-600" />
-                        <span>Conflict</span>
+                        <span>{canTake.reason.includes('Active trip') ? 'Ride in Progress' : 'Conflict'}</span>
                       </button>
                     ) : isExcludedForThisDriver ? (
                       <button
@@ -1406,27 +1608,21 @@ export default function OpenBookingsPage() {
                     ) : isOnline ? (
                       <button
                         id={`btn-accept-${booking.id}`}
-                        className={`flex-1 !py-2 text-xs font-black flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shadow-md ${isHighOrUrgent
-                          ? 'text-white border border-rose-500 hover:brightness-105 active:scale-95'
-                          : 'btn-brand'
+                        className={`flex-1 !py-2 text-xs font-black flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shadow-md ${isNightTrip
+                          ? 'night-btn-accept'
+                          : isHighOrUrgent
+                            ? 'text-rose-950 font-black border border-rose-500 hover:brightness-105 active:scale-95'
+                            : 'btn-brand'
                           }`}
-                        style={
-                          isHighOrUrgent
-                            ? {
-                              background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
-                              boxShadow: '0 4px 16px rgba(225, 29, 72, 0.45)',
-                            }
-                            : undefined
-                        }
                         disabled={!!accepting}
                         onClick={() => handleAccept(booking.id)}
                       >
                         {isAccepting ? (
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                          <div className={`w-4 h-4 border-2 rounded-full animate-spin ${!isNightTrip && isHighOrUrgent ? 'border-rose-950/30 border-t-rose-950' : 'border-white/30 border-t-white'}`} />
                         ) : (
                           <>
-                            <span>{T.acceptRide}</span>
-                            <ArrowRight size={14} />
+                            <span className={!isNightTrip && isHighOrUrgent ? 'text-rose-950 font-black' : ''}>{T.acceptRide}</span>
+                            <ArrowRight size={14} className={!isNightTrip && isHighOrUrgent ? 'text-rose-950 stroke-[2.5]' : ''} />
                           </>
                         )}
                       </button>
@@ -1642,34 +1838,86 @@ export default function OpenBookingsPage() {
               ) : null}
 
               {/* Driver Net Pay Card */}
-              <div className="p-4 rounded-2xl bg-linear-to-br from-[#daf83c]/30 to-white/90 border border-white shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-[#526353] font-semibold">Your Net Earnings</p>
-                  <p className="text-2xl font-extrabold text-[#142216]">
-                    ₹{previewBooking.driverPay}
-                  </p>
-                  <p className="text-[10px] text-[#6e806f] mt-0.5">
-                    {(previewBooking.fareSummary as any)?.formula || `${previewBooking.durationHours || 2}h duty`}
-                  </p>
-                  {((previewBooking.fareSummary as any)?.nightAllowance > 0 || (previewBooking.fareSummary as any)?.isNightPickup) && (
-                    <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-300 px-2 py-0.5 rounded-full">
-                      <Moon size={11} className="text-amber-700" />
-                      <span>Includes night pickup allowance: ₹500</span>
+              {(() => {
+                const fs = previewBooking.fareSummary as any
+                const isLocal = previewBooking.tripType === 'local'
+                const durationH = previewBooking.durationHours || 1
+                const ratePerDay = previewBooking.ratePerDay || (isLocal ? 1300 : 1500)
+                const driverBase =
+                  fs?.driverBase ||
+                  (isLocal ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (previewBooking.days || 1))
+                const driverFeePercent = fs?.driverFeePercent || 3
+                const driverFee =
+                  fs?.driverFee != null
+                    ? fs.driverFee
+                    : Math.max(10, Math.round(driverBase * (driverFeePercent / 100)))
+                const hasNight = Boolean(fs?.nightAllowance > 0 || fs?.isNightPickup)
+                const nightAllowance = hasNight
+                  ? fs?.nightAllowance ||
+                  (previewBooking.tripType === 'long' || previewBooking.tripType === 'round_trip' ? 500 : 200)
+                  : 0
+                const netEarnings =
+                  fs?.driverFee != null && fs?.driverPay != null
+                    ? fs.driverPay
+                    : driverBase - driverFee + nightAllowance
+
+                return (
+                  <div className="p-4 rounded-2xl bg-linear-to-br from-[#daf83c]/30 to-white/90 border border-white shadow-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs text-white font-semibold">Your Net Earnings</p>
+                        <p className="text-2xl font-extrabold text-[#142216]">
+                          ₹{netEarnings}
+                        </p>
+                        <p className="text-[10px] text-white mt-0.5">
+                          {fs?.formula || `${durationH}h duty`}
+                        </p>
+                      </div>
+                      <span className="badge badge-completed text-xs font-bold">
+                        {previewBooking.paymentMode === 'mode_b_cash' ? '💵 Cash Ride' : '📱 Direct Payout'}
+                      </span>
                     </div>
-                  )}
-                </div>
-                <span className="badge badge-completed text-xs font-bold">Direct Payout</span>
-              </div>
+
+                    {/* Detailed Breakdown */}
+                    <div className="pt-2 border-t border-white/60 text-xs space-y-1">
+                      <div className="flex justify-between text-stone-600">
+                        <span>Base Driving Fare:</span>
+                        <span className="font-semibold text-stone-900">
+                          ₹{driverBase}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-rose-700">
+                        <span>Service Fee ({driverFeePercent}%):</span>
+                        <span className="font-semibold">
+                          -₹{driverFee}
+                        </span>
+                      </div>
+                      {hasNight && (
+                        <div className="flex justify-between text-amber-800 font-semibold">
+                          <span>Night Duty Allowance:</span>
+                          <span>+₹{nightAllowance}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-2 rounded-xl bg-white/70 text-[10px] text-stone-600">
+                      {previewBooking.paymentMode === 'mode_b_cash'
+                        ? '💡 Collect full fare in cash from car owner at drop. Service fee will be deducted from your wallet.'
+                        : '💡 Escrow secured. Net earning will be deposited directly to you after owner confirms drop.'}
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Conflict Banner in Modal */}
               {previewBooking && checkDriverRideConflict(previewBooking, driverAcceptedBookings).hasConflict && (
                 <div className="rounded-xl p-3 bg-amber-500/15 border border-amber-400/50 text-amber-950 text-xs flex items-start gap-2 shadow-2xs">
                   <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
-                    <p className="font-extrabold text-[11px] uppercase tracking-wider text-amber-900">
+                    <p className="font-extrabold text-[11px] uppercase tracking-wider text-white">
                       Cannot Accept This Trip
                     </p>
-                    <p className="text-xs text-amber-950 font-medium leading-snug mt-0.5">
+                    <p className="text-xs text-white font-medium leading-snug mt-0.5">
                       You already have a ride scheduled during this time. Please choose another ride.
                     </p>
                   </div>
@@ -1938,23 +2186,6 @@ export default function OpenBookingsPage() {
           </div>
         )}
       </div>
-
-      <DriverCityPickerModal
-        isOpen={showCityPickerModal}
-        onClose={() => setShowCityPickerModal(false)}
-        homeCity={driverHomeCity}
-        currentCity={isOverrideActive ? activeDriverCity : null}
-        alsoServesCities={driverAlsoServes}
-        homeCityUpdatedAt={driverDoc?.homeCityUpdatedAt || userDoc?.homeCityUpdatedAt}
-        onSetCurrentCity={async (newCity) => {
-          if (!user) return
-          await setDriverCurrentCity(user.uid, newCity)
-        }}
-        onChangeHomeCity={async (newCity) => {
-          if (!user) return
-          await changeDriverHomeCity(user.uid, newCity)
-        }}
-      />
 
       <BottomNav />
     </div>

@@ -15,6 +15,10 @@ export const DEFAULT_RATES: RateConfig = {
   dayHours: 12,
   overtimeRatePerHour: null, // null until admin sets it -> "as per agreement"
   overtimeAfterHours: 12,
+  localOwnerFeePercent: 3,
+  localDriverFeePercent: 3,
+  longOwnerFeePercent: 3,
+  longDriverFeePercent: 3,
 }
 
 export function useRates() {
@@ -45,6 +49,10 @@ export function useRates() {
                     ? Number(cfg.overtimeRatePerHour)
                     : null,
                 overtimeAfterHours: Number(cfg.overtimeAfterHours ?? DEFAULT_RATES.overtimeAfterHours),
+                localOwnerFeePercent: Number(cfg.localOwnerFeePercent ?? DEFAULT_RATES.localOwnerFeePercent ?? 3),
+                localDriverFeePercent: Number(cfg.localDriverFeePercent ?? DEFAULT_RATES.localDriverFeePercent ?? 3),
+                longOwnerFeePercent: Number(cfg.longOwnerFeePercent ?? DEFAULT_RATES.longOwnerFeePercent ?? 3),
+                longDriverFeePercent: Number(cfg.longDriverFeePercent ?? DEFAULT_RATES.longDriverFeePercent ?? 3),
               })
               setLoading(false)
             } else if (active) {
@@ -75,7 +83,7 @@ export function useRates() {
 }
 
 /**
- * Calculates rate per day and total driver pay based on the rate card.
+ * Calculates rate per day and total pay based on the rate card.
  * Normalizes 'one_way' -> 'local' and 'round_trip' -> 'long' for backwards compatibility.
  */
 export function calculateBookingFare(
@@ -136,11 +144,15 @@ export async function updateRatesConfig(
     dayHours: Number(newRates.dayHours ?? 12),
     overtimeRatePerHour:
       newRates.overtimeRatePerHour !== undefined &&
-      newRates.overtimeRatePerHour !== null &&
-      newRates.overtimeRatePerHour > 0
+        newRates.overtimeRatePerHour !== null &&
+        newRates.overtimeRatePerHour > 0
         ? Number(newRates.overtimeRatePerHour)
         : null,
     overtimeAfterHours: Number(newRates.overtimeAfterHours ?? 12),
+    localOwnerFeePercent: Number(newRates.localOwnerFeePercent ?? DEFAULT_RATES.localOwnerFeePercent ?? 3),
+    localDriverFeePercent: Number(newRates.localDriverFeePercent ?? DEFAULT_RATES.localDriverFeePercent ?? 3),
+    longOwnerFeePercent: Number(newRates.longOwnerFeePercent ?? DEFAULT_RATES.longOwnerFeePercent ?? 3),
+    longDriverFeePercent: Number(newRates.longDriverFeePercent ?? DEFAULT_RATES.longDriverFeePercent ?? 3),
   }
 
   if (isSupabaseConfigured) {

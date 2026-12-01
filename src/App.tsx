@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthInit, useAuth } from '@/hooks/useAuth'
 import { T } from '@/constants/text'
 import { InstallPrompt } from '@/components/layout/InstallPrompt'
+import { SplashScreen } from '@/components/common/SplashScreen'
 import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
 
 // Auth pages
@@ -41,14 +42,7 @@ function AppRoutes() {
   const { user, userDoc, driverDoc, loading } = useAuth()
 
   if (loading) {
-    return (
-      <div className="min-h-svh flex items-center justify-center bg-[#e5eee3]">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-full border-2 border-[#15220f]/30 border-t-[#15220f] animate-spin" />
-          <p className="text-[#526353] text-sm font-semibold">{T.loading}</p>
-        </div>
-      </div>
-    )
+    return <SplashScreen isReady={false} minDurationMs={3000} />
   }
 
   // Not logged in
@@ -160,7 +154,8 @@ function AppRoutes() {
 
 export default function App() {
   useAuthInit()
-  const { user, userDoc } = useAuth()
+  const { user, userDoc, loading } = useAuth()
+  const [splashActive, setSplashActive] = useState(true)
 
   useEffect(() => {
     const unsub = setupForegroundNotifications()
@@ -183,6 +178,13 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      {splashActive && (
+        <SplashScreen
+          minDurationMs={3000}
+          isReady={!loading}
+          onFinish={() => setSplashActive(false)}
+        />
+      )}
       <AppRoutes />
       <InstallPrompt />
     </BrowserRouter>

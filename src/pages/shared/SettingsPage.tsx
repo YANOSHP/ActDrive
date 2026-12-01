@@ -6,10 +6,13 @@ import {
   updateSupabaseUserProfile,
   deleteSupabaseUser,
   signOutSupabase,
+  setDriverCurrentCity,
 } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthStore } from '@/store/authStore'
 import { useDriverProfile, toggleDriverOnline } from '@/hooks/useDrivers'
+import { useDriverBookings } from '@/hooks/useBookings'
+import { DEFAULT_CITIES } from '@/lib/cityRoutes'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { UserSettings, DocumentType, RateConfig } from '@/types'
@@ -41,6 +44,9 @@ import {
   Tag,
   FileText,
   Clock,
+  MapPin,
+  RotateCcw,
+  ChevronDown,
 } from 'lucide-react'
 
 const LANGUAGES = [
@@ -94,6 +100,63 @@ export default function SettingsPage() {
   const { rates } = useRates()
   const [adminRates, setAdminRates] = useState<RateConfig>(rates)
   const [savingRates, setSavingRates] = useState(false)
+
+  // Driver Working City State
+  const { bookings: driverAcceptedBookings } = useDriverBookings(user?.uid)
+  const [updatingCity, setUpdatingCity] = useState(false)
+
+  const homeCityId = (userDoc?.city || 'coimbatore').toLowerCase().trim()
+  const homeCityObj = DEFAULT_CITIES.find((c) => c.id === homeCityId)
+  const homeCityName = homeCityObj?.name || homeCityId.charAt(0).toUpperCase() + homeCityId.slice(1)
+
+  const activeOperatingCity = (userDoc?.currentCity || userDoc?.city || 'coimbatore').toLowerCase().trim()
+  const isCityOverridden = Boolean(userDoc?.currentCity && userDoc?.currentCity.toLowerCase().trim() !== homeCityId)
+
+  // Safety: Lock city change during active started trip
+  const activeStartedTrip = (driverAcceptedBookings || []).find(
+    (b) => b.status === 'started' || b.startOtpRequested
+  )
+  const hasActiveStartedTrip = Boolean(activeStartedTrip)
+
+  const handleSelectOperatingCity = async (newCityId: string) => {
+    if (!user) return
+    if (hasActiveStartedTrip) {
+      toast.error(`Cannot change city while trip #${activeStartedTrip?.id} is in progress.`)
+      return
+    }
+    setUpdatingCity(true)
+    try {
+      if (newCityId === homeCityId) {
+        await setDriverCurrentCity(user.uid, null)
+        toast.success(`Operating city reset to your Home City (${homeCityName})`)
+      } else {
+        await setDriverCurrentCity(user.uid, newCityId)
+        const selectedObj = DEFAULT_CITIES.find((c) => c.id === newCityId)
+        toast.success(`Operating city set to ${selectedObj?.name || newCityId.toUpperCase()}`)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update operating city')
+    } finally {
+      setUpdatingCity(false)
+    }
+  }
+
+  const handleResetCity = async () => {
+    if (!user) return
+    if (hasActiveStartedTrip) {
+      toast.error(`Cannot reset city while trip #${activeStartedTrip?.id} is in progress.`)
+      return
+    }
+    setUpdatingCity(true)
+    try {
+      await setDriverCurrentCity(user.uid, null)
+      toast.success(`Operating city reset to your Home City (${homeCityName})`)
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to reset operating city')
+    } finally {
+      setUpdatingCity(false)
+    }
+  }
 
   useEffect(() => {
     if (rates) {
@@ -332,37 +395,89 @@ export default function SettingsPage() {
       <Header title="Settings" showBack />
 
       <div className="page-content px-4 py-3 space-y-4">
-        {/* DRIVER EXTRA: AVAILABILITY & ON/OFFLINE TOGGLE */}
-        {userDoc?.role === 'driver' && driver && (
-          <div className="glass !p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-[#142216]">Driver Availability</p>
-                <p className="text-[11px] text-[#526353]">
-                  {driver.approved
-                    ? driver.online
-                      ? 'You are Online and receiving ride requests.'
-                      : 'You are Offline. Turn on to accept rides.'
-                    : 'Disabled until account verification is approved.'}
-                </p>
+        {/* DRIVER EXTRA: AVAILABILITY & WORKING LOCATION */}
+        {userDoc?.role === 'driver' && (
+          <div className="glass !p-4 space-y-4">
+            {driver && (
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-[#142216]">Driver Availability</p>
+                  <p className="text-[11px] text-[#526353]">
+                    {driver.approved
+                      ? driver.online
+                        ? 'You are Online and receiving ride requests.'
+                        : 'You are Offline. Turn on to accept rides.'
+                      : 'Disabled until account verification is approved.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  id="btn-settings-toggle-online"
+                  onClick={handleToggleDriverOnline}
+                  disabled={!driver.approved}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${!driver.approved
+                      ? 'opacity-40 cursor-not-allowed bg-slate-300'
+                      : driver.online
+                        ? 'bg-[#84cc16]'
+                        : 'bg-slate-300'
+                    }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${driver.online && driver.approved ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                  />
+                </button>
+              </div>
+            )}
+
+            {/* Working Location / Operating City */}
+            <div className={`${driver ? 'pt-3.5 border-t border-white/60' : ''} space-y-2`}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <MapPin size={15} className="text-[#84cc16]" />
+                  <p className="text-xs font-bold text-[#142216]">Working City (Operating Location)</p>
+                </div>
+                {isCityOverridden && (
+                  <button
+                    type="button"
+                    onClick={handleResetCity}
+                    disabled={updatingCity}
+                    className="text-[11px] font-bold text-[#2b3e02] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={11} />
+                    <span>Reset to Home ({homeCityName})</span>
+                  </button>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleToggleDriverOnline}
-                disabled={!driver.approved}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${!driver.approved
-                    ? 'opacity-40 cursor-not-allowed bg-slate-300'
-                    : driver.online
-                      ? 'bg-[#84cc16]'
-                      : 'bg-slate-300'
-                  }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${driver.online && driver.approved ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                />
-              </button>
+              <p className="text-[11px] text-[#526353]">
+                You only see open ride requests picking up in this city. Registered Home City: <strong>{homeCityName}</strong>.
+              </p>
+
+              {hasActiveStartedTrip ? (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 text-xs font-medium flex items-center gap-2">
+                  <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                  <span>City change is locked while trip #{activeStartedTrip?.id} is in progress.</span>
+                </div>
+              ) : (
+                <div className="relative">
+                  <select
+                    id="driver-select-operating-city"
+                    value={activeOperatingCity}
+                    onChange={(e) => handleSelectOperatingCity(e.target.value)}
+                    disabled={updatingCity}
+                    className="w-full py-2.5 pl-3 pr-8 text-xs font-semibold rounded-xl bg-white border border-gray-200 text-[#142216] focus:outline-none focus:ring-2 focus:ring-[#84cc16] cursor-pointer shadow-2xs appearance-none"
+                  >
+                    {DEFAULT_CITIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.id === homeCityId ? '(Home City)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -621,6 +736,49 @@ export default function SettingsPage() {
                     />
                   </div>
                 </div>
+                {/* Local Trip Platform Fees */}
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-200/50">
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#526353] block mb-1">
+                      Local Owner Fee (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={50}
+                      className="w-full p-2 rounded-xl border border-white bg-white/80 font-mono text-xs font-bold outline-none"
+                      value={adminRates.localOwnerFeePercent ?? 3}
+                      onChange={(e) =>
+                        setAdminRates((prev) => ({
+                          ...prev,
+                          localOwnerFeePercent: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#526353] block mb-1">
+                      Local Driver Fee (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={50}
+                      className="w-full p-2 rounded-xl border border-white bg-white/80 font-mono text-xs font-bold outline-none"
+                      value={adminRates.localDriverFeePercent ?? 3}
+                      onChange={(e) =>
+                        setAdminRates((prev) => ({
+                          ...prev,
+                          localDriverFeePercent: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Long Trip Rates */}
@@ -658,6 +816,49 @@ export default function SettingsPage() {
                         setAdminRates((prev) => ({
                           ...prev,
                           long: { ...prev.long, t: Number(e.target.value) },
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+                {/* Long Trip Platform Fees */}
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-200/50">
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#526353] block mb-1">
+                      Long Owner Fee (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={50}
+                      className="w-full p-2 rounded-xl border border-white bg-white/80 font-mono text-xs font-bold outline-none"
+                      value={adminRates.longOwnerFeePercent ?? 3}
+                      onChange={(e) =>
+                        setAdminRates((prev) => ({
+                          ...prev,
+                          longOwnerFeePercent: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#526353] block mb-1">
+                      Long Driver Fee (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={50}
+                      className="w-full p-2 rounded-xl border border-white bg-white/80 font-mono text-xs font-bold outline-none"
+                      value={adminRates.longDriverFeePercent ?? 3}
+                      onChange={(e) =>
+                        setAdminRates((prev) => ({
+                          ...prev,
+                          longDriverFeePercent: Number(e.target.value),
                         }))
                       }
                       required

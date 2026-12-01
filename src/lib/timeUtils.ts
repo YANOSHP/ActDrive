@@ -194,8 +194,8 @@ export function formatPickupCountdown(
     if (arg5) fromTimeInput = arg5
   }
 
-  // Rule: Do not display a countdown for cancelled or completed rides
-  if (status === 'cancelled' || status === 'completed') {
+  // Rule: Do not display a countdown for cancelled, completed, or started (in-progress) rides
+  if (status === 'cancelled' || status === 'completed' || status === 'started') {
     return null
   }
 

@@ -12,7 +12,10 @@ export type UserRole = 'owner' | 'driver' | 'admin'
 export type BookingStatus =
   | 'open'
   | 'booked'
+  | 'driver_arrived'
+  | 'start_pending'
   | 'started'
+  | 'complete_pending'
   | 'completed'
   | 'cancelled'
   | 'cancel_requested'
@@ -36,6 +39,10 @@ export interface RateConfig {
   dayHours: number
   overtimeRatePerHour: number | null
   overtimeAfterHours: number
+  localOwnerFeePercent?: number
+  localDriverFeePercent?: number
+  longOwnerFeePercent?: number
+  longDriverFeePercent?: number
   updatedAt?: Timestamp | FieldValue | string
   updatedBy?: string
   updatedByName?: string
@@ -59,7 +66,8 @@ export interface FeeItem {
 export interface FeeSettingsConfig {
   gstRate: number // percentage e.g. 18
   gstEnabled: boolean
-  nightAllowancePerNight: number // e.g. ₹300 per night
+  nightAllowancePerNight: number // e.g. ₹500 for long trips
+  localNightAllowancePerNight?: number // e.g. ₹200 for local trips
   longTripFoodStayPerDay: number // e.g. ₹500 per day if applicable
   fees: FeeItem[]
   updatedAt?: Timestamp | FieldValue | string
@@ -78,15 +86,102 @@ export interface FareBreakdownItem {
   selected?: boolean
 }
 
+export type PaymentMode = 'mode_a_full' | 'mode_b_cash'
+
+export type PaymentLifecycleStatus =
+  | 'pending'
+  | 'held_in_escrow'
+  | 'paid'
+  | 'settled'
+  | 'refunded'
+  | 'partially_refunded'
+
+export interface DriverWallet {
+  driverId: string
+  balance: number
+  dues: number
+  minRequiredBalance: number
+  canAcceptBookings: boolean
+  updatedAt?: string
+}
+
+export interface WalletTransaction {
+  id: string
+  driverId: string
+  bookingId?: string
+  amount: number
+  type: 'credit' | 'debit'
+  reason: string
+  createdAt: string
+}
+
+export interface InvoiceDetails {
+  invoiceNumber: string
+  bookingId: string
+  date: string
+  ownerName: string
+  driverName: string
+  pickupArea: string
+  dropoffArea: string
+  hours: number
+  ratePerHour: number
+  baseFare: number
+  nightAllowance: number
+  ownerFee: number
+  gstEnabled: boolean
+  gstRate: number
+  gstAmount: number
+  totalPaid: number
+  paymentMode: PaymentMode
+  paymentStatus: PaymentLifecycleStatus
+}
+
 export interface FareConfig {
-  localOwnDay: number
-  localTDay: number
-  longOwnDay: number
-  longTDay: number
-  nightCharge: number
+  // Rates per trip type & board type
+  localOwnDay: number // e.g. Rs 1300 / 12h
+  localTDay: number // e.g. Rs 1000 / 12h
+  longOwnDay: number // e.g. Rs 1500 / 12h
+  longTDay: number // e.g. Rs 1200 / 12h
+
+  // Specific hourly rates
+  ratePerHour: number // Long trip Own Board hourly rate: default 125 (Rs 1500 / 12)
+  tBoardRatePerHour?: number // Long trip T-Board hourly rate: default 100 (Rs 1200 / 12)
+  localRatePerHour?: number // Local trip Own Board hourly rate: default 108.33 (Rs 1300 / 12)
+  localTBoardRatePerHour?: number // Local trip T-Board hourly rate: default 83.33 (Rs 1000 / 12)
+
+  // Separate Platform Fee Percentages for Local vs Long trips
+  localOwnerFeePercent: number // default 3 (%)
+  localDriverFeePercent: number // default 3 (%)
+  longOwnerFeePercent: number // default 3 (%) (or 5%)
+  longDriverFeePercent: number // default 3 (%) (or 5%)
+
+  // Fallback fee percentages
+  ownerFeePercent: number // default 3 (%)
+  driverFeePercent: number // default 3 (%)
+
+  // Minimum fee per side
+  minFeeEnabled: boolean // default true
+  minFee: number // default 10 (Rs 10 per side)
+
+  // GST
+  gstEnabled: boolean // default false
+  gstRate: number // default 18 (%)
+
+  // Driver wallet
+  walletMinBalance: number // default 100 (Rs 100)
+
+  // Cancellation
+  cancellationFeePercent: number // default 10 (%)
+  cancellationFeeCap: number // default 100 (Rs 100)
+
+  // Night charges
+  nightCharge: number // Long trip night charge (default ₹500)
+  localNightCharge?: number // Local trip night charge (default ₹200)
   nightStart: string
   nightEnd: string
   timezone: string
+
+  // Legacy compatibility
   appFee: number
   secureFee: number
   convenienceFee: number
@@ -96,9 +191,28 @@ export interface FareSummary {
   driverBase: number
   nightAllowance: number
   isNightPickup: boolean
+  isOvernightRoundTrip?: boolean
   billedDays: number
   driverFare: number
   driverPay: number
+  totalHours?: number
+  ratePerHour?: number
+  ownerFee: number
+  driverFee: number
+  ownerFeePercent?: number
+  driverFeePercent?: number
+  minFeeApplied?: boolean
+  gstEnabled?: boolean
+  ownerGst?: number
+  driverGst?: number
+  totalGst?: number
+  platformRevenue?: number
+  modeAPayable?: number
+  modeBPayable?: number
+  modeBCashFare?: number
+  cancellationFee?: number
+  refundAmountFull?: number
+  refundAmountVoluntary?: number
   applicationFee: number
   secureFee: number
   convenienceFee: number
@@ -127,6 +241,7 @@ export interface FareCalculationOutput {
   driverBase: number
   nightAllowance: number
   isNightPickup: boolean
+  isOvernightRoundTrip?: boolean
   billedDays: number
   driverFare: number
   driverPay: number
@@ -297,6 +412,7 @@ export interface DriverPayoutDetails {
   ifsc?: string
   accountHolderName?: string
   upiId?: string
+  upiQrUrl?: string
 }
 
 export interface DriverDoc {
@@ -315,6 +431,9 @@ export interface DriverDoc {
   whatsappOptIn?: boolean
   smsOptIn?: boolean
   sandboxJoined?: boolean
+
+  // Personal Payment QR Code
+  upiQrUrl?: string
 
   // Legacy fields for backward compatibility
   licenceNumber?: string
@@ -350,6 +469,7 @@ export type DocumentType =
   | 'permit'
   | 'fitness'
   | 'puc'
+  | 'upi_qr'
 
 export interface DriverDocumentItem {
   docType: DocumentType
@@ -413,7 +533,7 @@ export interface Booking {
   boardType?: BoardType // 'own' | 't_board'
   days?: number // Total days booked
   ratePerDay?: number // Snapshot of rate per day
-  totalPay?: number // Total driver pay calculated: ratePerDay * days
+  totalPay?: number // Total pay calculated: ratePerDay * days
   mealsAcknowledged?: boolean // True if owner agreed to provide meals
   returnTransportAcknowledged?: boolean // True if owner agreed to arrange return transport for one-way trips
   shelterNoteShown?: boolean // True if shelter recommendation was shown
@@ -452,10 +572,42 @@ export interface Booking {
 
   // Payment & Settlement
   paymentMethod?: 'cash' | 'upi'
-  paymentStatus?: 'pending' | 'collected'
+  paymentStatus?: 'pending' | 'collected' | 'held_in_escrow' | 'paid' | 'settled' | 'refunded' | 'partially_refunded'
+  paymentMode?: PaymentMode
+  paidAmount?: number
+  refundAmount?: number
+  cancellationFeeCharged?: number
+  ownerFee?: number
+  driverFee?: number
+  gstAmount?: number
   collectedAmount?: number
   collectedAt?: string
   paymentSettlement?: PaymentSettlement
+
+  // On-Demand Handshake OTP (revealed only upon driver action)
+  startOtp?: string
+  endOtp?: string
+  startOtpRequested?: boolean
+  startOtpRequestedAt?: string
+  startOtpVerified?: boolean
+  completeOtpRequested?: boolean
+  completeOtpRequestedAt?: string
+  completeOtpVerified?: boolean
+
+  // GPS-verified trip lifecycle timestamps & coordinates
+  driverArrivedAt?: string | null
+  driverArrivedLat?: number | null
+  driverArrivedLng?: number | null
+  tripStartedAt?: string | null
+  tripStartedLat?: number | null
+  tripStartedLng?: number | null
+  tripCompletedAt?: string | null
+  tripCompletedLat?: number | null
+  tripCompletedLng?: number | null
+  startOtpExpiresAt?: string | null
+  startOtpAttempts?: number
+  endOtpExpiresAt?: string | null
+  endOtpAttempts?: number
 
   createdAt: Timestamp
   updatedAt: Timestamp
@@ -494,6 +646,18 @@ export interface PaymentSettlement {
   notes?: string
 }
 
+export interface DriverLocation {
+  driverId: string
+  bookingId?: string | null
+  lat: number
+  lng: number
+  accuracy?: number | null
+  heading?: number | null
+  speed?: number | null
+  timestamp: string
+  updatedAt?: string
+}
+
 export interface BookingPrivate {
   pickupAddress: string
   dropoffAddress: string
@@ -504,6 +668,7 @@ export interface BookingPrivate {
 export type NotificationType =
   | 'booking_created'
   | 'driver_accepted'
+  | 'driver_arrived'
   | 'ride_started'
   | 'ride_completed'
   | 'ride_cancelled'

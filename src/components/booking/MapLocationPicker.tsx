@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import L from 'leaflet'
-import { MapPin, Navigation, Search, Check, AlertCircle, Sparkles } from 'lucide-react'
+import { MapPin, Navigation, Search, Check } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { LocationPoint } from '@/types'
+import { NOMINATIM_URL } from '@/config/maps'
+
+interface AddressSuggestion {
+  place_id: number
+  display_name: string
+  lat: number
+  lng: number
+  mainText: string
+  secondaryText: string
+}
 
 interface MapLocationPickerProps {
   label: string
@@ -10,13 +19,15 @@ interface MapLocationPickerProps {
   onChange: (loc: LocationPoint) => void
   placeholder?: string
   color?: 'brand' | 'accent' | 'rose'
-  routeDestination?: LocationPoint | null // If provided, shows route line
+  selectedState?: string
+  selectedCity?: string
+  routeDestination?: LocationPoint | null
   isReturnToPickup?: boolean
 }
 
 // Calculate distance in km between two lat/lng points (Haversine formula)
 export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371 // Earth radius in km
+  const R = 6371
   const dLat = ((lat2 - lat1) * Math.PI) / 180
   const dLon = ((lon2 - lon1) * Math.PI) / 180
   const a =
@@ -35,119 +46,51 @@ export function MapLocationPicker({
   onChange,
   placeholder = 'Search address or tap map…',
   color = 'brand',
-  routeDestination,
-  isReturnToPickup = false,
+  selectedState,
+  selectedCity,
 }: MapLocationPickerProps) {
-  const mapContainerRef = useRef<HTMLDivElement>(null)
-  const mapInstanceRef = useRef<L.Map | null>(null)
-  const markerRef = useRef<L.Marker | null>(null)
-  const destMarkerRef = useRef<L.Marker | null>(null)
-  const polylineRef = useRef<L.Polyline | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [addressInput, setAddressInput] = useState(location?.address || '')
   const [landmarkInput, setLandmarkInput] = useState(location?.landmark || '')
   const [isLocating, setIsLocating] = useState(false)
-  const [isGeocoding, setIsGeocoding] = useState(false)
-  const [showMap, setShowMap] = useState(false)
-  const [distanceKm, setDistanceKm] = useState<number | null>(null)
+  const [isSearchingSuggestions, setIsSearchingSuggestions] = useState(false)
+  const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([])
+  const [showSuggestions, setShowSuggestions] = useState(false)
 
-  // Default coordinate (Mumbai center)
-  const defaultLat = location?.lat || 19.076
-  const defaultLng = location?.lng || 72.8777
-
-  // Update address when prop changes
+  // Sync address when prop changes
   useEffect(() => {
-    if (location?.address && location.address !== addressInput) {
+    if (location?.address !== undefined && location.address !== addressInput) {
       setAddressInput(location.address)
     }
-    if (location?.landmark && location.landmark !== landmarkInput) {
+    if (location?.landmark !== undefined && location.landmark !== landmarkInput) {
       setLandmarkInput(location.landmark)
     }
-  }, [location])
+  }, [location?.address, location?.landmark])
 
-  // Calculate distance if destination is available
+  // Close suggestions popover on click outside
   useEffect(() => {
-    if (location && routeDestination && !isReturnToPickup) {
-      const d = calculateDistanceKm(
-        location.lat,
-        location.lng,
-        routeDestination.lat,
-        routeDestination.lng
-      )
-      setDistanceKm(d)
-    } else {
-      setDistanceKm(null)
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false)
+      }
     }
-  }, [location, routeDestination, isReturnToPickup])
-
-  // Custom liquid gel pin icon
-  const createLiquidPin = (type: 'pickup' | 'drop') => {
-    const isPickup = type === 'pickup'
-    const bg = isPickup ? '#daf83c' : '#f43f5e'
-    const border = '#ffffff'
-    const shadow = isPickup
-      ? 'rgba(185, 230, 25, 0.5)'
-      : 'rgba(244, 63, 94, 0.45)'
-
-    return L.divIcon({
-      className: 'custom-liquid-pin',
-      html: `
-        <div style="
-          width: 30px;
-          height: 30px;
-          border-radius: 9999px;
-          background: ${bg};
-          border: 2.5px solid ${border};
-          box-shadow: 0 4px 14px ${shadow}, inset 0 2px 2px #fff;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transform: translate(-15px, -15px);
-        ">
-          <div style="width: 8px; height: 8px; border-radius: 9999px; background: #15220f;"></div>
-        </div>
-      `,
-      iconSize: [30, 30],
-      iconAnchor: [15, 15],
-    })
-  }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   // Reverse geocode coordinate into readable address
   const reverseGeocode = async (lat: number, lng: number) => {
-    setIsGeocoding(true)
-
-    // Check if Google Geocoder is available
-    if (typeof window !== 'undefined' && (window as any).google?.maps?.Geocoder) {
-      try {
-        const geocoder = new (window as any).google.maps.Geocoder()
-        const res = await geocoder.geocode({ location: { lat, lng } })
-        if (res.results && res.results[0]) {
-          const addr = res.results[0].formatted_address
-          setAddressInput(addr)
-          onChange({
-            lat,
-            lng,
-            address: addr,
-            landmark: landmarkInput,
-          })
-          setIsGeocoding(false)
-          return
-        }
-      } catch (e) {
-        // Fallback to OSM
-      }
-    }
-
-    // High quality OpenStreetMap reverse geocoding fallback
+    setIsSearchingSuggestions(true)
     try {
       const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-        { headers: { 'Accept-Language': 'en' } }
+        `${NOMINATIM_URL}/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
+        { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(6000) }
       )
       const data = await resp.json()
       if (data && data.display_name) {
-        // Create concise address
         const parts = [
           data.address?.road || data.address?.suburb,
           data.address?.neighbourhood || data.address?.city_district,
@@ -155,53 +98,127 @@ export function MapLocationPicker({
         ].filter(Boolean)
         const formatted = parts.length > 0 ? parts.join(', ') : data.display_name
         setAddressInput(formatted)
-        onChange({
-          lat,
-          lng,
-          address: formatted,
-          landmark: landmarkInput,
-        })
+        onChange({ lat, lng, address: formatted, landmark: landmarkInput })
       } else {
         const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
         setAddressInput(fallback)
-        onChange({
-          lat,
-          lng,
-          address: fallback,
-          landmark: landmarkInput,
-        })
+        onChange({ lat, lng, address: fallback, landmark: landmarkInput })
       }
     } catch {
       const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
       setAddressInput(fallback)
-      onChange({
-        lat,
-        lng,
-        address: fallback,
-        landmark: landmarkInput,
-      })
+      onChange({ lat, lng, address: fallback, landmark: landmarkInput })
     } finally {
-      setIsGeocoding(false)
+      setIsSearchingSuggestions(false)
     }
   }
 
-  // Forward geocode search text
-  const searchAddress = async (query: string) => {
-    if (!query.trim()) return
-    setIsGeocoding(true)
-
-    // Check Google Maps Places
-    if (typeof window !== 'undefined' && (window as any).google?.maps?.places) {
-      // Autocomplete already handles place selection
+  // Fetch address suggestions debounced
+  const fetchSuggestions = (query: string) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current)
     }
 
-    // OSM Nominatim Geocoding fallback
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      setSuggestions([])
+      setShowSuggestions(false)
+      return
+    }
+
+    debounceTimerRef.current = setTimeout(async () => {
+      setIsSearchingSuggestions(true)
+      try {
+        const contextualQuery = [trimmed, selectedCity, selectedState, 'India']
+          .filter(Boolean)
+          .join(', ')
+
+        let resp = await fetch(
+          `${NOMINATIM_URL}/search?format=json&q=${encodeURIComponent(contextualQuery)}&limit=5&addressdetails=1`,
+          { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(5000) }
+        )
+
+        let data = resp.ok ? await resp.json() : []
+
+        // If scoped search returned nothing, fall back to broader query
+        if ((!data || data.length === 0) && selectedCity) {
+          const fallbackQuery = [trimmed, selectedState, 'India'].filter(Boolean).join(', ')
+          resp = await fetch(
+            `${NOMINATIM_URL}/search?format=json&q=${encodeURIComponent(fallbackQuery)}&limit=5&addressdetails=1`,
+            { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(5000) }
+          )
+          if (resp.ok) {
+            data = await resp.json()
+          }
+        }
+
+        if (Array.isArray(data) && data.length > 0) {
+          const parsed: AddressSuggestion[] = data.map((item: any) => {
+            const roadOrSuburb =
+              item.address?.suburb ||
+              item.address?.road ||
+              item.address?.neighbourhood ||
+              item.address?.amenity ||
+              item.name ||
+              trimmed
+
+            const secondaryParts = [
+              item.address?.city || item.address?.town || item.address?.county,
+              item.address?.state,
+              item.address?.postcode,
+            ].filter(Boolean)
+
+            return {
+              place_id: item.place_id,
+              display_name: item.display_name,
+              lat: parseFloat(item.lat),
+              lng: parseFloat(item.lon),
+              mainText: roadOrSuburb,
+              secondaryText: secondaryParts.join(', ') || item.display_name,
+            }
+          })
+
+          setSuggestions(parsed)
+          setShowSuggestions(true)
+        } else {
+          setSuggestions([])
+          setShowSuggestions(false)
+        }
+      } catch {
+        setSuggestions([])
+        setShowSuggestions(false)
+      } finally {
+        setIsSearchingSuggestions(false)
+      }
+    }, 320)
+  }
+
+  // Handle selecting an address suggestion
+  const handleSelectSuggestion = (s: AddressSuggestion) => {
+    setAddressInput(s.display_name)
+    setShowSuggestions(false)
+    setSuggestions([])
+    onChange({
+      lat: s.lat,
+      lng: s.lng,
+      address: s.display_name,
+      landmark: landmarkInput,
+    })
+  }
+
+  // Explicit forward search (Enter or Search button)
+  const searchAddress = async (query: string) => {
+    const trimmed = query.trim()
+    if (!trimmed) return
+    setIsSearchingSuggestions(true)
     try {
+      const contextualQuery = [trimmed, selectedCity, selectedState, 'India']
+        .filter(Boolean)
+        .join(', ')
+
       const resp = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-          query
-        )}&limit=1`,
-        { headers: { 'Accept-Language': 'en' } }
+        `${NOMINATIM_URL}/search?format=json&q=${encodeURIComponent(contextualQuery)}&limit=1&addressdetails=1`,
+        { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(6000) }
       )
       const data = await resp.json()
       if (data && data[0]) {
@@ -209,176 +226,18 @@ export function MapLocationPicker({
         const lng = parseFloat(data[0].lon)
         const addr = data[0].display_name
         setAddressInput(addr)
-        onChange({
-          lat,
-          lng,
-          address: addr,
-          landmark: landmarkInput,
-        })
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([lat, lng], 16)
-          if (markerRef.current) {
-            markerRef.current.setLatLng([lat, lng])
-          }
-        }
-        setShowMap(true)
+        setShowSuggestions(false)
+        onChange({ lat, lng, address: addr, landmark: landmarkInput })
+        toast.success('Address located!')
       } else {
-        toast.error('Address not found. Please tap the map to pin.')
+        toast.error('Address not found. Please pick an address suggestion.')
       }
     } catch {
-      toast.error('Could not search address. Please tap the map to pin.')
+      toast.error('Could not search address. Please try again.')
     } finally {
-      setIsGeocoding(false)
+      setIsSearchingSuggestions(false)
     }
   }
-
-  // Initialize Google Maps Places Autocomplete if key is loaded
-  useEffect(() => {
-    const googleApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-    if (!googleApiKey || typeof window === 'undefined') return
-
-    if (!(window as any).google?.maps?.places) {
-      const script = document.createElement('script')
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${googleApiKey}&libraries=places`
-      script.async = true
-      script.onload = initGoogleAutocomplete
-      document.head.appendChild(script)
-    } else {
-      initGoogleAutocomplete()
-    }
-
-    function initGoogleAutocomplete() {
-      if (!searchInputRef.current || !(window as any).google?.maps?.places) return
-      try {
-        const autocomplete = new (window as any).google.maps.places.Autocomplete(
-          searchInputRef.current,
-          { fields: ['geometry', 'formatted_address', 'name'] }
-        )
-        autocomplete.addListener('place_changed', () => {
-          const place = autocomplete.getPlace()
-          if (place.geometry?.location) {
-            const lat = place.geometry.location.lat()
-            const lng = place.geometry.location.lng()
-            const addr = place.formatted_address || place.name || ''
-            setAddressInput(addr)
-            onChange({
-              lat,
-              lng,
-              address: addr,
-              landmark: landmarkInput,
-            })
-            if (mapInstanceRef.current) {
-              mapInstanceRef.current.setView([lat, lng], 16)
-              if (markerRef.current) markerRef.current.setLatLng([lat, lng])
-            }
-            setShowMap(true)
-          }
-        })
-      } catch (e) {
-        console.warn('Google autocomplete init failed', e)
-      }
-    }
-  }, [])
-
-  // Initialize or update Leaflet map when `showMap` is true
-  useEffect(() => {
-    if (!showMap || !mapContainerRef.current) return
-
-    if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        center: [defaultLat, defaultLng],
-        zoom: 15,
-        zoomControl: false,
-      })
-
-      // Soft luxury OpenStreetMap tile layer
-      L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-        {
-          attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-          maxZoom: 19,
-        }
-      ).addTo(map)
-
-      // Add draggable pin
-      const marker = L.marker([defaultLat, defaultLng], {
-        draggable: true,
-        icon: createLiquidPin('pickup'),
-      }).addTo(map)
-
-      marker.on('dragend', () => {
-        const pos = marker.getLatLng()
-        reverseGeocode(pos.lat, pos.lng)
-      })
-
-      map.on('click', (e: L.LeafletMouseEvent) => {
-        marker.setLatLng(e.latlng)
-        reverseGeocode(e.latlng.lat, e.latlng.lng)
-      })
-
-      mapInstanceRef.current = map
-      markerRef.current = marker
-
-      // Small delay to ensure proper rendering inside liquid card
-      setTimeout(() => {
-        map.invalidateSize()
-      }, 200)
-    } else {
-      if (location) {
-        mapInstanceRef.current.setView([location.lat, location.lng], 15)
-        markerRef.current?.setLatLng([location.lat, location.lng])
-      }
-    }
-
-    // Update destination marker & route polyline if available
-    if (mapInstanceRef.current && routeDestination && !isReturnToPickup) {
-      if (!destMarkerRef.current) {
-        destMarkerRef.current = L.marker(
-          [routeDestination.lat, routeDestination.lng],
-          { icon: createLiquidPin('drop') }
-        ).addTo(mapInstanceRef.current)
-      } else {
-        destMarkerRef.current.setLatLng([
-          routeDestination.lat,
-          routeDestination.lng,
-        ])
-      }
-
-      const points: [number, number][] = [
-        [location?.lat || defaultLat, location?.lng || defaultLng],
-        [routeDestination.lat, routeDestination.lng],
-      ]
-
-      if (!polylineRef.current) {
-        polylineRef.current = L.polyline(points, {
-          color: '#15220f',
-          weight: 4,
-          dashArray: '8, 8',
-          opacity: 0.8,
-        }).addTo(mapInstanceRef.current)
-      } else {
-        polylineRef.current.setLatLngs(points)
-      }
-
-      // Fit bounds to show both pins
-      mapInstanceRef.current.fitBounds(L.latLngBounds(points), {
-        padding: [30, 30],
-      })
-    } else {
-      if (destMarkerRef.current && mapInstanceRef.current) {
-        mapInstanceRef.current.removeLayer(destMarkerRef.current)
-        destMarkerRef.current = null
-      }
-      if (polylineRef.current && mapInstanceRef.current) {
-        mapInstanceRef.current.removeLayer(polylineRef.current)
-        polylineRef.current = null
-      }
-    }
-
-    return () => {
-      // Don't destroy immediately to prevent flickering on toggles
-    }
-  }, [showMap, location?.lat, location?.lng, routeDestination])
 
   // GPS Current Location detection
   const handleCurrentLocation = () => {
@@ -393,20 +252,14 @@ export function MapLocationPicker({
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
         setIsLocating(false)
-        setShowMap(true)
-
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([lat, lng], 16)
-          markerRef.current?.setLatLng([lat, lng])
-        }
-
+        setShowSuggestions(false)
         reverseGeocode(lat, lng)
-        toast.success('Location found!')
+        toast.success('Location detected!')
       },
       (err) => {
         setIsLocating(false)
         if (err.code === err.PERMISSION_DENIED) {
-          toast.error('Location permission denied. Please search or tap on map.')
+          toast.error('Location permission denied. Please search or pick suggestion.')
         } else {
           toast.error('Could not detect location. Please search manually.')
         }
@@ -418,7 +271,7 @@ export function MapLocationPicker({
   // Handle landmark change
   const handleLandmarkChange = (val: string) => {
     setLandmarkInput(val)
-    if (location) {
+    if (location && location.address) {
       onChange({
         ...location,
         landmark: val,
@@ -427,75 +280,112 @@ export function MapLocationPicker({
   }
 
   return (
-    <div className="space-y-2">
+    <div ref={containerRef} className="space-y-2 relative">
       <div className="flex items-center justify-between ml-1">
         <label className="input-label !mb-0">{label}</label>
-        <button
-          type="button"
-          onClick={() => setShowMap(!showMap)}
-          className="text-xs font-bold text-[#2b3e02] flex items-center gap-1 hover:underline cursor-pointer"
-        >
-          <Sparkles size={12} className="text-[#84cc16]" />
-          <span>{showMap ? 'Hide Map' : 'Adjust on Map'}</span>
-        </button>
       </div>
 
       {/* Main Liquid Capsule Input with embedded GPS & Search */}
-      <div className="liquid-capsule-input">
-        <div className="liquid-icon-bubble">
-          <MapPin size={18} className={color === 'rose' ? 'text-rose-600' : 'text-[#2b3e02]'} />
+      <div className="relative">
+        <div className="liquid-capsule-input">
+          <div className="liquid-icon-bubble">
+            <MapPin size={18} className={color === 'rose' ? 'text-rose-600' : 'text-[#2b3e02]'} />
+          </div>
+
+          <input
+            ref={searchInputRef}
+            type="text"
+            className="liquid-inner-input"
+            placeholder={placeholder}
+            value={addressInput}
+            onChange={(e) => {
+              const val = e.target.value
+              setAddressInput(val)
+              fetchSuggestions(val)
+            }}
+            onFocus={() => {
+              if (suggestions.length > 0) setShowSuggestions(true)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                searchAddress(addressInput)
+              } else if (e.key === 'Escape') {
+                setShowSuggestions(false)
+              }
+            }}
+          />
+
+          {/* Action bubble: GPS locator */}
+          <button
+            type="button"
+            onClick={handleCurrentLocation}
+            disabled={isLocating}
+            title="Use GPS current location"
+            className="liquid-bubble-btn !w-8 !h-8 text-[#1d2c1f] hover:bg-white cursor-pointer"
+          >
+            <Navigation
+              size={14}
+              className={isLocating ? 'animate-spin text-[#84cc16]' : 'text-[#2b3e02]'}
+            />
+          </button>
+
+          {/* Action bubble: Search button */}
+          <button
+            type="button"
+            onClick={() => searchAddress(addressInput)}
+            disabled={isSearchingSuggestions}
+            title="Search address"
+            className="liquid-bubble-btn !w-8 !h-8 text-[#1d2c1f] hover:bg-white cursor-pointer"
+          >
+            {isSearchingSuggestions ? (
+              <div className="w-3.5 h-3.5 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
+            ) : (
+              <Search size={14} />
+            )}
+          </button>
         </div>
 
-        <input
-          ref={searchInputRef}
-          type="text"
-          className="liquid-inner-input"
-          placeholder={placeholder}
-          value={addressInput}
-          onChange={(e) => {
-            setAddressInput(e.target.value)
-            if (location) {
-              onChange({
-                ...location,
-                address: e.target.value,
-              })
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              searchAddress(addressInput)
-            }
-          }}
-        />
-
-        {/* Action bubble: GPS locator */}
-        <button
-          type="button"
-          onClick={handleCurrentLocation}
-          disabled={isLocating}
-          title="Use GPS current location"
-          className="liquid-bubble-btn !w-8 !h-8 text-[#1d2c1f] hover:bg-white"
-        >
-          <Navigation
-            size={14}
-            className={isLocating ? 'animate-spin text-[#84cc16]' : 'text-[#2b3e02]'}
-          />
-        </button>
-
-        {/* Action bubble: Search button */}
-        <button
-          type="button"
-          onClick={() => searchAddress(addressInput)}
-          disabled={isGeocoding}
-          className="liquid-bubble-btn !w-8 !h-8 text-[#1d2c1f] hover:bg-white"
-        >
-          {isGeocoding ? (
-            <div className="w-3.5 h-3.5 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
-          ) : (
-            <Search size={14} />
-          )}
-        </button>
+        {/* Address Autocomplete Suggestions Dropdown Popover */}
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="absolute top-full left-0 right-0 z-50 mt-1.5 bg-white/95 backdrop-blur-xl rounded-2xl border border-white shadow-xl overflow-hidden divide-y divide-gray-100 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-3 py-1.5 bg-slate-50/80 text-[10px] font-bold text-[#526353] flex items-center justify-between">
+              <span>Suggested Locations</span>
+              <span className="text-[9px] text-[#84cc16] font-semibold">Select to place pin</span>
+            </div>
+            <div className="max-h-56 overflow-y-auto">
+              {suggestions.map((s) => (
+                <button
+                  key={s.place_id}
+                  type="button"
+                  onClick={() => handleSelectSuggestion(s)}
+                  className="w-full text-left px-3.5 py-2.5 hover:bg-[#daf83c]/20 transition-colors flex items-start gap-2.5 cursor-pointer group"
+                >
+                  <MapPin
+                    size={15}
+                    className={`shrink-0 mt-0.5 ${
+                      color === 'rose'
+                        ? 'text-rose-500 group-hover:text-rose-600'
+                        : 'text-[#84cc16] group-hover:text-[#2b3e02]'
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#142216] truncate group-hover:text-black">
+                      {s.mainText}
+                    </p>
+                    <p className="text-[11px] text-[#526353] truncate mt-0.5">
+                      {s.secondaryText}
+                    </p>
+                  </div>
+                  <Check
+                    size={14}
+                    className="text-[#84cc16] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1"
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Landmark note input */}
@@ -508,45 +398,6 @@ export function MapLocationPicker({
           onChange={(e) => handleLandmarkChange(e.target.value)}
         />
       </div>
-
-      {/* Embedded Interactive Map Card */}
-      {showMap && (
-        <div className="glass !p-2 mt-2 animate-in fade-in zoom-in-95 duration-200">
-          <div className="relative rounded-2xl overflow-hidden border border-white/90 shadow-inner h-52 w-full">
-            <div ref={mapContainerRef} className="h-full w-full z-0" />
-
-            {/* Map overlay helper pill */}
-            <div className="absolute top-2 left-2 z-10 pointer-events-none">
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-md text-[#15220f] shadow-sm border border-white flex items-center gap-1">
-                <MapPin size={10} className="text-[#84cc16]" />
-                Drag or tap map to drop pin
-              </span>
-            </div>
-
-            {/* GPS re-center button overlay */}
-            <button
-              type="button"
-              onClick={handleCurrentLocation}
-              className="absolute bottom-2 right-2 z-10 liquid-bubble-btn !w-9 !h-9 bg-white/95 shadow-md"
-              title="My current location"
-            >
-              <Navigation size={15} className="text-[#2b3e02]" />
-            </button>
-          </div>
-
-          {/* Distance and route preview badge if route is available */}
-          {distanceKm !== null && (
-            <div className="flex items-center justify-between px-2 pt-2 text-xs">
-              <span className="text-[#526353] flex items-center gap-1">
-                Estimated Distance:
-              </span>
-              <span className="font-bold text-sm text-[#142216]">
-                {distanceKm} km (~{Math.round(distanceKm * 2)} mins)
-              </span>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   )
 }

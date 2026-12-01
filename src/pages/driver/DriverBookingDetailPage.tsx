@@ -1,4 +1,17 @@
-import { useState, useEffect } from 'react'
+import { useDriverGps } from '@/hooks/useDriverGps'
+import { gpsTrackingService } from '@/services/gpsTrackingService'
+import { SlideToConfirm } from '@/components/driver/SlideToConfirm'
+import { LocationRequiredAlert } from '@/components/driver/LocationRequiredAlert'
+import { DriverTripMap } from '@/components/driver/DriverTripMap'
+import { haversineDistanceM, getProximityMessage } from '@/lib/haversine'
+import {
+  confirmArrival,
+  requestStartOtp,
+  verifyStartOtp,
+  requestCompleteOtp,
+  verifyCompleteOtp,
+} from '@/hooks/useBookings'
+import { useState, useEffect, useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -6,7 +19,10 @@ import {
   updateBookingStatus,
   getBookingPrivate,
   acknowledgeExtension,
+  useDriverBookings,
+  reassignDelayedNextTrip,
 } from '@/hooks/useBookings'
+import { useDriverDocuments } from '@/hooks/useDrivers'
 import {
   requestDriverCancellation,
   cancelDriverBookingDirect,
@@ -27,11 +43,15 @@ import {
   formatTime12h,
   formatDateTime12h,
   getRemainingHours,
+  parsePickupDateTime,
 } from '@/lib/timeUtils'
+import { calculateEstimatedEndDatetime } from '@/lib/cityRoutes'
 import { computeBookingPriority } from '@/lib/bookingPriority'
+import { isBookingNightPickup } from '@/lib/fareEngine'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { useRideCountdown } from '@/hooks/useRideCountdown'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
+import { deductDriverFee, settleDriverPayout } from '@/services/walletService'
 import toast from 'react-hot-toast'
 import {
   Phone,
@@ -62,7 +82,14 @@ import {
   RotateCcw,
   AlertTriangle,
   Moon,
+  KeyRound,
 } from 'lucide-react'
+import {
+  requestStartRideOtp,
+  verifyStartRideOtp,
+  requestCompleteRideOtp,
+  verifyCompleteRideOtp,
+} from '@/hooks/useBookings'
 
 function ConfirmModal({
   message,
@@ -75,7 +102,7 @@ function ConfirmModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-100"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(21, 34, 22, 0.45)', backdropFilter: 'blur(8px)' }}
     >
       <div className="glass !p-6 w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-200">
@@ -100,6 +127,7 @@ function StartRideModal({
   ownerName,
   ownerPhone,
   onGetDirections,
+  onGetExternalDirections,
   onConfirmStart,
   onCancel,
   loading,
@@ -110,13 +138,17 @@ function StartRideModal({
   ownerName: string
   ownerPhone?: string
   onGetDirections: () => void
-  onConfirmStart: () => void
+  onGetExternalDirections?: () => void
+  onConfirmStart: (enteredOtp: string) => void
   onCancel: () => void
   loading: boolean
 }) {
+  const [otp, setOtp] = useState('')
+  const [otpError, setOtpError] = useState('')
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-4 pb-6 sm:pb-0"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-4 pb-60 sm:pb-0"
       style={{ background: 'rgba(21, 34, 22, 0.55)', backdropFilter: 'blur(8px)' }}
     >
       <div className="glass !p-5 w-full max-w-sm rounded-3xl animate-in fade-in slide-in-from-bottom-6 duration-200 space-y-4">
@@ -124,11 +156,11 @@ function StartRideModal({
         <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-full bg-linear-to-br from-[#daf83c] to-[#84cc16] flex items-center justify-center text-[#15220f] shadow-xs">
-              <Navigation size={18} />
+              <KeyRound size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-[#142216]">Reach Owner Location</h3>
-              <p className="text-[10px] text-[#526353]">Pickup guidance before starting ride</p>
+              <h3 className="font-bold text-sm text-[#142216]">Start Ride Verification</h3>
+              <p className="text-[10px] text-[#526353]">Meet owner & verify OTP</p>
             </div>
           </div>
           <button
@@ -180,40 +212,81 @@ function StartRideModal({
           )}
         </div>
 
-        {/* Action 1: Get Directions Button */}
+        {/* Action 1: In-App Pickup Route Button */}
         <button
           id="btn-modal-get-directions"
           type="button"
           onClick={onGetDirections}
-          className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
+          className="btn-brand flex items-center justify-center gap-2 w-full py-2.5 text-xs font-bold shadow-xs cursor-pointer"
         >
-          <Navigation size={15} className="text-emerald-700" />
-          <span>Get Exact Directions in Google Maps</span>
-          <ExternalLink size={13} className="text-emerald-700" />
+          <Navigation size={15} />
+          <span>View In-App Pickup Route</span>
         </button>
 
-        {/* Action 2: Start Trip Confirmation */}
-        <div className="space-y-2 pt-1 border-t border-white/60">
-          <p className="text-[11px] text-[#526353] text-center">
-            With <strong>{ownerName}</strong> and ready to drive?
+        {onGetExternalDirections && (
+          <div className="text-center -mt-2">
+            <button
+              type="button"
+              onClick={onGetExternalDirections}
+              className="text-[11px] text-emerald-800 underline font-semibold hover:text-emerald-950 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Open in Google Maps (external)</span>
+              <ExternalLink size={10} />
+            </button>
+          </div>
+        )}
+
+        {/* Action 2: Enter Start OTP Handshake Box */}
+        <div className="p-3.5 rounded-2xl bg-emerald-500/15 border-2 border-emerald-500 space-y-2 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-emerald-950 font-bold text-xs">
+            <KeyRound size={15} className="text-emerald-700" />
+            <span>Enter Start OTP from Car Owner</span>
+          </div>
+          <p className="text-[11px] text-emerald-900 leading-snug">
+            The Start OTP is now visible on <strong>{ownerName}</strong>'s screen. Collect car keys and enter the 4-digit code:
           </p>
-          <button
-            id="btn-modal-confirm-start"
-            type="button"
-            className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
-            disabled={loading}
-            onClick={onConfirmStart}
-          >
-            {loading ? (
-              <div className="w-4 h-4 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
-            ) : (
-              <>
-                <Play size={16} />
-                <span>Confirm & Start Ride</span>
-              </>
-            )}
-          </button>
+          <div className="pt-1 flex justify-center">
+            <input
+              id="input-start-otp"
+              type="text"
+              maxLength={6}
+              placeholder="• • • •"
+              value={otp}
+              onChange={(e) => {
+                setOtpError('')
+                setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+              }}
+              className="input-field text-center font-mono font-black text-xl tracking-widest !min-h-0 !py-2 !w-40 bg-white shadow-xs"
+              autoFocus
+            />
+          </div>
+          {otpError && (
+            <p className="text-[11px] font-bold text-rose-700 mt-1">{otpError}</p>
+          )}
         </div>
+
+        <button
+          id="btn-modal-confirm-start"
+          type="button"
+          className="btn-brand w-full py-3.5 text-xs font-bold flex items-center justify-center gap-2"
+          disabled={loading || otp.length < 4}
+          onClick={() => {
+            if (otp.length < 4) {
+              setOtpError('Please enter 4-digit Start OTP')
+              return
+            }
+            onConfirmStart(otp)
+          }}
+        >
+          {loading ? (
+            <div className="w-4 h-4 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
+          ) : (
+            <>
+              <Play size={16} />
+              <span>Verify Start OTP & Begin Ride</span>
+            </>
+          )}
+        </button>
       </div>
     </div>
   )
@@ -223,6 +296,7 @@ function CompleteRidePaymentModal({
   driverPay,
   driverName,
   initialUpiId,
+  initialQrUrl,
   onConfirmComplete,
   onCancel,
   loading,
@@ -230,11 +304,13 @@ function CompleteRidePaymentModal({
   driverPay: number
   driverName: string
   initialUpiId?: string
+  initialQrUrl?: string
   onConfirmComplete: (settlement: {
     method: 'cash' | 'upi'
     amount: number
     notes?: string
     driverUpiId?: string
+    endOtp: string
   }) => void
   onCancel: () => void
   loading: boolean
@@ -244,10 +320,10 @@ function CompleteRidePaymentModal({
   const [upiId, setUpiId] = useState<string>(initialUpiId || '')
   const [notes, setNotes] = useState<string>('')
   const [copied, setCopied] = useState<boolean>(false)
+  const [endOtp, setEndOtp] = useState('')
+  const [endOtpError, setEndOtpError] = useState('')
 
-  const effectiveUpi = upiId.trim() || 'driver@upi'
-  const upiPayUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpi)}&pn=${encodeURIComponent(driverName)}&am=${amount}&cu=INR&tn=ActDrive Trip Payment`
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiPayUrl)}`
+  const effectiveUpi = upiId.trim()
 
   const handleCopyUpi = () => {
     if (!effectiveUpi) return
@@ -270,8 +346,8 @@ function CompleteRidePaymentModal({
               <CheckCircle2 size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-[#142216]">Complete Trip & Collect Payment</h3>
-              <p className="text-[10px] text-[#526353]">Settle fare with car owner</p>
+              <h3 className="font-bold text-sm text-[#142216]">Complete Trip & Settle Fare</h3>
+              <p className="text-[10px] text-[#526353]">Verify vehicle handover & End OTP</p>
             </div>
           </div>
           <button
@@ -369,26 +445,69 @@ function CompleteRidePaymentModal({
               />
             </div>
 
-            {/* Dynamic QR Code display so owner can point and scan */}
-            {effectiveUpi && (
-              <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-center space-y-1.5">
-                <p className="text-[10px] font-bold text-[#142216]">
+            {/* Driver's Personal Payment QR Code from Registered Profile */}
+            {initialQrUrl ? (
+              <div className="p-3 rounded-2xl bg-white border border-emerald-200/80 text-center space-y-2 shadow-2xs">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
+                  <CheckCircle2 size={11} className="text-emerald-600" />
+                  <span>Personal UPI QR · Registered Profile</span>
+                </div>
+                <p className="text-[11px] font-bold text-[#142216]">
                   Show this QR to Customer to Scan & Pay:
                 </p>
-                <div className="flex justify-center">
+                <div className="flex justify-center py-1">
                   <img
-                    src={qrCodeUrl}
-                    alt="UPI Payment QR Code"
-                    className="w-36 h-36 rounded-xl border border-slate-100 shadow-2xs"
+                    src={initialQrUrl}
+                    alt="Driver Personal UPI QR Code"
+                    className="w-44 h-44 object-contain rounded-2xl border-2 border-emerald-500/30 p-1 shadow-sm bg-white"
                   />
                 </div>
-                <p className="text-[9px] text-[#526353]">
-                  Works with Google Pay, PhonePe, Paytm, BHIM, Cred
+                <p className="text-[10px] text-[#526353]">
+                  Works with Google Pay, PhonePe, Paytm, BHIM & UPI Apps
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-1.5">
+                <div className="flex items-center justify-center gap-1.5 text-amber-800 text-xs font-bold">
+                  <AlertTriangle size={14} className="text-amber-600" />
+                  <span>No Personal Payment QR Uploaded</span>
+                </div>
+                <p className="text-[10px] text-amber-900 leading-snug">
+                  Ask the customer to pay using your UPI ID above, or update your registered profile to show your personal QR code.
                 </p>
               </div>
             )}
           </div>
         )}
+
+        {/* Action: Enter End OTP Handshake Box */}
+        <div className="p-3.5 rounded-2xl bg-amber-500/15 border-2 border-amber-400 space-y-2 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-amber-950 font-bold text-xs">
+            <KeyRound size={15} className="text-amber-700" />
+            <span>Enter End Ride OTP from Car Owner *</span>
+          </div>
+          <p className="text-[11px] text-amber-900 leading-snug">
+            The End OTP is now visible on the car owner's screen. Confirm vehicle keys are returned and enter their OTP:
+          </p>
+          <div className="pt-1 flex justify-center">
+            <input
+              id="input-end-otp"
+              type="text"
+              maxLength={4}
+              placeholder="• • • •"
+              value={endOtp}
+              onChange={(e) => {
+                setEndOtpError('')
+                setEndOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+              }}
+              className="input-field text-center font-mono font-black text-xl tracking-widest !min-h-0 !py-2 !w-40 bg-white shadow-xs"
+              required
+            />
+          </div>
+          {endOtpError && (
+            <p className="text-[11px] font-bold text-rose-700 mt-1">{endOtpError}</p>
+          )}
+        </div>
 
         {/* Optional notes */}
         <div className="space-y-1">
@@ -409,15 +528,20 @@ function CompleteRidePaymentModal({
           <button
             type="button"
             id="btn-confirm-payment-complete"
-            disabled={loading || amount <= 0}
-            onClick={() =>
+            disabled={loading || amount <= 0 || endOtp.length < 4}
+            onClick={() => {
+              if (endOtp.length < 4) {
+                setEndOtpError('Please enter 4-digit End OTP')
+                return
+              }
               onConfirmComplete({
                 method,
                 amount,
                 notes: notes.trim(),
                 driverUpiId: method === 'upi' ? effectiveUpi : undefined,
+                endOtp,
               })
-            }
+            }}
             className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
           >
             {loading ? (
@@ -425,7 +549,7 @@ function CompleteRidePaymentModal({
             ) : (
               <>
                 <CheckCircle2 size={16} />
-                <span>Confirm {method === 'cash' ? 'Cash Received' : 'UPI Payment'} & Finish</span>
+                <span>Verify End OTP & Finish Ride</span>
               </>
             )}
           </button>
@@ -438,6 +562,7 @@ function CompleteRidePaymentModal({
 export default function DriverBookingDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { user, driverDoc } = useAuth()
+  const { documents } = useDriverDocuments(user?.uid)
   const { booking, loading } = useBooking(id)
   const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
@@ -448,6 +573,73 @@ export default function DriverBookingDetailPage() {
   const [showStartModal, setShowStartModal] = useState(false)
   const [showCompletePaymentModal, setShowCompletePaymentModal] = useState(false)
   const [ownerUser, setOwnerUser] = useState<UserDoc | null>(null)
+  const [showReassignNextTripModal, setShowReassignNextTripModal] = useState(false)
+  const [reassigning, setReassigning] = useState(false)
+
+  const { bookings: driverAllBookings } = useDriverBookings(user?.uid)
+
+  const currentTripEndMs = booking
+    ? booking.estimatedEndDatetime
+      ? new Date(booking.estimatedEndDatetime).getTime()
+      : booking.endDatetime
+        ? new Date(booking.endDatetime).getTime()
+        : calculateEstimatedEndDatetime(booking)
+          ? new Date(calculateEstimatedEndDatetime(booking)).getTime()
+          : 0
+    : 0
+
+  const nextTrip = useMemo(() => {
+    if (!booking || !driverAllBookings?.length) return null
+    const upcoming = driverAllBookings
+      .filter((b) => {
+        if (b.id === booking.id) return false
+        if (b.status !== 'booked') return false
+        const bStartMs = parsePickupDateTime(b.date, b.time, b.startDatetime)?.getTime() || 0
+        return bStartMs >= currentTripEndMs - 60 * 60 * 1000
+      })
+      .sort((a, b) => {
+        const aStart = parsePickupDateTime(a.date, a.time, a.startDatetime)?.getTime() || 0
+        const bStart = parsePickupDateTime(b.date, b.time, b.startDatetime)?.getTime() || 0
+        return aStart - bStart
+      })
+    return upcoming[0] || null
+  }, [booking, driverAllBookings, currentTripEndMs])
+
+  const nextTripStartMs = nextTrip
+    ? parsePickupDateTime(nextTrip.date, nextTrip.time, nextTrip.startDatetime)?.getTime() || 0
+    : 0
+
+  const nowMs = Date.now()
+  const effectiveCurrentEndMs = Math.max(nowMs, currentTripEndMs)
+  const bufferRemainingMinutes = nextTripStartMs
+    ? Math.round((nextTripStartMs - effectiveCurrentEndMs) / (60 * 1000))
+    : null
+
+  const isTripRunningLate =
+    (booking?.status === 'started' || booking?.status === 'booked') &&
+    nextTrip !== null &&
+    (nowMs > currentTripEndMs || (bufferRemainingMinutes !== null && bufferRemainingMinutes < 60))
+
+  const handleConfirmReassignNextTrip = async () => {
+    if (!nextTrip || !booking) return
+    setReassigning(true)
+    try {
+      await reassignDelayedNextTrip(
+        nextTrip.id,
+        booking.id,
+        `Current trip #${booking.id} running late`,
+        user?.uid
+      )
+      toast.success(`Trip #${nextTrip.id} successfully reassigned for other drivers.`)
+      setShowReassignNextTripModal(false)
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to reassign next trip.')
+    } finally {
+      setReassigning(false)
+    }
+  }
+
+
 
   const countdown = useRideCountdown(
     booking?.date || '',
@@ -481,6 +673,123 @@ export default function DriverBookingDetailPage() {
   const effectiveStatus = isCancelledByThisDriver ? 'cancelled' : booking?.status
   const effectiveCancelledBy = isCancelledByThisDriver ? 'driver' : booking?.cancelledBy
 
+  // GPS & Live Tracking
+  const isActiveRide = Boolean(
+    booking &&
+    ['booked', 'driver_arrived', 'start_pending', 'started', 'complete_pending'].includes(booking.status) &&
+    booking.driverId === user?.uid &&
+    !isCancelledByThisDriver
+  )
+
+  const gpsState = useDriverGps(isActiveRide)
+
+  useEffect(() => {
+    if (isActiveRide && id) {
+      gpsTrackingService.startTracking(id)
+    } else {
+      gpsTrackingService.stopTracking()
+    }
+    return () => {
+      gpsTrackingService.stopTracking()
+    }
+  }, [isActiveRide, id])
+
+  useEffect(() => {
+    if (gpsState.lat != null && gpsState.lng != null) {
+      gpsTrackingService.updateCoordinates({
+        lat: gpsState.lat,
+        lng: gpsState.lng,
+        accuracy: gpsState.accuracy,
+        heading: gpsState.heading,
+        speed: gpsState.speed,
+        timestamp: gpsState.timestamp || Date.now(),
+      })
+    }
+  }, [gpsState.lat, gpsState.lng, gpsState.accuracy, gpsState.heading, gpsState.speed, gpsState.timestamp])
+
+  useEffect(() => {
+    if (isActiveRide && (gpsState.error || gpsState.isStale)) {
+      gpsTrackingService.playLocationRequiredAlert()
+    }
+  }, [isActiveRide, gpsState.error, gpsState.isStale])
+
+  const distanceToPickup =
+    gpsState.lat != null && gpsState.lng != null && booking?.pickup?.lat != null && booking?.pickup?.lng != null
+      ? haversineDistanceM(gpsState.lat, gpsState.lng, booking.pickup.lat, booking.pickup.lng)
+      : null
+
+  const targetDestPoint =
+    booking?.tripType === 'round_trip' || booking?.subTripMode === 'round_trip'
+      ? booking?.pickup
+      : (booking?.drop || booking?.pickup)
+
+  const distanceToDestination =
+    gpsState.lat != null && gpsState.lng != null && targetDestPoint?.lat != null && targetDestPoint?.lng != null
+      ? haversineDistanceM(gpsState.lat, gpsState.lng, targetDestPoint.lat, targetDestPoint.lng)
+      : null
+
+  const handleConfirmArrival = async () => {
+    if (!id || gpsState.lat == null || gpsState.lng == null) {
+      toast.error('GPS location required to confirm arrival.')
+      return
+    }
+    setActionLoading(true)
+    try {
+      const res = await confirmArrival(id, gpsState.lat, gpsState.lng, gpsState.accuracy)
+      if (!res.success) {
+        toast.error(res.message || 'Could not confirm arrival. Must be within 150m of pickup.')
+        return
+      }
+      toast.success('Arrival confirmed! Slide to Start Trip when customer is ready.')
+    } catch (err: any) {
+      toast.error(err.message || 'Error confirming arrival')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleSlideToStartTrip = async () => {
+    if (!id || gpsState.lat == null || gpsState.lng == null) {
+      toast.error('GPS location required to start trip.')
+      return
+    }
+    setActionLoading(true)
+    try {
+      const res = await requestStartOtp(id, gpsState.lat, gpsState.lng, gpsState.accuracy)
+      if (!res.success) {
+        toast.error(res.message || 'Could not generate Start OTP. Must be within 150m of pickup.')
+        return
+      }
+      toast.success('Start OTP generated! Ask customer for their code.')
+      setShowStartModal(true)
+    } catch (err: any) {
+      toast.error(err.message || 'Error starting trip')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleSlideToCompleteTrip = async () => {
+    if (!id || gpsState.lat == null || gpsState.lng == null) {
+      toast.error('GPS location required to complete trip.')
+      return
+    }
+    setActionLoading(true)
+    try {
+      const res = await requestCompleteOtp(id, gpsState.lat, gpsState.lng, gpsState.accuracy)
+      if (!res.success) {
+        toast.error(res.message || 'Could not complete trip. Must be within 150m of destination.')
+        return
+      }
+      toast.success('End OTP generated! Collect payment and enter code.')
+      setShowCompletePaymentModal(true)
+    } catch (err: any) {
+      toast.error(err.message || 'Error completing trip')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (booking?.ownerId) {
       fetchSupabaseUser(booking.ownerId).then(setOwnerUser)
@@ -501,30 +810,38 @@ export default function DriverBookingDetailPage() {
     }
   }, [booking?.id, booking?.status])
 
-  const handleGetDirectionsToPickup = () => {
+  const [mapFocusTrigger, setMapFocusTrigger] = useState(0)
+
+  const handleShowInAppNavigation = () => {
+    setMapFocusTrigger((prev) => prev + 1)
+    const el = document.getElementById('driver-live-map-section')
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el.classList.add('ring-4', 'ring-[#daf83c]', 'transition-all', 'duration-500')
+      setTimeout(() => {
+        el.classList.remove('ring-4', 'ring-[#daf83c]')
+      }, 1800)
+    }
+  }
+
+  const getPickupMapsUrl = () => {
     const lat = booking?.pickup?.lat
     const lng = booking?.pickup?.lng
     const address = privateDetails?.pickupAddress || booking?.pickup?.address || booking?.pickupArea
     const city = booking?.city || ''
 
-    let url = ''
     if (lat && lng && (lat !== 0 || lng !== 0)) {
-      url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+      return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
     } else if (address) {
       const fullQuery = city && !address.toLowerCase().includes(city.toLowerCase())
         ? `${address}, ${city}`
         : address
-      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
+      return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
     }
-
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer')
-    } else {
-      toast.error('Pickup location address is unavailable.')
-    }
+    return ''
   }
 
-  const handleGetDirectionsToDropoff = () => {
+  const getDropoffMapsUrl = () => {
     const isReturn = booking?.tripType === 'round_trip' || booking?.subTripMode === 'round_trip'
     const targetPoint = isReturn ? booking?.pickup : booking?.drop
     const lat = targetPoint?.lat
@@ -534,16 +851,32 @@ export default function DriverBookingDetailPage() {
       : (privateDetails?.dropoffAddress || booking?.drop?.address || booking?.dropoffArea)
     const city = booking?.city || ''
 
-    let url = ''
     if (lat && lng && (lat !== 0 || lng !== 0)) {
-      url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+      return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
     } else if (address) {
       const fullQuery = city && !address.toLowerCase().includes(city.toLowerCase())
         ? `${address}, ${city}`
         : address
-      url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
+      return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`
     }
+    return ''
+  }
 
+  const activeExternalMapsUrl = ['started', 'complete_pending'].includes(booking?.status || '')
+    ? getDropoffMapsUrl()
+    : getPickupMapsUrl()
+
+  const handleGetDirectionsToPickup = () => {
+    const url = getPickupMapsUrl()
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } else {
+      toast.error('Pickup location address is unavailable.')
+    }
+  }
+
+  const handleGetDirectionsToDropoff = () => {
+    const url = getDropoffMapsUrl()
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer')
     } else {
@@ -551,22 +884,41 @@ export default function DriverBookingDetailPage() {
     }
   }
 
-  const handleAction = async (action: 'start' | 'complete') => {
+  const handleInitiateStartRide = async () => {
+    if (!id) return
+    setShowStartModal(true)
+    try {
+      await requestStartRideOtp(id)
+    } catch (err) {
+      console.warn('requestStartRideOtp error:', err)
+    }
+  }
+
+  const handleVerifyStartRide = async (enteredOtp: string) => {
     if (!id) return
     setActionLoading(true)
     try {
-      if (action === 'start') {
-        await updateBookingStatus(id, 'started')
-        toast.success('Ride started!')
-      } else if (action === 'complete') {
-        await updateBookingStatus(id, 'completed')
-        toast.success('Ride completed!')
+      const res = await verifyStartRideOtp(id, enteredOtp)
+      if (!res.success) {
+        toast.error(res.message || 'Invalid Start OTP')
+        return
       }
-    } catch {
-      toast.error(T.errorGeneric)
+      toast.success('Start OTP verified! Ride started.')
+      setShowStartModal(false)
+    } catch (err: any) {
+      toast.error(err.message || 'Error verifying Start OTP')
     } finally {
       setActionLoading(false)
-      setShowStartModal(false)
+    }
+  }
+
+  const handleInitiateCompleteRide = async () => {
+    if (!id) return
+    setShowCompletePaymentModal(true)
+    try {
+      await requestCompleteRideOtp(id)
+    } catch (err) {
+      console.warn('requestCompleteRideOtp error:', err)
     }
   }
 
@@ -605,35 +957,43 @@ export default function DriverBookingDetailPage() {
     amount: number
     notes?: string
     driverUpiId?: string
+    endOtp: string
   }) => {
     if (!id || !booking) return
     setActionLoading(true)
     try {
-      const updatedFareSummary = {
-        ...(booking.fareSummary || {}),
-        paymentSettlement: {
-          method: settlement.method,
-          amount: settlement.amount,
-          collectedAt: new Date().toISOString(),
-          collectedByDriverId: user?.uid,
-          collectedByDriverName: booking.driverName || 'Driver',
-          driverUpiId: settlement.driverUpiId,
-          notes: settlement.notes || '',
-        },
-      }
-
-      await updateBookingStatus(id, 'completed', {
-        fareSummary: updatedFareSummary,
-        paymentMethod: settlement.method,
-        paymentStatus: 'collected',
-        collectedAmount: settlement.amount,
-        collectedAt: new Date().toISOString(),
+      const res = await verifyCompleteRideOtp(id, settlement.endOtp, {
+        method: settlement.method,
+        amount: settlement.amount,
+        notes: settlement.notes,
+        driverUpiId: settlement.driverUpiId,
       })
 
-      toast.success('Payment recorded & Ride completed successfully!')
+      if (!res.success) {
+        toast.error(res.message || 'Invalid End OTP')
+        return
+      }
+
+      // Wallet / Payout settlement
+      if (user?.uid) {
+        const driverFee =
+          (booking.fareSummary as any)?.driverFee ||
+          Math.round(((booking.fareSummary as any)?.driverBase || booking.driverPay) * 0.03)
+
+        if (booking.paymentMode === 'mode_b_cash') {
+          await deductDriverFee(user.uid, id, driverFee)
+          toast.success(`End OTP verified! ₹${driverFee} platform fee deducted from wallet.`)
+        } else {
+          await settleDriverPayout(user.uid, id, booking.driverPay)
+          toast.success(`End OTP verified! Net payout ₹${booking.driverPay} settled.`)
+        }
+      } else {
+        toast.success('End OTP verified! Payment recorded & ride completed.')
+      }
+
       setShowCompletePaymentModal(false)
-    } catch {
-      toast.error(T.errorGeneric)
+    } catch (err: any) {
+      toast.error(err?.message || T.errorGeneric)
     } finally {
       setActionLoading(false)
     }
@@ -752,14 +1112,16 @@ export default function DriverBookingDetailPage() {
           <p className="text-xs text-[#526353] font-mono">ID: #{booking.id}</p>
         </div>
 
-        {/* Live Pickup Countdown Banner for Driver */}
-        {effectiveStatus !== 'cancelled' && effectiveStatus !== 'completed' && !isCancelledByThisDriver && (
+        {/* Live Pickup Countdown Banner for Driver - Only before trip starts */}
+        {!['started', 'complete_pending', 'completed', 'cancelled'].includes(effectiveStatus || '') && !['started', 'complete_pending', 'completed', 'cancelled'].includes(booking.status || '') && !isCancelledByThisDriver && (
           <RidePickupTimerWidget
             date={booking.date}
             time={booking.time}
             status={booking.status}
             startDatetime={booking.startDatetime}
             className="w-full"
+            isNight={isBookingNightPickup(booking)}
+            isHighPriority={computeBookingPriority(booking) !== 'normal'}
           />
         )}
 
@@ -910,12 +1272,12 @@ export default function DriverBookingDetailPage() {
                   <button
                     type="button"
                     id="btn-pickup-route-directions"
-                    onClick={handleGetDirectionsToPickup}
+                    onClick={isActiveRide ? handleShowInAppNavigation : handleGetDirectionsToPickup}
                     className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#daf83c]/35 hover:bg-[#daf83c]/60 border border-[#84cc16]/50 text-[#142216] text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
-                    title="Get exact directions to owner"
+                    title={isActiveRide ? 'View in-app route to owner' : 'Get exact directions to owner'}
                   >
                     <Navigation size={12} className="text-[#2b3e02]" />
-                    <span>Directions</span>
+                    <span>{isActiveRide ? 'In-App Route' : 'Directions'}</span>
                   </button>
                 )}
               </div>
@@ -1130,35 +1492,95 @@ export default function DriverBookingDetailPage() {
         </div>
 
         {/* Earnings Card */}
-        <div className="glass space-y-2.5">
-          <div className="flex justify-between items-center">
-            <div>
-              <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
-              <p className="text-3xl font-extrabold text-[#142216]">
-                {PRICING.currency}
-                {booking.driverPay}
-              </p>
-            </div>
-            <span className="badge badge-completed text-xs">Direct Payout</span>
-          </div>
+        {(() => {
+          const fs = booking.fareSummary as any
+          const isLocal = booking.tripType === 'local'
+          const durationH = booking.durationHours || 1
+          const ratePerDay = booking.ratePerDay || (isLocal ? 1300 : 1500)
+          const driverBase =
+            fs?.driverBase ||
+            (isLocal ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (booking.days || 1))
+          const driverFeePercent = fs?.driverFeePercent || 3
+          const driverFee =
+            fs?.driverFee != null
+              ? fs.driverFee
+              : Math.max(10, Math.round(driverBase * (driverFeePercent / 100)))
+          const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
+          const hasNight = !isOvernightRoundTrip && (Number(fs?.nightAllowance ?? 0) > 0 || (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
+          const nightAllowance = hasNight
+            ? Number(fs?.nightAllowance ?? (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200))
+            : 0
+          const netEarnings =
+            fs?.driverFee != null && fs?.driverPay != null
+              ? fs.driverPay
+              : driverBase - driverFee + nightAllowance
 
-          {((booking.fareSummary as any)?.isNightPickup || ((booking.fareSummary as any)?.nightAllowance && (booking.fareSummary as any).nightAllowance > 0)) && (
-            <div className="pt-2 border-t border-white/60 flex items-center justify-between text-xs">
-              <span className="text-amber-800 font-semibold flex items-center gap-1">
-                <Moon size={13} className="text-amber-600" />
-                Includes night pickup allowance:
-              </span>
-              <span className="font-bold text-amber-900">₹{(booking.fareSummary as any)?.nightAllowance || 500}</span>
-            </div>
-          )}
+          return (
+            <div className="glass space-y-2.5">
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
+                  <p className="text-3xl font-extrabold text-[#142216]">
+                    {PRICING.currency}
+                    {netEarnings}
+                  </p>
+                </div>
+                <span className="badge badge-completed text-xs font-bold">
+                  {booking.paymentMode === 'mode_b_cash' ? '💵 Cash Ride' : '📱 Direct Payout'}
+                </span>
+              </div>
 
-          {(booking.fareSummary as any)?.driverBase && (
-            <div className="flex items-center justify-between text-xs text-[#526353]">
-              <span>Base Driving Fee:</span>
-              <span className="font-semibold text-[#142216]">₹{(booking.fareSummary as any)?.driverBase}</span>
+              {/* Detailed Itemized Payout */}
+              <div className="pt-2 border-t border-white/60 space-y-1 text-xs">
+                <div className="flex items-center justify-between text-stone-600">
+                  <span>Base Driving Fare:</span>
+                  <span className="font-semibold text-stone-900">
+                    ₹{driverBase}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-rose-700">
+                  <span>Platform Service Fee ({driverFeePercent}%):</span>
+                  <span className="font-semibold">
+                    -₹{driverFee}
+                  </span>
+                </div>
+
+                {hasNight && (
+                  <div className="flex items-center justify-between text-amber-800 font-semibold">
+                    <span className="flex items-center gap-1">
+                      <Moon size={12} className="text-amber-600" />
+                      Night Drive Allowance:
+                    </span>
+                    <span>
+                      +₹{nightAllowance}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Mode Guidance */}
+              <div className="p-2.5 rounded-2xl bg-white/70 border border-white text-[11px] text-stone-700 leading-relaxed">
+                {booking.paymentMode === 'mode_b_cash' ? (
+                  <p>
+                    <strong>(Cash):</strong> Collect full fare of{' '}
+                    <strong>
+                      ₹{driverBase + nightAllowance}
+                    </strong>{' '}
+                    in cash from vehicle owner. Platform fee of ₹
+                    {driverFee}{' '}
+                    is deducted from your in-app wallet.
+                  </p>
+                ) : (
+                  <p>
+                    <strong>(Escrow):</strong> Customer paid full amount online. Net payout of{' '}
+                    <strong>₹{netEarnings}</strong> will be deposited to your account after drop confirmation.
+                  </p>
+                )}
+              </div>
             </div>
-          )}
-        </div>
+          )
+        })()}
 
         {/* Extension History (if modified) */}
         {booking.extensions && booking.extensions.length > 0 && (
@@ -1178,6 +1600,24 @@ export default function DriverBookingDetailPage() {
                 </p>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Live In-App Navigation Map for Active Driver */}
+        {isActiveRide && !isCancelledByThisDriver && booking.pickup && (
+          <div id="driver-live-map-section" className="scroll-mt-4 transition-all duration-300">
+            <DriverTripMap
+              driverLat={gpsState.lat}
+              driverLng={gpsState.lng}
+              driverAccuracy={gpsState.accuracy}
+              driverHeading={gpsState.heading}
+              pickup={booking.pickup}
+              drop={targetDestPoint}
+              tripType={booking.tripType}
+              status={booking.status}
+              focusTrigger={mapFocusTrigger}
+              externalMapsUrl={activeExternalMapsUrl}
+            />
           </div>
         )}
 
@@ -1222,11 +1662,12 @@ export default function DriverBookingDetailPage() {
               <button
                 id="btn-reach-owner-directions"
                 type="button"
-                onClick={handleGetDirectionsToPickup}
-                className="btn-brand !py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+                onClick={handleShowInAppNavigation}
+                className="btn-brand !py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                title="View in-app route to owner"
               >
                 <Navigation size={13} />
-                <span>Get Directions</span>
+                <span>View In-App Route</span>
               </button>
               {(privateDetails?.ownerPhone || booking.ownerPhone) ? (
                 <a
@@ -1246,23 +1687,76 @@ export default function DriverBookingDetailPage() {
                 </button>
               )}
             </div>
+
+            <div className="text-center pt-0.5">
+              <button
+                type="button"
+                onClick={handleGetDirectionsToPickup}
+                className="text-[11px] text-emerald-800 underline font-semibold hover:text-emerald-950 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Open in Google Maps (external voice navigation)</span>
+                <ExternalLink size={10} />
+              </button>
+            </div>
           </div>
         )}
 
         {/* Action Capsule Buttons */}
         <div className="space-y-3 pt-1 pb-20">
+          {/* Delay Warning & Next Trip Reassignment Banner */}
+          {nextTrip && isTripRunningLate && (
+            <div className="w-full rounded-2xl p-4 bg-gradient-to-br from-amber-50 to-orange-50 border-2 border-amber-400 text-amber-950 shadow-sm space-y-2.5 animate-in fade-in duration-200">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-black uppercase tracking-wide text-amber-900 text-[11px] flex items-center gap-1.5 flex-wrap">
+                    <span>⚠️ Trip Running Late</span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-extrabold">
+                      {bufferRemainingMinutes !== null && bufferRemainingMinutes < 0
+                        ? 'Schedule Overdue'
+                        : `${bufferRemainingMinutes}m Buffer Left`}
+                    </span>
+                  </p>
+                  <p className="text-xs text-amber-950 leading-relaxed">
+                    Your current trip is running close to or past schedule. Your next scheduled trip <strong>#{nextTrip.id}</strong> ({nextTrip.pickupArea} ➔ {nextTrip.dropoffArea}) starts at <strong>{formatTime12h(nextTrip.time)}</strong>. Buffer remaining is under 1 hour. You can reassign the next trip so the customer is not delayed.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1 border-t border-amber-200">
+                <span className="text-[11px] font-bold text-amber-800">
+                  Reassign without cancellation penalty
+                </span>
+                <button
+                  type="button"
+                  id="btn-reassign-next-trip"
+                  onClick={() => setShowReassignNextTripModal(true)}
+                  className="px-3.5 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <RotateCcw size={13} />
+                  <span>Reassign Next Trip</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {effectiveStatus === 'booked' && !isCancelledByThisDriver && (
             <>
-              {/* Start Ride Button with Direction & Pickup Guidance */}
-              <button
-                id="btn-start-ride"
-                className="btn-brand"
-                disabled={actionLoading}
-                onClick={() => setShowStartModal(true)}
-              >
-                <Play size={18} />
-                {T.startRide}
-              </button>
+              {/* Slide 1: Slide to Confirm Arrival */}
+              <SlideToConfirm
+                variant="arrival"
+                label="Slide to Confirm Arrival"
+                isLoading={actionLoading}
+                isLocked={gpsState.lat == null || (distanceToPickup !== null && distanceToPickup > 150)}
+                lockedReason={
+                  gpsState.lat == null
+                    ? 'Location required to confirm arrival. Please enable GPS.'
+                    : distanceToPickup !== null
+                      ? getProximityMessage(distanceToPickup, 150, 'arrival').message
+                      : undefined
+                }
+                onConfirm={handleConfirmArrival}
+              />
 
               {isDirectCancelAllowed ? (
                 <div className="space-y-1">
@@ -1273,7 +1767,7 @@ export default function DriverBookingDetailPage() {
                     onClick={() => setShowDirectCancelModal(true)}
                   >
                     <X size={18} />
-                    <span>Cancel Ride (Direct Cancel)</span>
+                    <span>Cancel Ride</span>
                   </button>
                   <p className="text-[11px] text-center text-[#6e806f]">
                     More than 5 hours remaining: you can cancel directly without owner approval.
@@ -1317,6 +1811,58 @@ export default function DriverBookingDetailPage() {
             </div>
           )}
 
+
+          {effectiveStatus === 'driver_arrived' && !isCancelledByThisDriver && (
+            <div className="space-y-3">
+              <div className="p-3 rounded-2xl bg-blue-50/80 border border-blue-200 text-center">
+                <span className="text-xs font-bold text-blue-900 flex items-center justify-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
+                  Arrival Confirmed · Ready to Start
+                </span>
+                <p className="text-[11px] text-blue-700 mt-0.5">
+                  Slide below when customer is onboard to generate the Start OTP.
+                </p>
+              </div>
+
+              {/* Slide 2: Slide to Start Trip */}
+              <SlideToConfirm
+                variant="start"
+                label="Slide to Start Trip"
+                isLoading={actionLoading}
+                isLocked={gpsState.lat == null || (distanceToPickup !== null && distanceToPickup > 150)}
+                lockedReason={
+                  gpsState.lat == null
+                    ? 'Location required to start trip.'
+                    : distanceToPickup !== null
+                      ? getProximityMessage(distanceToPickup, 150, 'start').message
+                      : undefined
+                }
+                onConfirm={handleSlideToStartTrip}
+              />
+            </div>
+          )}
+
+          {effectiveStatus === 'start_pending' && !isCancelledByThisDriver && (
+            <div className="glass !p-4 rounded-3xl border-2 border-emerald-500 bg-emerald-50/50 space-y-3 text-center animate-in fade-in">
+              <div className="flex items-center justify-center gap-2 text-emerald-950 font-bold text-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <span>Start OTP Generated · Waiting for Customer</span>
+              </div>
+              <p className="text-xs text-emerald-900">
+                The 6-digit Start OTP is visible on <strong>{booking.ownerName}</strong>'s screen. Ask the customer and enter it to begin the trip.
+              </p>
+              <button
+                type="button"
+                id="btn-open-start-otp-modal"
+                onClick={() => setShowStartModal(true)}
+                className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <Play size={16} />
+                <span>Enter Start OTP</span>
+              </button>
+            </div>
+          )}
+
           {booking.status === 'started' && (
             <>
               {booking.estimatedEndDatetime && new Date(booking.estimatedEndDatetime).getTime() < Date.now() && (
@@ -1337,28 +1883,69 @@ export default function DriverBookingDetailPage() {
               <button
                 id="btn-navigate-dropoff"
                 type="button"
-                onClick={handleGetDirectionsToDropoff}
-                className="btn-liquid-glass flex items-center justify-center gap-2 w-full py-3.5 text-xs font-bold border-emerald-500/40 text-emerald-950 bg-white/90 shadow-xs hover:bg-white cursor-pointer"
+                onClick={handleShowInAppNavigation}
+                className="btn-brand flex items-center justify-center gap-2 w-full py-3.5 text-xs font-bold shadow-xs cursor-pointer"
               >
-                <Compass size={16} className="text-emerald-700" />
+                <Compass size={16} />
                 <span>
                   {isRoundTrip
-                    ? 'Navigate Return to Pickup (Google Maps)'
-                    : 'Navigate to Destination (Google Maps)'}
+                    ? 'View In-App Return Route'
+                    : 'View In-App Navigation Route'}
                 </span>
-                <ExternalLink size={13} className="text-emerald-700" />
+                <Navigation size={14} />
               </button>
 
-              <button
-                id="btn-complete-ride"
-                className="btn-brand"
-                disabled={actionLoading}
-                onClick={() => setShowCompletePaymentModal(true)}
-              >
-                <CheckCircle2 size={18} />
-                <span>Collect Payment & Complete Ride</span>
-              </button>
+              <div className="text-center -mt-1 pb-1">
+                <button
+                  type="button"
+                  onClick={handleGetDirectionsToDropoff}
+                  className="text-[11px] text-emerald-800 underline font-semibold hover:text-emerald-950 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Open turn-by-turn in Google Maps</span>
+                  <ExternalLink size={10} />
+                </button>
+              </div>
+
+
+              {/* Slide 3: Slide to Complete Trip */}
+              <SlideToConfirm
+                variant="complete"
+                label="Slide to Complete Trip"
+                isLoading={actionLoading}
+                isLocked={gpsState.lat == null || (distanceToDestination !== null && distanceToDestination > 150)}
+                lockedReason={
+                  gpsState.lat == null
+                    ? 'Location required to complete trip.'
+                    : distanceToDestination !== null
+                      ? getProximityMessage(distanceToDestination, 150, 'completion').message
+                      : undefined
+                }
+                onConfirm={handleSlideToCompleteTrip}
+              />
+
             </>
+          )}
+
+
+          {effectiveStatus === 'complete_pending' && !isCancelledByThisDriver && (
+            <div className="glass !p-4 rounded-3xl border-2 border-emerald-500 bg-emerald-50/50 space-y-3 text-center animate-in fade-in">
+              <div className="flex items-center justify-center gap-2 text-emerald-950 font-bold text-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <span>End OTP Generated · Handover & Payment</span>
+              </div>
+              <p className="text-xs text-emerald-900">
+                Vehicle handover in progress. Collect payment and ask customer for the End OTP.
+              </p>
+              <button
+                type="button"
+                id="btn-open-complete-modal"
+                onClick={() => setShowCompletePaymentModal(true)}
+                className="btn-brand w-full py-3 text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 size={16} />
+                <span>Enter End OTP & Collect Payment</span>
+              </button>
+            </div>
           )}
 
           {booking.status === 'completed' && (
@@ -1413,11 +2000,20 @@ export default function DriverBookingDetailPage() {
           driverPay={booking.driverPay}
           driverName={booking.driverName || 'Driver'}
           initialUpiId={driverDoc?.payout?.upiId}
+          initialQrUrl={driverDoc?.payout?.upiQrUrl || driverDoc?.upiQrUrl || documents?.['upi_qr']?.downloadUrl}
           onConfirmComplete={handleCompleteWithPayment}
           onCancel={() => setShowCompletePaymentModal(false)}
           loading={actionLoading}
         />
       )}
+
+      {/* Location Required Alert Modal when GPS unavailable during active ride */}
+      <LocationRequiredAlert
+        isVisible={isActiveRide && Boolean(gpsState.error || gpsState.isStale)}
+        errorReason={gpsState.error}
+        accuracy={gpsState.accuracy}
+        onRetry={() => window.location.reload()}
+      />
 
       {/* Start Ride Guidance Modal with Owner Pickup Details & Live Maps Navigation */}
       {showStartModal && (
@@ -1427,8 +2023,12 @@ export default function DriverBookingDetailPage() {
           notes={booking.notes}
           ownerName={booking.ownerName}
           ownerPhone={privateDetails?.ownerPhone || booking.ownerPhone}
-          onGetDirections={handleGetDirectionsToPickup}
-          onConfirmStart={() => handleAction('start')}
+          onGetDirections={() => {
+            setShowStartModal(false)
+            handleShowInAppNavigation()
+          }}
+          onGetExternalDirections={handleGetDirectionsToPickup}
+          onConfirmStart={handleVerifyStartRide}
           onCancel={() => setShowStartModal(false)}
           loading={actionLoading}
         />
@@ -1502,6 +2102,59 @@ export default function DriverBookingDetailPage() {
           </div>
         </div>
       )}
+      {showReassignNextTripModal && nextTrip && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(21, 34, 22, 0.55)', backdropFilter: 'blur(8px)' }}
+        >
+          <div className="glass w-full max-w-sm rounded-3xl p-5 border-amber-300 shadow-2xl bg-white/95 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-600">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-base text-[#142216]">Reassign Next Trip?</h3>
+                <p className="text-xs text-[#526353]">
+                  Booking #{nextTrip.id} · {nextTrip.pickupArea}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+              <span className="font-bold">Next Trip Schedule: </span>
+              Starts at <strong>{formatTime12h(nextTrip.time)}</strong>. Reassigning releases this trip back to available drivers with <strong>High Priority</strong>, ensuring the passenger gets picked up on time without penalty to you.
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                className="btn-outline flex-1 py-2.5 text-xs font-bold"
+                onClick={() => setShowReassignNextTripModal(false)}
+                disabled={reassigning}
+              >
+                Keep Next Trip
+              </button>
+              <button
+                type="button"
+                id="btn-confirm-reassign-next"
+                className="btn-danger flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
+                onClick={handleConfirmReassignNextTrip}
+                disabled={reassigning}
+              >
+                {reassigning ? (
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <RotateCcw size={14} />
+                    <span>Confirm Reassign</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <BottomNav />
     </div>
   )

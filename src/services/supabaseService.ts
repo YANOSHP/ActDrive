@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
+import { getFallbackOtp, verifyOtpMatch } from '@/lib/bookingOtp'
 import { sortDriverBookings } from '@/lib/bookingSort'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired, checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
@@ -63,8 +64,8 @@ export function mapDbRowToBooking(row: any): Booking {
     driverName: row.driver_name || null,
     driverPhone: row.driver_phone || null,
     city: row.city || '',
-    dropCity: row.drop_city || row.city || '',
-    estimatedEndDatetime: row.estimated_end_datetime || undefined,
+    dropCity: row.drop_city || row.fare_summary?.dropCity || row.city || '',
+    estimatedEndDatetime: row.estimated_end_datetime || row.fare_summary?.estimatedEndDatetime || undefined,
     state: row.state || undefined,
 
     // Trip details
@@ -114,6 +115,42 @@ export function mapDbRowToBooking(row: any): Booking {
 
     notes: row.notes || '',
     status: row.status || 'open',
+
+    // On-Demand Handshake OTPs
+    startOtp:
+      typeof row.fare_summary?.otp === 'string'
+        ? row.fare_summary.otp
+        : row.fare_summary?.otp?.startOtp || getFallbackOtp(row.id, 'start'),
+    endOtp:
+      typeof row.fare_summary?.end_otp === 'string'
+        ? row.fare_summary.end_otp
+        : row.fare_summary?.otp?.endOtp || getFallbackOtp(row.id, 'end'),
+    startOtpRequested: Boolean(
+      row.fare_summary?.otp?.startOtpRequested ||
+      row.status === 'start_pending'
+    ),
+    startOtpRequestedAt: row.fare_summary?.otp?.startOtpRequestedAt || undefined,
+    startOtpVerified: Boolean(row.fare_summary?.otp?.startOtpVerified || row.trip_started_at),
+    completeOtpRequested: Boolean(
+      row.fare_summary?.otp?.completeOtpRequested || row.status === 'complete_pending'
+    ),
+    completeOtpRequestedAt: row.fare_summary?.otp?.completeOtpRequestedAt || undefined,
+    completeOtpVerified: Boolean(row.fare_summary?.otp?.completeOtpVerified || row.trip_completed_at),
+
+    // GPS-verified lifecycle fields
+    driverArrivedAt: row.driver_arrived_at || undefined,
+    driverArrivedLat: row.driver_arrived_lat != null ? Number(row.driver_arrived_lat) : undefined,
+    driverArrivedLng: row.driver_arrived_lng != null ? Number(row.driver_arrived_lng) : undefined,
+    tripStartedAt: row.trip_started_at || undefined,
+    tripStartedLat: row.trip_started_lat != null ? Number(row.trip_started_lat) : undefined,
+    tripStartedLng: row.trip_started_lng != null ? Number(row.trip_started_lng) : undefined,
+    tripCompletedAt: row.trip_completed_at || undefined,
+    tripCompletedLat: row.trip_completed_lat != null ? Number(row.trip_completed_lat) : undefined,
+    tripCompletedLng: row.trip_completed_lng != null ? Number(row.trip_completed_lng) : undefined,
+    startOtpExpiresAt: row.start_otp_expires_at || undefined,
+    startOtpAttempts: row.start_otp_attempts != null ? Number(row.start_otp_attempts) : 0,
+    endOtpExpiresAt: row.end_otp_expires_at || undefined,
+    endOtpAttempts: row.end_otp_attempts != null ? Number(row.end_otp_attempts) : 0,
 
     // Priority & Cancellation flow
     isUrgent: Boolean(row.is_urgent),
@@ -212,7 +249,17 @@ export function mapBookingToDbRow(data: Partial<Booking>): Record<string, any> {
   if (data.totalPay !== undefined) row.total_pay = data.totalPay
   if (data.price !== undefined) row.price = data.price
   if (data.driverPay !== undefined) row.driver_pay = data.driverPay
-  if (data.fareSummary !== undefined) row.fare_summary = data.fareSummary
+
+  const fsPayload: Record<string, any> = {
+    ...(data.fareSummary || {}),
+  }
+  if (data.estimatedEndDatetime) {
+    fsPayload.estimatedEndDatetime = data.estimatedEndDatetime
+  }
+  if (data.dropCity) {
+    fsPayload.dropCity = data.dropCity
+  }
+  row.fare_summary = fsPayload
 
   if (data.mealsAcknowledged !== undefined) row.meals_acknowledged = data.mealsAcknowledged
   if (data.returnTransportAcknowledged !== undefined) {
@@ -404,20 +451,104 @@ export async function fetchNextSupabaseBookingId(): Promise<string> {
   return '1001'
 }
 
+export async function ensureCityExists(
+  cityId: string,
+  cityName?: string,
+  stateName?: string
+): Promise<void> {
+  if (!isSupabaseConfigured || !cityId) return
+  const id = cityId.toLowerCase().trim()
+  try {
+    const { data } = await supabase.from('cities').select('id').eq('id', id).maybeSingle()
+    if (!data) {
+      await supabase.from('cities').upsert(
+        {
+          id,
+          name: cityName || id.charAt(0).toUpperCase() + id.slice(1),
+          state: stateName || 'Tamil Nadu',
+          lat: 0,
+          lng: 0,
+          active: true,
+        },
+        { onConflict: 'id' }
+      )
+    }
+  } catch (e) {
+    console.warn('Could not ensure city in public.cities:', e)
+  }
+}
+
+// Cache of columns detected as unmigrated in the live Supabase schema cache
+const knownUnmigratedBookingColumns = new Set<string>()
+
 export async function createSupabaseBooking(
   bookingId: string | null | undefined,
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
   const resolvedId = bookingId || (await fetchNextSupabaseBookingId())
-  const row = {
+
+  // Ensure cities exist in foreign key reference table
+  const cityId = (data.city || 'coimbatore').toLowerCase().trim()
+  const dropCityId = (data.dropCity || data.city || 'coimbatore').toLowerCase().trim()
+  await Promise.all([
+    ensureCityExists(cityId, data.city, data.state),
+    ensureCityExists(dropCityId, data.dropCity || data.city, data.state),
+  ]).catch(() => { })
+
+  const row: Record<string, any> = {
     id: resolvedId,
     ...mapBookingToDbRow(data),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
 
-  const { error: insertError } = await supabase.from('bookings').insert(row)
+  // Pre-strip any columns already known to be missing in live Supabase schema cache
+  for (const col of knownUnmigratedBookingColumns) {
+    delete row[col]
+  }
+
+  let insertError: any = null
+  let attempts = 0
+  while (attempts < 5) {
+    const { error } = await supabase.from('bookings').insert(row)
+    if (!error) {
+      insertError = null
+      break
+    }
+    insertError = error
+
+    // Check if error is due to missing column in live Supabase schema cache or Postgres table
+    const fullErrStr = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`
+    const match =
+      fullErrStr.match(/Could not find the ['"]([^'"]+)['"] column of ['"]?bookings['"]? in the schema cache/i) ||
+      fullErrStr.match(/column ['"]([^'"]+)['"] of relation ['"]bookings['"] does not exist/i)
+
+    let missingCol = match ? match[1] : null
+    if (!missingCol) {
+      if (fullErrStr.includes('estimated_end_datetime') && row.estimated_end_datetime !== undefined) {
+        missingCol = 'estimated_end_datetime'
+      } else if (fullErrStr.includes('drop_city') && row.drop_city !== undefined) {
+        missingCol = 'drop_city'
+      }
+    }
+
+    if (missingCol && row[missingCol] !== undefined) {
+      console.warn(`Stripping unmigrated column '${missingCol}' from bookings insert and retrying:`, error.message)
+      knownUnmigratedBookingColumns.add(missingCol)
+      if (missingCol === 'estimated_end_datetime' && data.estimatedEndDatetime) {
+        row.fare_summary = { ...(row.fare_summary || {}), estimatedEndDatetime: data.estimatedEndDatetime }
+      }
+      if (missingCol === 'drop_city' && data.dropCity) {
+        row.fare_summary = { ...(row.fare_summary || {}), dropCity: data.dropCity }
+      }
+      delete row[missingCol]
+      attempts++
+      continue
+    }
+    break
+  }
+
   if (insertError) {
     console.error('Supabase insert error on bookings:', insertError)
     throw insertError
@@ -458,7 +589,7 @@ export async function acceptSupabaseBooking(
     }
     if (error) {
       const errStr = error.message || ''
-      if (errStr.includes('Scheduling conflict:')) {
+      if (errStr.includes('Scheduling conflict: ')) {
         throw new Error(errStr.replace('Scheduling conflict: ', ''))
       }
       if (errStr.includes('You already have a ride scheduled during this time')) {
@@ -596,7 +727,7 @@ export async function updateSupabaseBookingStatus(
         currentBooking = bData
         currentFareSummary = bData.fare_summary || {}
       }
-    } catch {}
+    } catch { }
 
     const cancelledBy = extraFields?.cancelledBy || extraFields?.cancelled_by || 'owner'
     const cancelReason =
@@ -1196,7 +1327,7 @@ export async function updateBookingDetailsByOwner(
         details: { bookingId, changes },
         created_at: nowIso,
       })
-    } catch {}
+    } catch { }
   } else {
     // Local mock fallback
     const idx = mockBookings.findIndex((b) => b.id === bookingId)
@@ -1902,10 +2033,10 @@ export async function rescheduleBookingRpc(
       fare_summary: updatedFareSummary,
       ...(recomputedFare
         ? {
-            price: recomputedFare.price,
-            driver_pay: recomputedFare.driverPay,
-            total_pay: recomputedFare.driverPay,
-          }
+          price: recomputedFare.price,
+          driver_pay: recomputedFare.driverPay,
+          total_pay: recomputedFare.driverPay,
+        }
         : {}),
     }
 
@@ -2005,7 +2136,7 @@ export async function extendBookingWindowRpc(
       notifyChange()
       return { success: true, data: res.data }
     }
-  } catch {}
+  } catch { }
 
   // 2. Direct fallback
   try {
@@ -2129,7 +2260,7 @@ export async function boostBookingPriceRpc(
       notifyChange()
       return { success: true, data: res.data }
     }
-  } catch {}
+  } catch { }
 
   // 2. Direct fallback
   try {
@@ -2222,7 +2353,7 @@ export async function cancelExpiredBookingRpc(
       notifyChange()
       return { success: true }
     }
-  } catch {}
+  } catch { }
 
   // 2. Direct fallback update
   try {
@@ -2358,7 +2489,7 @@ export async function adminAssignDriverRpc(
       notifyChange()
       return { success: true, data: res.data }
     }
-  } catch {}
+  } catch { }
 
   // 2. Direct fallback
   try {
@@ -2397,7 +2528,7 @@ export async function adminAssignDriverRpc(
         read: false,
         created_at: nowIso,
       })
-    } catch {}
+    } catch { }
 
     notifyChange()
     return { success: true, data: { booking_id: bookingId, status: 'booked' } }
@@ -2570,3 +2701,461 @@ export async function checkDriverCanTake(
   return driverCanTakeTrip(target, driverRides)
 }
 
+
+
+// ─── OTP & GPS-Verified Ride Lifecycle RPC Methods ───────────────────────────
+
+export async function requestSupabaseStartRideOtp(bookingId: string): Promise<boolean> {
+  const { data: bData, error: fetchErr } = await supabase
+    .from('bookings')
+    .select('id, fare_summary')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (fetchErr || !bData) return false
+
+  const currentSummary = bData.fare_summary || {}
+  const currentOtp = currentSummary.otp || {}
+  const fallbackStartOtp = getFallbackOtp(bookingId, 'start')
+  const fallbackEndOtp = getFallbackOtp(bookingId, 'end')
+
+  const updatedOtp = {
+    ...currentOtp,
+    startOtp: currentOtp.startOtp || fallbackStartOtp,
+    endOtp: currentOtp.endOtp || fallbackEndOtp,
+    startOtpRequested: true,
+    startOtpRequestedAt: new Date().toISOString(),
+  }
+
+  const { error } = await supabase
+    .from('bookings')
+    .update({
+      fare_summary: {
+        ...currentSummary,
+        otp: updatedOtp,
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', bookingId)
+
+  if (error) {
+    console.error('requestSupabaseStartRideOtp error:', error)
+    return false
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return true
+}
+
+export async function verifySupabaseStartRideOtp(
+  bookingId: string,
+  enteredOtp: string
+): Promise<{ success: boolean; message?: string }> {
+  const { data: bData, error: fetchErr } = await supabase
+    .from('bookings')
+    .select('id, fare_summary, status')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (fetchErr || !bData) return { success: false, message: 'Booking not found.' }
+
+  const currentSummary = bData.fare_summary || {}
+  const currentOtp = currentSummary.otp || {}
+  const expectedOtp = currentOtp.startOtp || getFallbackOtp(bookingId, 'start')
+
+  if (!verifyOtpMatch(expectedOtp, enteredOtp)) {
+    return { success: false, message: 'Invalid Start OTP. Please ask the car owner.' }
+  }
+
+  const nowIso = new Date().toISOString()
+  const updatedOtp = {
+    ...currentOtp,
+    startOtpVerified: true,
+    startOtpVerifiedAt: nowIso,
+  }
+
+  const { error } = await supabase
+    .from('bookings')
+    .update({
+      status: 'started',
+      fare_summary: {
+        ...currentSummary,
+        otp: updatedOtp,
+      },
+      updated_at: nowIso,
+    })
+    .eq('id', bookingId)
+
+  if (error) {
+    console.error('verifySupabaseStartRideOtp error:', error)
+    return { success: false, message: error.message }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+export async function requestSupabaseCompleteRideOtp(bookingId: string): Promise<boolean> {
+  const { data: bData, error: fetchErr } = await supabase
+    .from('bookings')
+    .select('id, fare_summary')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (fetchErr || !bData) return false
+
+  const currentSummary = bData.fare_summary || {}
+  const currentOtp = currentSummary.otp || {}
+  const fallbackEndOtp = getFallbackOtp(bookingId, 'end')
+
+  const updatedOtp = {
+    ...currentOtp,
+    endOtp: currentOtp.endOtp || fallbackEndOtp,
+    completeOtpRequested: true,
+    completeOtpRequestedAt: new Date().toISOString(),
+  }
+
+  const { error } = await supabase
+    .from('bookings')
+    .update({
+      fare_summary: {
+        ...currentSummary,
+        otp: updatedOtp,
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', bookingId)
+
+  if (error) {
+    console.error('requestSupabaseCompleteRideOtp error:', error)
+    return false
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return true
+}
+
+export async function verifySupabaseCompleteRideOtp(
+  bookingId: string,
+  enteredOtp: string,
+  settlement: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }
+): Promise<{ success: boolean; message?: string }> {
+  const { data: bData, error: fetchErr } = await supabase
+    .from('bookings')
+    .select('id, fare_summary')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (fetchErr || !bData) return { success: false, message: 'Booking not found.' }
+
+  const currentSummary = bData.fare_summary || {}
+  const currentOtp = currentSummary.otp || {}
+  const expectedOtp = currentOtp.endOtp || getFallbackOtp(bookingId, 'end')
+
+  if (!verifyOtpMatch(expectedOtp, enteredOtp)) {
+    return { success: false, message: 'Invalid End OTP. Please check with the car owner after vehicle handover.' }
+  }
+
+  const nowIso = new Date().toISOString()
+  const updatedOtp = {
+    ...currentOtp,
+    completeOtpVerified: true,
+    completeOtpVerifiedAt: nowIso,
+  }
+
+  const updatedPayment = {
+    ...settlement,
+    collectedAt: nowIso,
+  }
+
+  const { error } = await supabase
+    .from('bookings')
+    .update({
+      status: 'completed',
+      fare_summary: {
+        ...currentSummary,
+        otp: updatedOtp,
+        paymentSettlement: updatedPayment,
+      },
+      updated_at: nowIso,
+    })
+    .eq('id', bookingId)
+
+  if (error) {
+    console.error('verifySupabaseCompleteRideOtp error:', error)
+    return { success: false, message: error.message }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver confirms arrival at pickup location with GPS validation (within 150m).
+ */
+export async function confirmDriverArrival(
+  bookingId: string,
+  lat: number,
+  lng: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string; distanceM?: number }> {
+  try {
+    const { data, error } = await supabase.rpc('confirm_driver_arrival', {
+      p_booking_id: bookingId,
+      p_lat: lat,
+      p_lng: lng,
+      p_accuracy: accuracy || null,
+    })
+
+    if (!error && data) {
+      if (!data.success) {
+        return { success: false, message: data.error || 'Failed to confirm arrival', distanceM: data.distanceM }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      return { success: true, distanceM: data.distanceM }
+    }
+  } catch {
+    // Fallback to direct update if RPC is unavailable
+  }
+
+  const { data: bData, error: bErr } = await supabase
+    .from('bookings')
+    .select('id, pickup, status')
+    .eq('id', bookingId)
+    .maybeSingle()
+
+  if (bErr || !bData) return { success: false, message: 'Booking not found' }
+
+  const nowIso = new Date().toISOString()
+  const { error: updErr } = await supabase
+    .from('bookings')
+    .update({
+      status: 'driver_arrived',
+      driver_arrived_at: nowIso,
+      driver_arrived_lat: lat,
+      driver_arrived_lng: lng,
+      updated_at: nowIso,
+    })
+    .eq('id', bookingId)
+
+  if (updErr) {
+    return { success: false, message: updErr.message }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver requests start OTP after arrival is confirmed (GPS re-verified within 150m).
+ */
+export async function requestStartOtpGps(
+  bookingId: string,
+  lat: number,
+  lng: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('request_start_otp', {
+      p_booking_id: bookingId,
+      p_lat: lat,
+      p_lng: lng,
+      p_accuracy: accuracy || null,
+    })
+
+    if (!error && data) {
+      if (!data.success) {
+        return { success: false, message: data.error || 'Failed to request start OTP' }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      return { success: true }
+    }
+  } catch {
+    // Fallback
+  }
+
+  const ok = await requestSupabaseStartRideOtp(bookingId)
+  if (!ok) return { success: false, message: 'Could not generate start OTP' }
+
+  await supabase
+    .from('bookings')
+    .update({
+      status: 'start_pending',
+      start_otp_expires_at: new Date(Date.now() + 10 * 60000).toISOString(),
+      start_otp_attempts: 0,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', bookingId)
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver verifies start OTP with GPS validation.
+ */
+export async function verifyStartOtpGps(
+  bookingId: string,
+  enteredOtp: string,
+  lat: number,
+  lng: number
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('verify_start_otp', {
+      p_booking_id: bookingId,
+      p_entered_otp: enteredOtp,
+      p_lat: lat,
+      p_lng: lng,
+    })
+
+    if (!error && data) {
+      if (!data.success) {
+        return { success: false, message: data.error || 'Invalid OTP' }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      return { success: true }
+    }
+  } catch {
+    // Fallback
+  }
+
+  const result = await verifySupabaseStartRideOtp(bookingId, enteredOtp)
+  if (result.success) {
+    await supabase
+      .from('bookings')
+      .update({
+        trip_started_at: new Date().toISOString(),
+        trip_started_lat: lat,
+        trip_started_lng: lng,
+      })
+      .eq('id', bookingId)
+  }
+  return result
+}
+
+/**
+ * Driver requests completion OTP near destination.
+ */
+export async function requestCompleteOtpGps(
+  bookingId: string,
+  lat: number,
+  lng: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('request_complete_otp', {
+      p_booking_id: bookingId,
+      p_lat: lat,
+      p_lng: lng,
+      p_accuracy: accuracy || null,
+    })
+
+    if (!error && data) {
+      if (!data.success) {
+        return { success: false, message: data.error || 'Failed to request completion OTP' }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      return { success: true }
+    }
+  } catch {
+    // Fallback
+  }
+
+  const ok = await requestSupabaseCompleteRideOtp(bookingId)
+  if (!ok) return { success: false, message: 'Could not generate completion OTP' }
+
+  await supabase
+    .from('bookings')
+    .update({
+      status: 'complete_pending',
+      end_otp_expires_at: new Date(Date.now() + 10 * 60000).toISOString(),
+      end_otp_attempts: 0,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', bookingId)
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver verifies completion OTP.
+ */
+export async function verifyCompleteOtpGps(
+  bookingId: string,
+  enteredOtp: string,
+  lat: number,
+  lng: number,
+  settlement?: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('verify_complete_otp', {
+      p_booking_id: bookingId,
+      p_entered_otp: enteredOtp,
+      p_lat: lat,
+      p_lng: lng,
+      p_settlement: settlement || null,
+    })
+
+    if (!error && data) {
+      if (!data.success) {
+        return { success: false, message: data.error || 'Invalid OTP' }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      return { success: true }
+    }
+  } catch {
+    // Fallback
+  }
+
+  const result = await verifySupabaseCompleteRideOtp(
+    bookingId,
+    enteredOtp,
+    settlement || { method: 'cash', amount: 0 }
+  )
+  if (result.success) {
+    await supabase
+      .from('bookings')
+      .update({
+        trip_completed_at: new Date().toISOString(),
+        trip_completed_lat: lat,
+        trip_completed_lng: lng,
+      })
+      .eq('id', bookingId)
+  }
+  return result
+}

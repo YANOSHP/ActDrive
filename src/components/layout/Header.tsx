@@ -54,24 +54,32 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
   const initial = (userDoc?.name || 'U').charAt(0).toUpperCase()
 
   return (
-    <header className="sticky top-2 z-40 px-2 safe-top">
+    <header className="sticky top-0 z-40 px-4 pt-2.5 pb-1 safe-top">
       <div className="liquid-header-bar relative">
-        {left ? (
-          left
-        ) : showBack ? (
-          <button
-            id="btn-back"
-            onClick={() => navigate(-1)}
-            className="liquid-bubble-btn"
-            aria-label="Go back"
-          >
-            <ChevronLeft size={20} />
-          </button>
-        ) : (
-          <div className="w-10 h-10" />
-        )}
+        <div className="flex items-center shrink-0 min-w-[2.5rem]">
+          {left ? (
+            left
+          ) : showBack ? (
+            <button
+              id="btn-back"
+              onClick={() => navigate(-1)}
+              className="liquid-bubble-btn"
+              aria-label="Go back"
+            >
+              <ChevronLeft size={20} />
+            </button>
+          ) : (
+            <div className="w-10 h-10 flex items-center justify-center">
+              <img
+                src="/images/actdrive-logo.jpg"
+                alt="ActDrive"
+                className="w-8 h-8 rounded-full object-cover border border-white/90 shadow-xs"
+              />
+            </div>
+          )}
+        </div>
 
-        <h1 className="flex-1 font-bold text-center text-[#142216] text-xl tracking-wide leading-tight px-2 truncate">
+        <h1 className="flex-1 min-w-0 font-bold text-center text-[#142216] text-lg sm:text-xl tracking-wide leading-tight px-2 truncate">
           {title}
         </h1>
 

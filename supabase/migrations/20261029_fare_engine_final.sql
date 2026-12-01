@@ -119,11 +119,16 @@ BEGIN
   ELSE
     -- Outstation / Long Trip
     v_day_rate := CASE WHEN v_is_t_board THEN v_cfg.long_t_day ELSE v_cfg.long_own_day END;
-    IF NOT v_is_night_pickup THEN
+    -- Pickup after 18:00 (6:00 PM) returning next day or later: charged as 2-day trip (₹3,000 for Own, ₹2,400 for T-Board) with 0 night allowance
+    IF v_pickup_hour >= 18 AND (date_trunc('day', v_end AT TIME ZONE v_cfg.timezone) > date_trunc('day', p_start_datetime AT TIME ZONE v_cfg.timezone)) THEN
+      v_is_night_pickup := FALSE;
+      v_night_allowance := 0;
+      v_billed_days := GREATEST(2, (date_trunc('day', v_end AT TIME ZONE v_cfg.timezone)::date - date_trunc('day', p_start_datetime AT TIME ZONE v_cfg.timezone)::date + 1));
+    ELSIF NOT v_is_night_pickup THEN
       v_diff_seconds := GREATEST(0, EXTRACT(EPOCH FROM (v_end - p_start_datetime)));
       v_billed_days := GREATEST(1, ceil(v_diff_seconds / 86400.0)::INTEGER);
     ELSE
-      -- Night pickup effective start is next 06:00 AM IST
+      -- Night drive effective start is next 06:00 AM IST
       IF v_pickup_hour >= 21 THEN
         v_effective_start := (date_trunc('day', p_start_datetime AT TIME ZONE v_cfg.timezone) + INTERVAL '1 day 6 hours') AT TIME ZONE v_cfg.timezone;
       ELSE

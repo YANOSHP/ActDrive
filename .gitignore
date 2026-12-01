@@ -26,6 +26,7 @@ scratch/
 .env.*
 !.env.example
 *.local
+twilio.txt
 
 # Editor directories and files
 .vscode/*

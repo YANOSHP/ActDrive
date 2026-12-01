@@ -28,11 +28,20 @@ import {
   cancelExpiredBookingRpc,
   cancelBookingByOwnerRpc,
   adminAssignDriverRpc,
+  requestSupabaseStartRideOtp,
+  verifySupabaseStartRideOtp,
+  requestSupabaseCompleteRideOtp,
+  verifySupabaseCompleteRideOtp,
+  confirmDriverArrival,
+  requestStartOtpGps,
+  verifyStartOtpGps,
+  requestCompleteOtpGps,
+  verifyCompleteOtpGps,
 } from '@/services/supabaseService'
 import { Booking, BookingPrivate, SavedCar } from '@/types'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired, checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
-import { cancelDriverBookingDirect } from '@/services/cancellationService'
+import { cancelDriverBookingDirect, reassignDelayedNextTrip as cancelServiceReassignDelayedNextTrip } from '@/services/cancellationService'
 import {
   sendBookingCreatedNotifications,
   sendDriverAcceptedNotifications,
@@ -470,6 +479,265 @@ export async function updateBookingStatus(
   }
 }
 
+/**
+ * Driver requests Start Ride OTP, revealing it to the car owner on demand.
+ */
+export async function requestStartRideOtp(bookingId: string): Promise<boolean> {
+  if (isSupabaseConfigured) {
+    return await requestSupabaseStartRideOtp(bookingId)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (b) {
+    b.startOtpRequested = true
+    b.startOtpRequestedAt = new Date().toISOString()
+    if (!b.startOtp) b.startOtp = '4821'
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Driver submits Start Ride OTP obtained from car owner.
+ */
+export async function verifyStartRideOtp(
+  bookingId: string,
+  enteredOtp: string
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured) {
+    return await verifySupabaseStartRideOtp(bookingId, enteredOtp)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (!b) return { success: false, message: 'Booking not found.' }
+  if (b.startOtp && b.startOtp.trim() !== enteredOtp.trim()) {
+    return { success: false, message: 'Invalid Start OTP. Please ask the car owner.' }
+  }
+  b.status = 'started'
+  b.startOtpVerified = true
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver requests Complete Ride OTP, revealing it to the car owner on demand.
+ */
+export async function requestCompleteRideOtp(bookingId: string): Promise<boolean> {
+  if (isSupabaseConfigured) {
+    return await requestSupabaseCompleteRideOtp(bookingId)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (b) {
+    b.completeOtpRequested = true
+    b.completeOtpRequestedAt = new Date().toISOString()
+    if (!b.endOtp) b.endOtp = '7390'
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Driver submits End Ride OTP obtained from car owner after vehicle handover.
+ */
+
+/**
+ * Driver confirms arrival at pickup location (GPS verified within 150m).
+ */
+export async function confirmArrival(
+  bookingId: string,
+  lat: number,
+  lng: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string; distanceM?: number }> {
+  if (isSupabaseConfigured) {
+    return await confirmDriverArrival(bookingId, lat, lng, accuracy)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (b) {
+    b.status = 'driver_arrived'
+    b.driverArrivedAt = new Date().toISOString()
+    b.driverArrivedLat = lat
+    b.driverArrivedLng = lng
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+    return { success: true }
+  }
+  return { success: false, message: 'Booking not found' }
+}
+
+/**
+ * Driver slides to start trip, generating start OTP (GPS verified within 150m).
+ */
+export async function requestStartOtp(
+  bookingId: string,
+  lat?: number,
+  lng?: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured && lat !== undefined && lng !== undefined) {
+    return await requestStartOtpGps(bookingId, lat, lng, accuracy)
+  }
+  if (isSupabaseConfigured) {
+    const ok = await requestSupabaseStartRideOtp(bookingId)
+    return { success: ok }
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (b) {
+    b.status = 'start_pending'
+    b.startOtpRequested = true
+    b.startOtpRequestedAt = new Date().toISOString()
+    if (!b.startOtp) b.startOtp = '4821'
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+    return { success: true }
+  }
+  return { success: false, message: 'Booking not found' }
+}
+
+/**
+ * Driver submits Start Ride OTP obtained from car owner.
+ */
+export async function verifyStartOtp(
+  bookingId: string,
+  enteredOtp: string,
+  lat?: number,
+  lng?: number
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured && lat !== undefined && lng !== undefined) {
+    return await verifyStartOtpGps(bookingId, enteredOtp, lat, lng)
+  }
+  if (isSupabaseConfigured) {
+    return await verifySupabaseStartRideOtp(bookingId, enteredOtp)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (!b) return { success: false, message: 'Booking not found.' }
+  if (b.startOtp && b.startOtp.trim() !== enteredOtp.trim()) {
+    return { success: false, message: 'Invalid Start OTP. Please ask the car owner.' }
+  }
+  b.status = 'started'
+  b.startOtpVerified = true
+  b.tripStartedAt = new Date().toISOString()
+  if (lat) b.tripStartedLat = lat
+  if (lng) b.tripStartedLng = lng
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+/**
+ * Driver requests Complete Ride OTP, revealing it to the car owner on demand.
+ */
+export async function requestCompleteOtp(
+  bookingId: string,
+  lat?: number,
+  lng?: number,
+  accuracy?: number | null
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured && lat !== undefined && lng !== undefined) {
+    return await requestCompleteOtpGps(bookingId, lat, lng, accuracy)
+  }
+  if (isSupabaseConfigured) {
+    const ok = await requestSupabaseCompleteRideOtp(bookingId)
+    return { success: ok }
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (b) {
+    b.status = 'complete_pending'
+    b.completeOtpRequested = true
+    b.completeOtpRequestedAt = new Date().toISOString()
+    if (!b.endOtp) b.endOtp = '7390'
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+    return { success: true }
+  }
+  return { success: false, message: 'Booking not found' }
+}
+
+/**
+ * Driver submits End Ride OTP obtained from car owner after vehicle handover.
+ */
+export async function verifyCompleteOtp(
+  bookingId: string,
+  enteredOtp: string,
+  lat?: number,
+  lng?: number,
+  settlement?: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured && lat !== undefined && lng !== undefined) {
+    return await verifyCompleteOtpGps(bookingId, enteredOtp, lat, lng, settlement)
+  }
+  if (isSupabaseConfigured) {
+    return await verifySupabaseCompleteRideOtp(bookingId, enteredOtp, settlement || { method: 'cash', amount: 0 })
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (!b) return { success: false, message: 'Booking not found.' }
+  if (b.endOtp && b.endOtp.trim() !== enteredOtp.trim()) {
+    return { success: false, message: 'Invalid End OTP. Please check with the car owner after vehicle handover.' }
+  }
+  b.status = 'completed'
+  b.completeOtpVerified = true
+  b.tripCompletedAt = new Date().toISOString()
+  if (lat) b.tripCompletedLat = lat
+  if (lng) b.tripCompletedLng = lng
+  if (settlement) {
+    b.paymentMethod = settlement.method
+    b.collectedAmount = settlement.amount
+    b.collectedAt = new Date().toISOString()
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+export async function verifyCompleteRideOtp(
+  bookingId: string,
+  enteredOtp: string,
+  settlement: {
+    method: 'cash' | 'upi'
+    amount: number
+    notes?: string
+    driverUpiId?: string
+  }
+): Promise<{ success: boolean; message?: string }> {
+  if (isSupabaseConfigured) {
+    return await verifySupabaseCompleteRideOtp(bookingId, enteredOtp, settlement)
+  }
+  const b = mockBookings.find((item) => item.id === bookingId)
+  if (!b) return { success: false, message: 'Booking not found.' }
+  if (b.endOtp && b.endOtp.trim() !== enteredOtp.trim()) {
+    return { success: false, message: 'Invalid End OTP. Please check with the car owner after vehicle handover.' }
+  }
+  b.status = 'completed'
+  b.completeOtpVerified = true
+  b.paymentMethod = settlement.method
+  b.collectedAmount = settlement.amount
+  b.collectedAt = new Date().toISOString()
+  b.paymentSettlement = {
+    ...settlement,
+    collectedAt: new Date().toISOString(),
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
 export async function driverCancelBooking(
   bookingId: string,
   reason: string = 'Driver requested cancellation',
@@ -498,6 +766,29 @@ export async function driverDirectCancelBooking(
   actorId?: string
 ) {
   return await cancelDriverBookingDirect(bookingId, reason, actorId)
+}
+
+/**
+ * Reassigns an upcoming next trip when current trip is running late / delayed.
+ */
+export async function reassignDelayedNextTrip(
+  nextBookingId: string,
+  currentBookingId?: string,
+  delayReason: string = 'Current trip running late',
+  actorId?: string
+) {
+  const found = mockBookings.find((b) => b.id === nextBookingId)
+  if (found) {
+    found.status = 'open'
+    found.reopenedFromDriver = actorId || found.driverId || undefined
+    found.driverId = null
+    found.driverName = null
+    found.driverPhone = null
+    found.priority = 'high'
+    found.reopenedAt = new Date().toISOString()
+    found.excludedDriverIds = Array.from(new Set([...(found.excludedDriverIds || []), actorId || '']))
+  }
+  return await cancelServiceReassignDelayedNextTrip(nextBookingId, currentBookingId, delayReason, actorId)
 }
 
 export async function rateDriver(bookingId: string, driverId: string, rating: number) {

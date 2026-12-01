@@ -154,6 +154,97 @@ export async function cancelDriverBookingDirect(
 }
 
 /**
+ * Reassigns an upcoming next trip when the driver's current trip is running late / delayed.
+ * Unassigns driver and immediately reopens next booking for other nearby drivers with High Priority.
+ * Does NOT require owner approval since delay must be resolved urgently to prevent passenger wait time.
+ */
+export async function reassignDelayedNextTrip(
+  nextBookingId: string,
+  currentBookingId?: string,
+  delayReason: string = 'Current trip running late',
+  actorId?: string
+): Promise<{ success: boolean; status: string; cancelledBy: string }> {
+  let currentBooking: Booking | null = null
+  if (isSupabaseConfigured) {
+    const { data: bRow } = await supabase.from('bookings').select('*').eq('id', nextBookingId).maybeSingle()
+    if (bRow) currentBooking = mapDbRowToBooking(bRow)
+  }
+
+  const driverUid = actorId || currentBooking?.driverId || 'demo-driver-uid'
+  const nowIso = new Date().toISOString()
+  const reason = delayReason || `Reassigned by driver due to previous trip ${currentBookingId ? `#${currentBookingId} ` : ''}delay`
+
+  if (isSupabaseConfigured) {
+    const currentExcluded = Array.isArray(currentBooking?.excludedDriverIds) ? currentBooking.excludedDriverIds : []
+    const newExcluded = Array.from(new Set([...currentExcluded, driverUid]))
+
+    const { error: updErr } = await supabase
+      .from('bookings')
+      .update({
+        status: 'open',
+        driver_id: null,
+        driver_name: null,
+        driver_phone: null,
+        priority: 'high',
+        is_urgent: false,
+        reopened_at: nowIso,
+        reopened_from_driver: driverUid,
+        excluded_driver_ids: newExcluded,
+        cancelled_by: 'driver',
+        cancel_reason: reason,
+        cancelled_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('id', nextBookingId)
+
+    if (updErr && updErr.message.includes('column')) {
+      await supabase
+        .from('bookings')
+        .update({
+          status: 'open',
+          driver_id: null,
+          driver_name: null,
+          driver_phone: null,
+          priority: 'high',
+          is_urgent: false,
+          reopened_at: nowIso,
+          reopened_from_driver: driverUid,
+          updated_at: nowIso,
+        })
+        .eq('id', nextBookingId)
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+    }
+
+    // Notify Car Owner of next trip
+    if (currentBooking?.ownerId) {
+      try {
+        await supabase.from('notifications').insert({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          user_id: currentBooking.ownerId,
+          title: 'Ride Reassigned Due to Driver Delay ⚠️',
+          message: `Your driver's previous trip is running late. To prevent delays for your trip #${nextBookingId}, ActDrive has reopened your ride with High Priority for nearby drivers.`,
+          type: 'ride_reopened',
+          booking_id: nextBookingId,
+          read: false,
+          data: { bookingId: nextBookingId, cancelledBy: 'driver', reason },
+          created_at: nowIso,
+        })
+      } catch {}
+    }
+
+    return { success: true, status: 'open', cancelledBy: 'driver' }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true, status: 'open', cancelledBy: 'driver' }
+}
+
+/**
  * Driver requests cancellation via Postgres security definer RPC.
  */
 export async function requestDriverCancellation(
