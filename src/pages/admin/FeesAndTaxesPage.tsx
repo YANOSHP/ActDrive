@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useFeeSettings, DEFAULT_FEE_SETTINGS } from '@/hooks/useFeeSettings'
+import { useAdminPlatformFeePayments } from '@/hooks/useDriverWallet'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { FeeSettingsConfig, FeeItem, FeeCalculationType, FeeAppliesTo } from '@/types'
@@ -26,6 +27,8 @@ export default function FeesAndTaxesPage() {
   const navigate = useNavigate()
   const { user, userDoc } = useAuth()
   const { feeSettings, loading, updateFeeSettings } = useFeeSettings()
+  const { payments: feePayments, loading: feePaymentsLoading } = useAdminPlatformFeePayments()
+  const [feeStatusFilter, setFeeStatusFilter] = useState<'all' | 'paid' | 'pending' | 'failed'>('all')
 
   const [form, setForm] = useState<FeeSettingsConfig>(DEFAULT_FEE_SETTINGS)
   const [saving, setSaving] = useState(false)
@@ -405,6 +408,126 @@ export default function FeesAndTaxesPage() {
             </button>
           </div>
         </form>
+
+        {/* Live Platform Fee Collection Dashboard */}
+        {(() => {
+          const collectedTotal = feePayments
+            .filter((p) => p.status === 'paid')
+            .reduce((sum, p) => sum + p.amount, 0)
+          const pendingTotal = feePayments
+            .filter((p) => p.status === 'pending')
+            .reduce((sum, p) => sum + p.amount, 0)
+          const failedList = feePayments.filter((p) => p.status === 'failed')
+          const failedTotal = failedList.reduce((sum, p) => sum + p.amount, 0)
+          const visiblePayments =
+            feeStatusFilter === 'all'
+              ? feePayments
+              : feePayments.filter((p) => p.status === feeStatusFilter)
+
+          return (
+            <div id="admin-platform-fee-dashboard" className="glass !p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#142216]">
+                    Driver Platform Fee Collections
+                  </h3>
+                  <p className="text-[11px] text-[#526353]">
+                    Live tracking of collected, pending, and failed driver fee payments
+                  </p>
+                </div>
+                <span className="badge badge-open text-[10px] font-bold">
+                  {feePayments.length} total
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-2xl bg-emerald-50/90 border border-emerald-200">
+                  <p className="text-[10px] font-bold text-emerald-700 uppercase">Collected</p>
+                  <p className="text-base font-black text-emerald-900 mt-0.5">
+                    ₹{collectedTotal.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-200">
+                  <p className="text-[10px] font-bold text-amber-700 uppercase">Pending</p>
+                  <p className="text-base font-black text-amber-900 mt-0.5">
+                    ₹{pendingTotal.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-rose-50/90 border border-rose-200">
+                  <p className="text-[10px] font-bold text-rose-700 uppercase">
+                    Failed ({failedList.length})
+                  </p>
+                  <p className="text-base font-black text-rose-900 mt-0.5">
+                    ₹{failedTotal.toLocaleString('en-IN')}
+                  </p>
+                </div>
+              </div>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {(['all', 'paid', 'pending', 'failed'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setFeeStatusFilter(st)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold capitalize transition-all ${
+                      feeStatusFilter === st
+                        ? 'bg-[#daf83c] text-[#15220f]'
+                        : 'bg-white/70 text-[#526353] hover:text-[#142216]'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+
+              {feePaymentsLoading ? (
+                <p className="text-xs text-[#526353] text-center py-4">
+                  Loading platform fee payment history...
+                </p>
+              ) : visiblePayments.length === 0 ? (
+                <p className="text-xs text-[#526353] text-center py-4">
+                  No {feeStatusFilter === 'all' ? '' : `${feeStatusFilter} `}platform fee records yet.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {visiblePayments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-3 rounded-2xl bg-white/80 border border-white flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#142216] truncate">
+                          {p.driverName || p.driverId} · Booking #{p.bookingId}
+                        </p>
+                        <p className="text-[10px] text-[#526353] mt-0.5">
+                          {p.driverPhone ? `${p.driverPhone} · ` : ''}
+                          {p.feePercent}% fee
+                          {p.gatewayPaymentId ? ` · Ref: ${p.gatewayPaymentId}` : ''}
+                          {p.failureReason ? ` · ${p.failureReason}` : ''}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-black text-[#142216]">₹{p.amount}</p>
+                        <span
+                          className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                            p.status === 'paid'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : p.status === 'failed'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })()}
       </div>
 
       <BottomNav />

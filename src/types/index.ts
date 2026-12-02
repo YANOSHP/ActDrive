@@ -100,6 +100,9 @@ export interface DriverWallet {
   driverId: string
   balance: number
   dues: number
+  outstandingFees: number
+  totalCredits: number
+  totalDebits: number
   minRequiredBalance: number
   canAcceptBookings: boolean
   updatedAt?: string
@@ -110,9 +113,27 @@ export interface WalletTransaction {
   driverId: string
   bookingId?: string
   amount: number
-  type: 'credit' | 'debit'
+  type: 'credit' | 'debit' | 'fee_due' | 'fee_paid'
+  status?: 'completed' | 'pending' | 'failed'
   reason: string
+  paymentReference?: string
   createdAt: string
+}
+
+export interface PlatformFeePayment {
+  id: string
+  driverId: string
+  bookingId: string
+  amount: number
+  feePercent: number
+  status: 'pending' | 'paid' | 'failed'
+  paymentGateway?: string
+  gatewayOrderId?: string
+  gatewayPaymentId?: string
+  failureReason?: string
+  paidAt?: string
+  createdAt: string
+  updatedAt?: string
 }
 
 export interface InvoiceDetails {

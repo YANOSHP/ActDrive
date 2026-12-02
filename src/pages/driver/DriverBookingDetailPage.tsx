@@ -51,7 +51,7 @@ import { isBookingNightPickup } from '@/lib/fareEngine'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { useRideCountdown } from '@/hooks/useRideCountdown'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
-import { deductDriverFee, settleDriverPayout } from '@/services/walletService'
+import { recordTripPlatformFee, settleDriverPayout } from '@/services/walletService'
 import toast from 'react-hot-toast'
 import {
   Phone,
@@ -974,18 +974,27 @@ export default function DriverBookingDetailPage() {
         return
       }
 
-      // Wallet / Payout settlement
+      // Record platform fee due after trip completion & notify driver
       if (user?.uid) {
         const driverFee =
-          (booking.fareSummary as any)?.driverFee ||
+          (booking.fareSummary as any)?.driverFee ??
           Math.round(((booking.fareSummary as any)?.driverBase || booking.driverPay) * 0.03)
+        const feePercent = Number((booking.fareSummary as any)?.driverFeePercent ?? 3)
 
-        if (booking.paymentMode === 'mode_b_cash') {
-          await deductDriverFee(user.uid, id, driverFee)
-          toast.success(`End OTP verified! ₹${driverFee} platform fee deducted from wallet.`)
-        } else {
+        if (driverFee > 0) {
+          await recordTripPlatformFee(user.uid, id, driverFee, feePercent)
+        }
+
+        if (booking.paymentMode !== 'mode_b_cash' && booking.driverPay > 0) {
           await settleDriverPayout(user.uid, id, booking.driverPay)
-          toast.success(`End OTP verified! Net payout ₹${booking.driverPay} settled.`)
+        }
+
+        if (driverFee > 0) {
+          toast.success(
+            `Trip completed! Please pay ₹${driverFee} platform fee in Earnings & Wallet before accepting your next ride.`
+          )
+        } else {
+          toast.success('End OTP verified! Ride completed.')
         }
       } else {
         toast.success('End OTP verified! Payment recorded & ride completed.')

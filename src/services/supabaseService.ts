@@ -569,6 +569,18 @@ export async function acceptSupabaseBooking(
   bookingId: string,
   driver: { uid: string; name: string; phone: string }
 ): Promise<boolean> {
+  // 0. Enforce platform fee clearance before allowing ride acceptance
+  const { data: clearance, error: clearanceErr } = await supabase.rpc(
+    'check_driver_platform_fee_clearance',
+    { p_driver_id: driver.uid }
+  )
+  if (!clearanceErr && clearance && clearance.ok === false) {
+    const due = Number(clearance.outstandingFees ?? 0)
+    throw new Error(
+      `Outstanding platform fee of ₹${due} must be paid before accepting your next ride.`
+    )
+  }
+
   // 1. Try atomic security definer RPC with row lock, expiration, excluded driver, and schedule overlap check
   try {
     const { data, error } = await supabase.rpc('accept_booking', {

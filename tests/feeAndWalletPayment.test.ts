@@ -9,9 +9,12 @@ import {
 import {
   getDriverWallet,
   checkDriverCanAccept,
-  deductDriverFee,
+  recordTripPlatformFee,
+  verifyAndSettlePlatformFee,
+  getDriverPlatformFeePayments,
   settleDriverPayout,
   rechargeDriverWallet,
+  _resetMockWalletStore,
 } from '../src/services/walletService.ts'
 
 describe('ActDrive Fare, 3% Fees, Dual Payment Modes & Wallet Tests', () => {
@@ -198,47 +201,58 @@ describe('ActDrive Fare, 3% Fees, Dual Payment Modes & Wallet Tests', () => {
     assert.strictEqual(resGstOn.driverPay, 1447)
   })
 
-  it('6. Driver Wallet: Minimum balance of Rs 100 blocks acceptance when below threshold', async () => {
+  it('6. Driver Wallet: Starts at Rs 0 (no fake Rs 200) and blocks next ride until platform fee is paid', async () => {
     const testDriverId = 'test-driver-wallet-check'
+    _resetMockWalletStore(testDriverId)
 
-    // Driver with starting balance (default 200)
+    // Driver starts with verified Rs 0 balance and 0 outstanding fees
     const wallet = await getDriverWallet(testDriverId)
-    assert.strictEqual(wallet.minRequiredBalance, 100)
+    assert.strictEqual(wallet.balance, 0)
+    assert.strictEqual(wallet.outstandingFees, 0)
     assert.strictEqual(wallet.canAcceptBookings, true)
 
     const canAccept1 = await checkDriverCanAccept(testDriverId)
     assert.strictEqual(canAccept1.ok, true)
 
-    // Deduct fee until balance drops below Rs 100 (e.g. deduct Rs 150 -> balance becomes 50)
-    const updatedWallet = await deductDriverFee(testDriverId, 'b_test_1', 150)
-    assert.strictEqual(updatedWallet.balance, 50)
-    assert.strictEqual(updatedWallet.canAcceptBookings, false)
+    // Complete a trip -> Rs 45 platform fee recorded as outstanding due
+    const afterTrip = await recordTripPlatformFee(testDriverId, 'b_test_1', 45, 3)
+    assert.strictEqual(afterTrip.outstandingFees, 45)
+    assert.strictEqual(afterTrip.canAcceptBookings, false)
 
-    // Acceptance is now strictly BLOCKED
+    // Next ride acceptance is now strictly BLOCKED
     const canAcceptBlocked = await checkDriverCanAccept(testDriverId)
     assert.strictEqual(canAcceptBlocked.ok, false)
-    assert.match(canAcceptBlocked.reason || '', /minimum balance of ₹100 is required/i)
+    assert.match(canAcceptBlocked.reason || '', /outstanding platform fee of ₹45/i)
 
-    // Recharge wallet with Rs 100 -> balance becomes 150 (>= 100) -> unblocked!
-    const recharged = await rechargeDriverWallet(testDriverId, 100)
-    assert.strictEqual(recharged.balance, 150)
-    assert.strictEqual(recharged.canAcceptBookings, true)
+    // Pay platform fee via verified gateway settlement -> unblocked!
+    const pending = await getDriverPlatformFeePayments(testDriverId)
+    assert.strictEqual(pending.length, 1)
+    const settleRes = await verifyAndSettlePlatformFee({
+      driverId: testDriverId,
+      paymentIds: [pending[0].id],
+      gateway: 'upi',
+      gatewayPaymentId: 'UTR123456789',
+      idempotencyKey: 'idem_test_1',
+    })
+    assert.strictEqual(settleRes.success, true)
+    assert.strictEqual(settleRes.wallet?.outstandingFees, 0)
+    assert.strictEqual(settleRes.wallet?.canAcceptBookings, true)
 
-    const canAcceptRecharged = await checkDriverCanAccept(testDriverId)
-    assert.strictEqual(canAcceptRecharged.ok, true)
+    const canAcceptAfterPay = await checkDriverCanAccept(testDriverId)
+    assert.strictEqual(canAcceptAfterPay.ok, true)
   })
 
-  it('7. Driver Wallet: fee deduction vs payout settlement', async () => {
+  it('7. Driver Wallet: verified credit top-up and net trip payout settlement', async () => {
     const testDriverId = 'test-driver-modes'
-    await rechargeDriverWallet(testDriverId, 50) // Balance = 250
+    _resetMockWalletStore(testDriverId)
 
-    // Trip complete -> Rs 45 driver fee deducted
-    const afterModeB = await deductDriverFee(testDriverId, 'b_mode_b', 45)
-    assert.strictEqual(afterModeB.balance, 205)
+    const topup = await rechargeDriverWallet(testDriverId, 50) // Balance = 50
+    assert.strictEqual(topup.balance, 50)
 
     // Trip complete -> Rs 1,455 net payout credited
     const afterModeA = await settleDriverPayout(testDriverId, 'b_mode_a', 1455)
-    assert.strictEqual(afterModeA.balance, 1660)
+    assert.strictEqual(afterModeA.balance, 1505)
+    assert.strictEqual(afterModeA.totalCredits, 1505)
   })
 
   it('8. Local vs Long Trip Rate Isolation: Local 12h is Rs 1,300 (Own) / Rs 1,000 (T-Board), Long 12h is Rs 1,500 (Own) / Rs 1,200 (T-Board)', () => {

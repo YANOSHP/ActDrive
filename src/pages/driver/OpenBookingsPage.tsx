@@ -50,6 +50,7 @@ import {
   Moon,
 } from 'lucide-react'
 import { checkDriverCanAccept } from '@/services/walletService'
+import { useDriverWallet } from '@/hooks/useDriverWallet'
 import { requestNotificationPermission } from '@/lib/fcm'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { Booking } from '@/types'
@@ -92,6 +93,8 @@ export default function OpenBookingsPage() {
   const { bookings: allBookings, loading } = useOpenBookings(undefined, user?.uid)
   // Fetch this driver's accepted bookings to prevent scheduling conflicts
   const { bookings: driverAcceptedBookings } = useDriverBookings(user?.uid)
+  const { wallet } = useDriverWallet(user?.uid)
+  const hasOutstandingFee = Boolean(wallet && wallet.outstandingFees > 0)
 
   // Filter & Sort states
   const [scopeFilter, setScopeFilter] = useState<'all' | 'local' | 'long'>('all')
@@ -500,10 +503,13 @@ export default function OpenBookingsPage() {
   const handleAccept = async (bookingId: string) => {
     if (!userDoc || !user) return
 
-    // 1. Check Driver Wallet minimum balance (Rs 100 required)
+    // 1. Block ride acceptance if driver has unpaid platform fees
     const walletCheck = await checkDriverCanAccept(user.uid)
     if (!walletCheck.ok) {
-      toast.error(walletCheck.reason || 'Minimum wallet balance of ₹100 is required to accept new rides.')
+      toast.error(
+        walletCheck.reason ||
+          'Please pay your outstanding platform fee in Earnings & Wallet before accepting new rides.'
+      )
       return
     }
 
@@ -764,6 +770,29 @@ export default function OpenBookingsPage() {
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {hasOutstandingFee && wallet && (
+          <div
+            id="banner-outstanding-platform-fee"
+            className="glass !p-3.5 mb-3 border-2 border-rose-300 bg-rose-50/90 flex items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-rose-800">
+                Platform Fee Due: ₹{wallet.outstandingFees}
+              </p>
+              <p className="text-[11px] text-rose-700 mt-0.5 leading-snug">
+                Pay your pending platform fee from your previous completed ride to unlock accepting new rides.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/earnings')}
+              className="btn-brand !w-auto !py-2 !px-3.5 text-xs font-bold shrink-0"
+            >
+              Pay Now
+            </button>
           </div>
         )}
 
