@@ -11,7 +11,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'icons/*.png', 'images/actdrive-logo.jpg'],
+      includeAssets: ['images/actdrive-logo.jpg'],
       manifest: {
         name: 'ActDrive — Book Your Driver',
         short_name: 'ActDrive',

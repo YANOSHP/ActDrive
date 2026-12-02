@@ -78,7 +78,7 @@ export async function setupForegroundNotifications(): Promise<() => void> {
     } else if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(title || 'ActDrive', {
         body: body || '',
-        icon: '/icons/icon-192.png',
+        icon: '/images/actdrive-logo.jpg',
       })
     }
   }

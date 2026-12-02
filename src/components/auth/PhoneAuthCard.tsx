@@ -67,7 +67,14 @@ const MODE_CONFIG: Record<
 }
 
 export function PhoneAuthCard({ mode }: PhoneAuthCardProps) {
-  const [phoneDigits, setPhoneDigits] = useState('')
+  const storageKey = `actdrive_auth_phone_${mode}`
+  const [phoneDigits, setPhoneDigits] = useState(() => {
+    try {
+      return sessionStorage.getItem(storageKey) || ''
+    } catch {
+      return ''
+    }
+  })
   const [loading, setLoading] = useState(false)
   const [inlineHint, setInlineHint] = useState<'signin' | 'register' | null>(null)
   const navigate = useNavigate()
@@ -79,6 +86,11 @@ export function PhoneAuthCard({ mode }: PhoneAuthCardProps) {
     const raw = e.target.value.replace(/\D/g, '')
     if (raw.length <= 10) {
       setPhoneDigits(raw)
+      try {
+        sessionStorage.setItem(storageKey, raw)
+      } catch {
+        // ignore
+      }
       if (inlineHint) setInlineHint(null)
     }
   }

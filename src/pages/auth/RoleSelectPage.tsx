@@ -75,13 +75,12 @@ export default function RoleSelectPage() {
       <div className="w-full max-w-sm relative z-10">
         <div className="flex flex-col items-center mb-6">
           <div className="relative mb-3">
-            <div className="w-16 h-16 rounded-3xl flex items-center justify-center shadow-xl backdrop-blur-md"
-              style={{
-                background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.7))',
-                boxShadow: '0 12px 30px rgba(70, 95, 80, 0.15)',
-                border: '1.5px solid rgba(255, 255, 255, 0.95)'
-              }}>
-              <span className="text-3xl">🚗</span>
+            <div className="w-20 h-20 rounded-full p-0.5 bg-gradient-to-b from-white via-white/80 to-[#daf83c]/50 shadow-xl ring-2 ring-white/90">
+              <img
+                src="/images/actdrive-logo.jpg"
+                alt="ActDrive"
+                className="w-full h-full rounded-full object-cover shadow-inner"
+              />
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>

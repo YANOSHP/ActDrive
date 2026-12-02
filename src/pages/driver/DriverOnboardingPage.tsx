@@ -136,70 +136,189 @@ export default function DriverOnboardingPage() {
 
   // Step 6: Consent
   const [dpdpConsent, setDpdpConsent] = useState(false)
+  const [draftHydrated, setDraftHydrated] = useState(false)
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Load existing draft if available
+  const localDraftKey = user?.uid ? `actdrive_driver_draft_${user.uid}` : null
+
+  // Load existing draft (merging Supabase driver doc + offline localStorage backup)
   useEffect(() => {
-    if (driver) {
-      if (driver.currentStep && driver.currentStep >= 1 && driver.currentStep <= TOTAL_STEPS) {
-        setStep(driver.currentStep)
-      }
-      if (driver.personal) setPersonal((prev) => ({ ...prev, ...driver.personal }))
-      if (driver.identity) setIdentity((prev) => ({ ...prev, ...driver.identity }))
-      if (driver.licence) setLicence((prev) => ({ ...prev, ...driver.licence }))
-      if (typeof driver.hasVehicle === 'boolean') setHasVehicle(driver.hasVehicle)
-      if (driver.vehicle) setVehicle((prev) => ({ ...prev, ...driver.vehicle }))
-      if (driver.payout) {
-        setPayout((prev) => ({ ...prev, ...driver.payout }))
-        if (driver.payout.accountNumber) setConfirmAccount(driver.payout.accountNumber)
-      }
-      if (driver.upiQrUrl) {
-        setPayout((prev) => ({ ...prev, upiQrUrl: driver.upiQrUrl }))
-      }
-      if (driver.dpdpConsentGiven) setDpdpConsent(driver.dpdpConsentGiven)
+    if (profileLoading || draftHydrated) return
 
-      // If already submitted and under review, redirect to pending page
-      if (driver.status === 'submitted' || driver.status === 'under_review' || driver.status === 'approved') {
-        navigate('/pending', { replace: true })
+    let localDraft: any = null
+    if (localDraftKey && typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(localDraftKey)
+        if (raw) localDraft = JSON.parse(raw)
+      } catch {
+        // ignore corrupt local draft
       }
     }
-  }, [driver, navigate])
 
-  // Autosave draft helper
+    if (driver) {
+      // If already submitted and under review, clear local draft and redirect to pending page
+      if (driver.status === 'submitted' || driver.status === 'under_review' || driver.status === 'approved') {
+        if (localDraftKey) localStorage.removeItem(localDraftKey)
+        navigate('/pending', { replace: true })
+        return
+      }
+    }
+
+    const dbUpdatedMs = driver?.updatedAt?.toMillis ? driver.updatedAt.toMillis() : 0
+    const localUpdatedMs = localDraft?.savedAtMs || 0
+    const preferLocal = Boolean(localDraft && localUpdatedMs > dbUpdatedMs)
+
+    const source = preferLocal ? localDraft : driver
+    if (source) {
+      if (source.currentStep && source.currentStep >= 1 && source.currentStep <= TOTAL_STEPS) {
+        setStep(source.currentStep)
+      }
+      if (source.personal) setPersonal((prev) => ({ ...prev, ...source.personal }))
+      if (Array.isArray(source.alsoServesCities)) setAlsoServesCities(source.alsoServesCities)
+      if (typeof source.whatsappOptIn === 'boolean') setWhatsappOptIn(source.whatsappOptIn)
+      if (typeof source.smsOptIn === 'boolean') setSmsOptIn(source.smsOptIn)
+      if (source.identity) setIdentity((prev) => ({ ...prev, ...source.identity }))
+      if (source.licence) setLicence((prev) => ({ ...prev, ...source.licence }))
+      if (typeof source.hasVehicle === 'boolean') setHasVehicle(source.hasVehicle)
+      if (source.vehicle) setVehicle((prev) => ({ ...prev, ...source.vehicle }))
+      if (source.payout) {
+        setPayout((prev) => ({ ...prev, ...source.payout }))
+        if (source.payout.accountNumber) setConfirmAccount(source.payout.accountNumber)
+      }
+      if (source.upiQrUrl) {
+        setPayout((prev) => ({ ...prev, upiQrUrl: source.upiQrUrl }))
+      }
+      if (typeof source.dpdpConsentGiven === 'boolean') setDpdpConsent(source.dpdpConsentGiven)
+    }
+
+    setDraftHydrated(true)
+  }, [driver, profileLoading, draftHydrated, localDraftKey, navigate])
+
+  // Autosave draft helper (persists to both localStorage and Supabase)
   const handleAutosave = async (nextStep?: number) => {
     if (!user) return
+    const payload = {
+      currentStep: nextStep || step,
+      city: personal.city ? personal.city.toLowerCase().trim() : undefined,
+      alsoServesCities,
+      whatsappOptIn,
+      smsOptIn,
+      personal,
+      identity: {
+        aadhaarLast4: identity.aadhaarLast4.slice(-4),
+        panNumber: identity.panNumber.toUpperCase().trim(),
+      },
+      licence: {
+        ...licence,
+        dlNumber: licence.dlNumber.toUpperCase().trim(),
+      },
+      hasVehicle,
+      vehicle: hasVehicle ? vehicle : undefined,
+      payout: {
+        ...payout,
+        upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
+        accountNumberMasked: payout.accountNumber ? `••••${payout.accountNumber.slice(-4)}` : undefined,
+      },
+      upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
+      dpdpConsentGiven: dpdpConsent,
+    }
+
+    if (localDraftKey && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(localDraftKey, JSON.stringify({ ...payload, savedAtMs: Date.now() }))
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+
     setSaving(true)
     try {
-      await saveDriverDraft(user.uid, {
-        currentStep: nextStep || step,
-        city: personal.city ? personal.city.toLowerCase().trim() : undefined,
-        alsoServesCities,
-        whatsappOptIn,
-        smsOptIn,
-        personal,
-        identity: {
-          aadhaarLast4: identity.aadhaarLast4.slice(-4),
-          panNumber: identity.panNumber.toUpperCase().trim(),
-        },
-        licence: {
-          ...licence,
-          dlNumber: licence.dlNumber.toUpperCase().trim(),
-        },
-        hasVehicle,
-        vehicle: hasVehicle ? vehicle : undefined,
-        payout: {
-          ...payout,
-          upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
-          accountNumberMasked: payout.accountNumber ? `••••${payout.accountNumber.slice(-4)}` : undefined,
-        },
-        upiQrUrl: payout.upiQrUrl || documents['upi_qr']?.downloadUrl,
-        dpdpConsentGiven: dpdpConsent,
-      })
+      await saveDriverDraft(user.uid, payload)
+      setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
     } catch (e) {
       console.warn('Autosave warning:', e)
     } finally {
       setSaving(false)
     }
   }
+
+  // Automatic field-level persistence (immediate localStorage + 1.2s debounced Supabase sync)
+  useEffect(() => {
+    if (!draftHydrated || !user?.uid || submitting) return
+
+    if (localDraftKey && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          localDraftKey,
+          JSON.stringify({
+            currentStep: step,
+            alsoServesCities,
+            whatsappOptIn,
+            smsOptIn,
+            personal,
+            identity,
+            licence,
+            hasVehicle,
+            vehicle,
+            payout,
+            dpdpConsentGiven: dpdpConsent,
+            savedAtMs: Date.now(),
+          })
+        )
+      } catch {
+        // ignore
+      }
+    }
+
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current)
+    autosaveTimerRef.current = setTimeout(() => {
+      handleAutosave(step)
+    }, 1200)
+
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draftHydrated,
+    user?.uid,
+    submitting,
+    step,
+    personal,
+    alsoServesCities,
+    whatsappOptIn,
+    smsOptIn,
+    identity,
+    licence,
+    hasVehicle,
+    vehicle,
+    payout,
+    dpdpConsent,
+  ])
+
+  // Flush draft to Supabase when internet connection is restored
+  useEffect(() => {
+    const onOnline = () => {
+      if (draftHydrated && user?.uid && !submitting) {
+        handleAutosave(step)
+      }
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftHydrated, user?.uid, submitting, step])
+
+  // Prevent accidental browser refresh/close during active registration
+  useEffect(() => {
+    if (!draftHydrated || submitting) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [draftHydrated, submitting])
 
   // Handle Exit from Onboarding
   const handleExitToLogin = async () => {
@@ -517,6 +636,10 @@ export default function DriverOnboardingPage() {
         smsOptIn,
       })
 
+      if (localDraftKey && typeof window !== 'undefined') {
+        localStorage.removeItem(localDraftKey)
+      }
+
       toast.success('Application submitted successfully! Our team is reviewing your documents.')
       navigate('/pending', { replace: true })
     } catch (err: any) {
@@ -580,9 +703,16 @@ export default function DriverOnboardingPage() {
                 {STEP_TITLES[step - 1]}
               </h2>
             </div>
-            <span className="text-xs font-mono font-bold text-[#2b3e02]">
-              {Math.round((step / TOTAL_STEPS) * 100)}%
-            </span>
+            <div className="text-right">
+              <span className="text-xs font-mono font-bold text-[#2b3e02] block">
+                {Math.round((step / TOTAL_STEPS) * 100)}%
+              </span>
+              {(saving || lastSavedAt) && (
+                <span className="text-[10px] text-[#526353] block">
+                  {saving ? 'Auto-saving…' : `Saved ${lastSavedAt}`}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="w-full h-2 rounded-full bg-white/70 overflow-hidden shadow-inner">

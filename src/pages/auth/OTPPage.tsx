@@ -36,11 +36,49 @@ export default function OTPPage() {
   const [verifiedUid, setVerifiedUid] = useState<string | null>(null)
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
 
-  const phone = state?.phone || ''
+  const OTP_STORAGE_KEY = 'actdrive_otp_pending'
+  const cachedOtpState = (() => {
+    try {
+      const raw = sessionStorage.getItem(OTP_STORAGE_KEY)
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  })()
+
+  const phone = state?.phone || cachedOtpState?.phone || ''
   const authMode: AuthFlowMode =
-    state?.mode || (state?.role === 'driver' ? 'register_driver' : 'register_owner')
+    state?.mode ||
+    cachedOtpState?.mode ||
+    (state?.role === 'driver' ? 'register_driver' : 'register_owner')
   const selectedRole: UserRole =
-    authMode === 'register_driver' ? 'driver' : state?.role || 'owner'
+    authMode === 'register_driver' ? 'driver' : state?.role || cachedOtpState?.role || 'owner'
+
+  useEffect(() => {
+    if (phone) {
+      try {
+        sessionStorage.setItem(
+          OTP_STORAGE_KEY,
+          JSON.stringify({ phone, mode: authMode, role: selectedRole })
+        )
+      } catch {
+        // ignore
+      }
+    }
+  }, [phone, authMode, selectedRole])
+
+  // Warn before accidental refresh while OTP or Owner Name registration is in progress
+  useEffect(() => {
+    if (!phone) return
+    const hasProgress = ownerNamePrompt || otp.some(Boolean)
+    if (!hasProgress) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [phone, ownerNamePrompt, otp])
 
   useEffect(() => {
     if (!phone) {
@@ -215,6 +253,12 @@ export default function OTPPage() {
         toast.success('Logged in successfully!')
       }
 
+      try {
+        sessionStorage.removeItem(OTP_STORAGE_KEY)
+        sessionStorage.removeItem(`actdrive_auth_phone_${authMode}`)
+      } catch {
+        // ignore
+      }
       navigate(dest.route, { replace: true })
     } catch (err: unknown) {
       console.error('Verify OTP Error:', err)
@@ -275,15 +319,12 @@ export default function OTPPage() {
         {/* Logo */}
         <div className="flex flex-col items-center mb-6">
           <div className="relative mb-3">
-            <div
-              className="w-16 h-16 rounded-3xl flex items-center justify-center shadow-xl backdrop-blur-md"
-              style={{
-                background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.7))',
-                boxShadow: '0 12px 30px rgba(70, 95, 80, 0.15)',
-                border: '1.5px solid rgba(255, 255, 255, 0.95)',
-              }}
-            >
-              <span className="text-3xl">🚗</span>
+            <div className="w-20 h-20 rounded-full p-0.5 bg-gradient-to-b from-white via-white/80 to-[#daf83c]/50 shadow-xl ring-2 ring-white/90">
+              <img
+                src="/images/actdrive-logo.jpg"
+                alt="ActDrive"
+                className="w-full h-full rounded-full object-cover shadow-inner"
+              />
             </div>
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#daf83c] shadow-md border-2 border-white" />
           </div>
