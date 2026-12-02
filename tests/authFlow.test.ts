@@ -85,5 +85,21 @@ describe('Separate Owner & Driver Auth Flow Rules', () => {
       resolveAuthenticatedDestination({ role: 'admin', name: 'Sarah' }).route,
       '/admin',
     )
+
+    // Safety guard: even if approved flag is true while status is still draft/submitted, block dashboard
+    assert.equal(
+      resolveAuthenticatedDestination(
+        { role: 'driver', name: 'Raj' },
+        { status: 'draft', approved: true },
+      ).route,
+      '/onboarding',
+    )
+    assert.equal(
+      resolveAuthenticatedDestination(
+        { role: 'driver', name: 'Raj' },
+        { status: 'submitted', approved: true },
+      ).route,
+      '/pending',
+    )
   })
 })

@@ -1756,7 +1756,7 @@ export async function saveSupabaseDriverDocument(
 ): Promise<DriverDocumentItem> {
   const { data, error: fetchError } = await supabase
     .from('drivers')
-    .select('documents')
+    .select('id, status, approved, documents')
     .eq('id', uid)
     .maybeSingle()
 
@@ -1772,19 +1772,58 @@ export async function saveSupabaseDriverDocument(
   const docs = { ...((data?.documents || {}) as Record<string, DriverDocumentItem>) }
   docs[item.docType] = savedItem
 
+  const upsertPayload: Record<string, any> = {
+    id: uid,
+    documents: docs,
+    updated_at: new Date().toISOString(),
+  }
+
+  // Never allow a new driver row created during document upload to inherit DB defaults
+  if (!data) {
+    upsertPayload.status = 'draft'
+    upsertPayload.approved = false
+    upsertPayload.online = false
+  }
+
   const { error: upsertError } = await supabase
     .from('drivers')
-    .upsert({
-      id: uid,
-      documents: docs,
-      updated_at: new Date().toISOString(),
-    })
+    .upsert(upsertPayload)
 
   if (upsertError) {
     throw upsertError
   }
 
   return savedItem
+}
+
+export async function notifyAdminsOfDriverSubmission(
+  driverUid: string,
+  driverName: string
+): Promise<void> {
+  try {
+    const { data: admins } = await supabase
+      .from('users')
+      .select('id')
+      .eq('role', 'admin')
+
+    const adminIds = (admins || []).map((a: any) => a.id).filter(Boolean)
+    if (adminIds.length === 0) return
+
+    const now = new Date().toISOString()
+    const rows = adminIds.map((adminId: string) => ({
+      id: `notif-driver-${driverUid}-${adminId}-${Date.now()}`,
+      user_id: adminId,
+      title: 'New Driver Application Submitted',
+      body: `${driverName || 'A driver'} submitted their documents and is awaiting admin verification.`,
+      type: 'driver_submitted',
+      read: false,
+      created_at: now,
+    }))
+
+    await supabase.from('notifications').insert(rows)
+  } catch (err) {
+    console.warn('Could not notify admins of driver submission:', err)
+  }
 }
 
 export async function fetchSupabaseDriverDocuments(

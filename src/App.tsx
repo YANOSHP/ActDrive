@@ -51,15 +51,21 @@ function RouteFallback() {
   )
 }
 
-const sharedRoutes = (
+const publicInfoRoutes = (
   <>
-    <Route path="/profile" element={<ProfilePage />} />
-    <Route path="/settings" element={<SettingsPage />} />
     <Route path="/rates" element={<RatesAndTermsPage />} />
     <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
     <Route path="/privacy" element={<PrivacyPolicyPage />} />
     <Route path="/terms" element={<TermsOfServicePage />} />
     <Route path="/support" element={<SupportPage />} />
+  </>
+)
+
+const sharedRoutes = (
+  <>
+    <Route path="/profile" element={<ProfilePage />} />
+    <Route path="/settings" element={<SettingsPage />} />
+    {publicInfoRoutes}
   </>
 )
 
@@ -105,24 +111,26 @@ function AppRoutes() {
 
   // Driver Role Guard
   if (userDoc.role === 'driver') {
-    // If onboarding not completed or draft
+    const isDriverApproved = Boolean(driverDoc?.approved && driverDoc?.status === 'approved')
+
+    // If onboarding not completed or draft — restrict strictly to onboarding
     if (!driverDoc || driverDoc.status === 'draft') {
       return (
         <Routes>
           <Route path="/onboarding" element={<DriverOnboardingPage />} />
-          {sharedRoutes}
+          {publicInfoRoutes}
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </Routes>
       )
     }
 
-    // If submitted, under review, or rejected
-    if (!driverDoc.approved) {
+    // If submitted, under review, or rejected — restrict strictly to pending/resubmit
+    if (!isDriverApproved) {
       return (
         <Routes>
           <Route path="/pending" element={<DriverPendingPage />} />
           <Route path="/onboarding" element={<DriverOnboardingPage />} />
-          {sharedRoutes}
+          {publicInfoRoutes}
           <Route path="*" element={<Navigate to="/pending" replace />} />
         </Routes>
       )

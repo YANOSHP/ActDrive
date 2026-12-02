@@ -8,7 +8,9 @@ import {
   saveSupabaseDriverDocument,
   fetchSupabaseDriverDocuments,
   subscribeToSupabaseDriverDocuments,
+  notifyAdminsOfDriverSubmission,
 } from '@/services/supabaseService'
+import { useAuthStore } from '@/store/authStore'
 import { DriverDoc, UserDoc, DriverDocumentItem, DocumentStatus, DriverStatus } from '@/types'
 import { logAdminAction } from '@/lib/audit'
 
@@ -206,14 +208,29 @@ export async function submitDriverApplication(uid: string, overallData?: Partial
       ...(overallData || {}),
       status: 'submitted',
       approved: false,
+      online: false,
       rejectionReason: null,
     })
+
+    const current = useAuthStore.getState().driverDoc
+    useAuthStore.getState().setDriverDoc({
+      ...(current || {}),
+      ...(overallData || {}),
+      uid,
+      status: 'submitted',
+      approved: false,
+      online: false,
+      rejectionReason: null,
+    } as DriverDoc)
+
+    await notifyAdminsOfDriverSubmission(uid, overallData?.personal?.fullName || 'New Driver')
     return
   }
 
   if (mockDrivers[uid]) {
     mockDrivers[uid].status = 'submitted'
     mockDrivers[uid].approved = false
+    mockDrivers[uid].online = false
     mockDrivers[uid].rejectionReason = null
   }
 }

@@ -158,8 +158,12 @@ export default function DriverOnboardingPage() {
     }
 
     if (driver) {
-      // If already submitted and under review, clear local draft and redirect to pending page
-      if (driver.status === 'submitted' || driver.status === 'under_review' || driver.status === 'approved') {
+      // If already submitted, under review, or approved, redirect away from onboarding
+      if (
+        driver.status === 'submitted' ||
+        driver.status === 'under_review' ||
+        (driver.status === 'approved' && driver.approved)
+      ) {
         if (localDraftKey) localStorage.removeItem(localDraftKey)
         navigate('/pending', { replace: true })
         return
@@ -1625,18 +1629,6 @@ export default function DriverOnboardingPage() {
               </p>
 
               <div className="space-y-2">
-                {userDoc?.roles?.includes('owner') && (
-                  <button
-                    type="button"
-                    onClick={handleSwitchToOwner}
-                    disabled={exiting}
-                    className="w-full py-2.5 px-3 rounded-2xl bg-[#daf83c] hover:bg-[#c4ee1e] text-[#15220f] font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                  >
-                    <Car size={14} />
-                    <span>Switch to Car Owner Mode</span>
-                  </button>
-                )}
-
                 <button
                   type="button"
                   onClick={handleExitToLogin}

@@ -25,8 +25,10 @@ interface HeaderProps {
 
 export function Header({ title, showBack, showLogout = true, left, right }: HeaderProps) {
   const navigate = useNavigate()
-  const { userDoc } = useAuth()
+  const { userDoc, driverDoc } = useAuth()
   const { reset } = useAuthStore()
+  const isUnapprovedDriver =
+    userDoc?.role === 'driver' && !(driverDoc?.approved && driverDoc?.status === 'approved')
   const { unreadCount } = useNotifications()
   const [menuOpen, setMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -85,22 +87,24 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
         </h1>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Notification Bell with Realtime Unread Counter */}
-          <button
-            id="btn-header-notifications"
-            type="button"
-            onClick={() => setNotificationsOpen(true)}
-            className="liquid-bubble-btn relative"
-            aria-label="Notifications"
-            title="Notifications"
-          >
-            <Bell size={18} className="text-[#142216]" />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#142216] text-[#daf83c] border-2 border-white text-[9px] font-black flex items-center justify-center shadow-xs animate-pulse">
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            )}
-          </button>
+          {/* Notification Bell with Realtime Unread Counter (hidden for unapproved drivers) */}
+          {!isUnapprovedDriver && (
+            <button
+              id="btn-header-notifications"
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              className="liquid-bubble-btn relative"
+              aria-label="Notifications"
+              title="Notifications"
+            >
+              <Bell size={18} className="text-[#142216]" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#142216] text-[#daf83c] border-2 border-white text-[9px] font-black flex items-center justify-center shadow-xs animate-pulse">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {right ? (
             right
@@ -148,17 +152,19 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
                 </div>
 
                 <div className="py-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      navigate('/profile')
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#142216] hover:bg-white/80 rounded-xl transition-colors"
-                  >
-                    <User size={14} className="text-[#84cc16]" />
-                    <span>My Profile</span>
-                  </button>
+                  {!isUnapprovedDriver && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        navigate('/profile')
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#142216] hover:bg-white/80 rounded-xl transition-colors"
+                    >
+                      <User size={14} className="text-[#84cc16]" />
+                      <span>My Profile</span>
+                    </button>
+                  )}
 
                   <button
                     id="menu-rates-and-terms"
@@ -173,17 +179,19 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
                     <span>Rates & Terms</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      navigate('/settings')
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#142216] hover:bg-white/80 rounded-xl transition-colors"
-                  >
-                    <Settings size={14} className="text-[#84cc16]" />
-                    <span>Settings</span>
-                  </button>
+                  {!isUnapprovedDriver && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        navigate('/settings')
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#142216] hover:bg-white/80 rounded-xl transition-colors"
+                    >
+                      <Settings size={14} className="text-[#84cc16]" />
+                      <span>Settings</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

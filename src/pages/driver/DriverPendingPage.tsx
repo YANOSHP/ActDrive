@@ -211,9 +211,19 @@ export default function DriverPendingPage() {
               )}
             </div>
 
-            <p className="text-center text-[11px] text-[#6e806f]">
-              Once all rejected items are re-uploaded, our team will re-evaluate your file within 12 hours.
-            </p>
+            <div className="space-y-3 mt-4">
+              <button
+                type="button"
+                onClick={() => navigate('/onboarding')}
+                className="btn-brand"
+              >
+                <span>Edit &amp; Resubmit Application</span>
+                <ArrowRight size={16} />
+              </button>
+              <p className="text-center text-[11px] text-[#6e806f]">
+                Once all rejected items are corrected and resubmitted, our team will re-evaluate your application.
+              </p>
+            </div>
           </div>
         ) : (
           /* ================= CASE 3: SUBMITTED / UNDER REVIEW ================= */
@@ -234,7 +244,7 @@ export default function DriverPendingPage() {
             </div>
 
             <span className="badge badge-open text-xs uppercase tracking-wide mb-2">
-              Under Review
+              {status === 'under_review' ? 'Under Review' : 'Pending Admin Approval'}
             </span>
 
             <h2 className="text-2xl font-bold text-[#142216] mb-2">
@@ -262,10 +272,16 @@ export default function DriverPendingPage() {
                 ].map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between text-xs py-1">
                     <span className="text-[#142216] font-medium">{item.title}</span>
-                    <span className="text-[#2b3e02] font-bold flex items-center gap-1">
-                      <CheckCircle2 size={14} className="text-[#84cc16]" />
-                      <span>Received</span>
-                    </span>
+                    {item.done ? (
+                      <span className="text-[#2b3e02] font-bold flex items-center gap-1">
+                        <CheckCircle2 size={14} className="text-[#84cc16]" />
+                        <span>Received</span>
+                      </span>
+                    ) : (
+                      <span className="text-amber-700 font-semibold text-[11px]">
+                        Pending
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

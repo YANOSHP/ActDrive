@@ -5,7 +5,7 @@ import { useOwnerPendingCancelRequests } from '@/hooks/useCancelRequests'
 import { Home, PlusCircle, List, TrendingUp, Users, BookOpen, LayoutDashboard } from 'lucide-react'
 
 export function BottomNav() {
-  const { user, userDoc } = useAuth()
+  const { user, userDoc, driverDoc } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { bookings } = useOwnerBookings(userDoc?.role === 'owner' ? user?.uid : undefined)
@@ -61,6 +61,9 @@ export function BottomNav() {
   }
 
   if (userDoc?.role === 'driver') {
+    if (!(driverDoc?.approved && driverDoc?.status === 'approved')) {
+      return null
+    }
     return (
       <nav className="bottom-nav">
         <button id="nav-open-bookings" className={active('/')} onClick={() => navigate('/')}>
