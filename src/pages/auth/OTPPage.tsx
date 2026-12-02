@@ -285,6 +285,12 @@ export default function OTPPage() {
         console.warn('Could not save name:', e)
       }
     }
+    try {
+      sessionStorage.removeItem(OTP_STORAGE_KEY)
+      sessionStorage.removeItem(`actdrive_auth_phone_${authMode}`)
+    } catch {
+      // ignore
+    }
     toast.success('Welcome to ActDrive!')
     navigate('/', { replace: true })
   }

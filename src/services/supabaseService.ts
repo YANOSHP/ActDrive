@@ -1505,7 +1505,6 @@ export async function fetchSupabaseUser(uid: string): Promise<UserDoc | null> {
 export async function saveSupabaseUser(userDoc: Partial<UserDoc> & { uid: string }): Promise<void> {
   const row: Record<string, any> = {
     id: userDoc.uid,
-    updated_at: new Date().toISOString(),
   }
 
   if (userDoc.name !== undefined) row.name = userDoc.name
@@ -1529,7 +1528,10 @@ export async function saveSupabaseUser(userDoc: Partial<UserDoc> & { uid: string
   if (userDoc.dpdpConsentTimestamp !== undefined) row.dpdp_consent_timestamp = userDoc.dpdpConsentTimestamp
   row.last_login_at = new Date().toISOString()
 
-  await supabase.from('users').upsert(row)
+  const { error } = await supabase.from('users').upsert(row)
+  if (error) {
+    throw error
+  }
 }
 
 export async function updateSupabaseUserProfile(uid: string, updates: Record<string, any>): Promise<void> {
@@ -1548,7 +1550,10 @@ export async function updateSupabaseUserProfile(uid: string, updates: Record<str
   if (updates.savedCars !== undefined) row.saved_cars = updates.savedCars
   if (updates.businessDetails !== undefined) row.business_details = updates.businessDetails
 
-  await supabase.from('users').update(row).eq('id', uid)
+  const { error } = await supabase.from('users').update(row).eq('id', uid)
+  if (error) {
+    throw error
+  }
 }
 
 export async function deleteSupabaseUser(uid: string): Promise<void> {
