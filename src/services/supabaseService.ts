@@ -1750,23 +1750,39 @@ export async function fetchAllSupabaseDrivers(
 export async function saveSupabaseDriverDocument(
   uid: string,
   item: DriverDocumentItem
-): Promise<void> {
-  const { data } = await supabase
+): Promise<DriverDocumentItem> {
+  const { data, error: fetchError } = await supabase
     .from('drivers')
     .select('documents')
     .eq('id', uid)
     .maybeSingle()
 
-  const docs = (data?.documents || {}) as Record<string, DriverDocumentItem>
-  docs[item.docType] = {
-    ...item,
-    uploadedAt: new Date().toISOString(),
+  if (fetchError) {
+    throw fetchError
   }
 
-  await supabase
+  const savedItem: DriverDocumentItem = {
+    ...item,
+    uploadedAt: item.uploadedAt || new Date().toISOString(),
+  }
+
+  const docs = { ...((data?.documents || {}) as Record<string, DriverDocumentItem>) }
+  docs[item.docType] = savedItem
+
+  const { error: upsertError } = await supabase
     .from('drivers')
-    .update({ documents: docs, updated_at: new Date().toISOString() })
-    .eq('id', uid)
+    .upsert({
+      id: uid,
+      user_id: uid,
+      documents: docs,
+      updated_at: new Date().toISOString(),
+    })
+
+  if (upsertError) {
+    throw upsertError
+  }
+
+  return savedItem
 }
 
 export async function fetchSupabaseDriverDocuments(
@@ -1826,8 +1842,7 @@ export async function uploadSupabaseStorageFile(
   })
 
   if (error) {
-    console.warn('Supabase storage upload error, falling back to local object URL:', error)
-    return URL.createObjectURL(file)
+    throw new Error(error.message || 'Failed to upload file to storage.')
   }
 
   const { data } = supabase.storage.from(bucket).getPublicUrl(cleanPath)

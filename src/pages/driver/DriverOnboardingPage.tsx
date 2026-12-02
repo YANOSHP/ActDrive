@@ -77,6 +77,7 @@ export default function DriverOnboardingPage() {
   const [showExitModal, setShowExitModal] = useState(false)
   const [exiting, setExiting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({})
+  const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
 
   // Step 1: Personal Details
   const [personal, setPersonal] = useState<DriverPersonalDetails>({
@@ -361,11 +362,18 @@ export default function DriverOnboardingPage() {
     // 1. Validate
     const validation = validateDocumentFile(file)
     if (!validation.valid) {
-      toast.error(validation.error || 'Invalid file')
+      const msg = validation.error || 'Invalid file'
+      setUploadErrors((prev) => ({ ...prev, [docType]: msg }))
+      toast.error(msg)
       return
     }
 
     try {
+      setUploadErrors((prev) => {
+        const next = { ...prev }
+        delete next[docType]
+        return next
+      })
       setUploadProgress((prev) => ({ ...prev, [docType]: 5 }))
 
       // 2. Client-side Image Compression (preserves PDFs)
@@ -380,7 +388,7 @@ export default function DriverOnboardingPage() {
         setUploadProgress((prev) => ({ ...prev, [docType]: Math.max(25, pct) }))
       })
 
-      // 4. Save metadata to Supabase drivers table documents JSONB
+      // 4. Save metadata to Supabase drivers table documents JSONB (and sync local state immediately)
       await saveDriverDocument(user.uid, {
         docType,
         storagePath: res.storagePath,
@@ -404,7 +412,9 @@ export default function DriverOnboardingPage() {
       toast.success(`${docType.replace('_', ' ').toUpperCase()} uploaded successfully!`)
     } catch (err: any) {
       console.error('File upload error:', err)
-      toast.error(err.message || 'File upload failed. Please try again.')
+      const msg = err?.message || 'File upload failed. Please try again.'
+      setUploadErrors((prev) => ({ ...prev, [docType]: msg }))
+      toast.error(msg)
     } finally {
       setUploadProgress((prev) => ({ ...prev, [docType]: 0 }))
     }
@@ -973,6 +983,7 @@ export default function DriverOnboardingPage() {
                   docType="aadhaar_front"
                   docItem={documents['aadhaar_front']}
                   progress={uploadProgress['aadhaar_front']}
+                  error={uploadErrors['aadhaar_front']}
                   onUpload={(f) => handleFileUpload('aadhaar_front', f)}
                 />
 
@@ -982,6 +993,7 @@ export default function DriverOnboardingPage() {
                   docType="aadhaar_back"
                   docItem={documents['aadhaar_back']}
                   progress={uploadProgress['aadhaar_back']}
+                  error={uploadErrors['aadhaar_back']}
                   onUpload={(f) => handleFileUpload('aadhaar_back', f)}
                 />
               </div>
@@ -1021,6 +1033,7 @@ export default function DriverOnboardingPage() {
                 docType="pan"
                 docItem={documents['pan']}
                 progress={uploadProgress['pan']}
+                error={uploadErrors['pan']}
                 onUpload={(f) => handleFileUpload('pan', f)}
               />
             </div>
@@ -1042,6 +1055,7 @@ export default function DriverOnboardingPage() {
                 allowCameraCapture
                 docItem={documents['selfie']}
                 progress={uploadProgress['selfie']}
+                error={uploadErrors['selfie']}
                 onUpload={(f) => handleFileUpload('selfie', f)}
               />
             </div>
@@ -1147,6 +1161,7 @@ export default function DriverOnboardingPage() {
                 docType="dl_front"
                 docItem={documents['dl_front']}
                 progress={uploadProgress['dl_front']}
+                error={uploadErrors['dl_front']}
                 onUpload={(f) => handleFileUpload('dl_front', f, licence.expiryDate)}
               />
 
@@ -1156,6 +1171,7 @@ export default function DriverOnboardingPage() {
                 docType="dl_back"
                 docItem={documents['dl_back']}
                 progress={uploadProgress['dl_back']}
+                error={uploadErrors['dl_back']}
                 onUpload={(f) => handleFileUpload('dl_back', f, licence.expiryDate)}
               />
             </div>
@@ -1657,8 +1673,15 @@ interface DocUploadCardProps {
   docType: DocumentType
   docItem?: any
   progress?: number
+  error?: string
   allowCameraCapture?: boolean
   onUpload: (file: File) => void
+}
+
+function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function DocUploadCard({
@@ -1667,17 +1690,24 @@ function DocUploadCard({
   docType,
   docItem,
   progress = 0,
+  error,
   allowCameraCapture = false,
   onUpload,
 }: DocUploadCardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const isUploaded = Boolean(docItem?.storagePath)
+  const isUploaded = Boolean(docItem?.storagePath || docItem?.downloadUrl)
+  const sizeLabel = formatFileSize(docItem?.fileSize)
 
   return (
     <div
+      data-doc-type={docType}
       className="p-3.5 rounded-2xl border transition-all"
       style={{
-        borderColor: isUploaded ? 'rgba(218, 248, 60, 0.8)' : 'rgba(255, 255, 255, 0.85)',
+        borderColor: error
+          ? 'rgba(239, 68, 68, 0.7)'
+          : isUploaded
+            ? 'rgba(218, 248, 60, 0.8)'
+            : 'rgba(255, 255, 255, 0.85)',
         background: isUploaded
           ? 'linear-gradient(135deg, rgba(218, 248, 60, 0.18) 0%, rgba(255, 255, 255, 0.75) 100%)'
           : 'rgba(255, 255, 255, 0.65)',
@@ -1691,14 +1721,16 @@ function DocUploadCard({
         capture={allowCameraCapture ? 'user' : undefined}
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.[0]) {
-            onUpload(e.target.files[0])
+          const picked = e.target.files?.[0]
+          e.target.value = ''
+          if (picked) {
+            onUpload(picked)
           }
         }}
       />
 
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-white"
             style={{
@@ -1709,16 +1741,30 @@ function DocUploadCard({
             {isUploaded ? <CheckCircle2 size={18} /> : allowCameraCapture ? <Camera size={18} /> : <Upload size={18} />}
           </div>
 
-          <div>
-            <p className="text-xs font-bold text-[#142216]">{label}</p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <p className="text-xs font-bold text-[#142216]">{label}</p>
+              {isUploaded && (
+                <span className="badge badge-completed text-[9px] !py-0.5 !px-2">
+                  Uploaded
+                </span>
+              )}
+            </div>
             <p className="text-[10px] text-[#6e806f] mt-0.5">{hint}</p>
 
             {isUploaded && (
-              <p className="text-[10px] font-semibold text-[#2b3e02] mt-1 flex items-center gap-1">
-                <span>✓ {docItem.fileName || 'Uploaded'}</span>
+              <p className="text-[10px] font-semibold text-[#2b3e02] mt-1 flex items-center gap-1 truncate">
+                <span className="truncate">✓ {docItem.fileName || 'Document uploaded'}</span>
+                {sizeLabel && <span className="text-[#526353] shrink-0">({sizeLabel})</span>}
                 {docItem.status === 'rejected' && (
-                  <span className="text-red-600 font-bold ml-1">• Rejected</span>
+                  <span className="text-red-600 font-bold ml-1 shrink-0">• Rejected</span>
                 )}
+              </p>
+            )}
+
+            {error && (
+              <p className="text-[10px] font-semibold text-red-600 mt-1">
+                {error}
               </p>
             )}
           </div>
@@ -1729,8 +1775,8 @@ function DocUploadCard({
           onClick={() => fileInputRef.current?.click()}
           className="liquid-bubble-btn !w-auto !px-3 !h-8 text-[11px] font-bold shrink-0 flex items-center gap-1"
         >
-          {isUploaded ? <RefreshCw size={12} /> : <Upload size={12} />}
-          <span>{isUploaded ? 'Replace' : 'Upload'}</span>
+          {error ? <RefreshCw size={12} /> : isUploaded ? <RefreshCw size={12} /> : <Upload size={12} />}
+          <span>{error ? 'Retry' : isUploaded ? 'Replace' : 'Upload'}</span>
         </button>
       </div>
 

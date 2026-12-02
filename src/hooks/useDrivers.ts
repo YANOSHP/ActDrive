@@ -65,7 +65,16 @@ export function useDriverProfile(uid?: string | null) {
  * Hook to listen to a driver's documents.
  */
 export function useDriverDocuments(uid?: string | null) {
-  const [documents, setDocuments] = useState<Record<string, DriverDocumentItem>>({})
+  const docsCacheKey = uid ? `actdrive_driver_docs_${uid}` : null
+  const [documents, setDocuments] = useState<Record<string, DriverDocumentItem>>(() => {
+    if (!docsCacheKey || typeof window === 'undefined') return {}
+    try {
+      const raw = localStorage.getItem(docsCacheKey)
+      return raw ? JSON.parse(raw) : {}
+    } catch {
+      return {}
+    }
+  })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -75,13 +84,38 @@ export function useDriverDocuments(uid?: string | null) {
       return
     }
 
+    const persistDocsCache = (docs: Record<string, DriverDocumentItem>) => {
+      if (!docsCacheKey || typeof window === 'undefined') return
+      try {
+        localStorage.setItem(docsCacheKey, JSON.stringify(docs))
+      } catch {
+        // ignore
+      }
+    }
+
+    const onLocalDocUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid: string; item: DriverDocumentItem }>).detail
+      if (detail?.uid === uid && detail.item) {
+        setDocuments((prev) => {
+          const next = { ...prev, [detail.item.docType]: detail.item }
+          persistDocsCache(next)
+          return next
+        })
+      }
+    }
+    window.addEventListener('actdrive:driver-doc-updated', onLocalDocUpdated)
+
     if (isSupabaseConfigured) {
       let active = true
       const load = () => {
         fetchSupabaseDriverDocuments(uid)
           .then((docs) => {
             if (active) {
-              setDocuments(docs)
+              setDocuments((prev) => {
+                const merged = { ...prev, ...docs }
+                persistDocsCache(merged)
+                return merged
+              })
               setLoading(false)
             }
           })
@@ -93,17 +127,27 @@ export function useDriverDocuments(uid?: string | null) {
 
       load()
       const unsub = subscribeToSupabaseDriverDocuments(uid, (docs) => {
-        if (active) setDocuments(docs)
+        if (active) {
+          setDocuments((prev) => {
+            const merged = { ...prev, ...docs }
+            persistDocsCache(merged)
+            return merged
+          })
+        }
       })
       return () => {
         active = false
+        window.removeEventListener('actdrive:driver-doc-updated', onLocalDocUpdated)
         unsub()
       }
     }
 
     setDocuments(mockDriverDocs[uid] || {})
     setLoading(false)
-  }, [uid])
+    return () => {
+      window.removeEventListener('actdrive:driver-doc-updated', onLocalDocUpdated)
+    }
+  }, [uid, docsCacheKey])
 
   return { documents, loading }
 }
@@ -136,13 +180,21 @@ export async function saveDriverDraft(uid: string, data: Partial<DriverDoc>) {
  * Saves a document record to driver documents.
  */
 export async function saveDriverDocument(uid: string, item: DriverDocumentItem) {
+  let savedItem = item
   if (isSupabaseConfigured) {
-    await saveSupabaseDriverDocument(uid, item)
-    return
+    savedItem = await saveSupabaseDriverDocument(uid, item)
+  } else {
+    if (!mockDriverDocs[uid]) mockDriverDocs[uid] = {}
+    mockDriverDocs[uid][item.docType] = item
   }
 
-  if (!mockDriverDocs[uid]) mockDriverDocs[uid] = {}
-  mockDriverDocs[uid][item.docType] = item
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('actdrive:driver-doc-updated', {
+        detail: { uid, item: savedItem },
+      })
+    )
+  }
 }
 
 /**
