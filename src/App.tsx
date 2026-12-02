@@ -12,7 +12,6 @@ const RegisterOwnerPage = lazy(() => import('@/pages/auth/RegisterOwnerPage'))
 const RegisterDriverPage = lazy(() => import('@/pages/auth/RegisterDriverPage'))
 const SignInPage = lazy(() => import('@/pages/auth/SignInPage'))
 const OTPPage = lazy(() => import('@/pages/auth/OTPPage'))
-const RoleSelectPage = lazy(() => import('@/pages/auth/RoleSelectPage'))
 
 // Owner pages
 const TripTypePage = lazy(() => import('@/pages/owner/TripTypePage'))
@@ -71,8 +70,8 @@ function AppRoutes() {
     return <SplashScreen isReady={false} minDurationMs={3000} />
   }
 
-  // Not logged in
-  if (!user) {
+  // Not logged in or profile not yet registered
+  if (!user || !userDoc) {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -84,19 +83,6 @@ function AppRoutes() {
         <Route path="/terms" element={<TermsOfServicePage />} />
         <Route path="/support" element={<SupportPage />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
-    )
-  }
-
-  // Logged in but no user doc yet → role selection / initial profile
-  if (!userDoc) {
-    return (
-      <Routes>
-        <Route path="/role" element={<RoleSelectPage />} />
-        <Route path="/privacy" element={<PrivacyPolicyPage />} />
-        <Route path="/terms" element={<TermsOfServicePage />} />
-        <Route path="/support" element={<SupportPage />} />
-        <Route path="*" element={<Navigate to="/role" replace />} />
       </Routes>
     )
   }

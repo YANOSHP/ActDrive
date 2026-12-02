@@ -85,6 +85,17 @@ export function useAuthInit() {
             fetchSupabaseUser(sbUser.id),
             fetchSupabaseDriver(sbUser.id),
           ])
+          if (!uDoc) {
+            // While on /otp, OTPPage handles creating/validating the userDoc atomically
+            if (typeof window !== 'undefined' && window.location.pathname === '/otp') {
+              return
+            }
+            // Stale/unregistered auth session without a users row: return to welcome screen
+            setUser(null)
+            setUserDoc(null)
+            setDriverDoc(null)
+            return
+          }
           setUserDoc(uDoc)
           setDriverDoc(dDoc)
         } catch (err) {
