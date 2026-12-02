@@ -22,8 +22,8 @@ import { StatusBadge } from '@/components/booking/StatusBadge'
 import { BookingPrivate, TripType, UserDoc, PaymentMode } from '@/types'
 import { InvoiceModal } from '@/components/booking/InvoiceModal'
 import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
-import { useDriverProfile } from '@/hooks/useDrivers'
-import { fetchSupabaseUser } from '@/services/supabaseService'
+import { useDriverProfile, useDriverDocuments } from '@/hooks/useDrivers'
+import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired } from '@/lib/rideScheduling'
@@ -362,7 +362,7 @@ function ExtendTripModal({
 export default function OwnerBookingDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, userDoc } = useAuth()
   const { booking, loading, refresh } = useBooking(id)
   const [privateDetails, setPrivateDetails] = useState<BookingPrivate | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
@@ -381,11 +381,24 @@ export default function OwnerBookingDetailPage() {
   }, [notifications, id])
 
   const { driver: driverProfile } = useDriverProfile(booking?.driverId)
+  const { documents: driverDocs } = useDriverDocuments(booking?.driverId)
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
 
   useEffect(() => {
-    if (booking?.driverId) {
-      fetchSupabaseUser(booking.driverId).then(setDriverUser)
+    if (!booking?.driverId) {
+      setDriverUser(null)
+      return
+    }
+    let active = true
+    fetchSupabaseUser(booking.driverId).then((res) => {
+      if (active) setDriverUser(res)
+    })
+    const unsub = subscribeToSupabaseUser(booking.driverId, (res) => {
+      if (active) setDriverUser(res)
+    })
+    return () => {
+      active = false
+      unsub()
     }
   }, [booking?.driverId])
 
@@ -1078,83 +1091,168 @@ export default function OwnerBookingDetailPage() {
           </div>
         )}
 
-        {/* Full Driver Details Card (when booked/active) */}
-        {booking.driverName && (
-          <div className="glass !p-4 space-y-3 border-emerald-400/40 shadow-md">
-            <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
-              <span className="text-xs text-[#526353] font-bold flex items-center gap-1.5">
-                <ShieldCheck size={15} className="text-emerald-700" />
-                <span>Assigned Driver Profile</span>
-              </span>
-              <span className="badge badge-completed text-[10px] font-bold flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                <span>Verified Driver</span>
-              </span>
-            </div>
+        {/* Full Driver Details Card (when assigned & authorized) or Awaiting Driver status */}
+        {(() => {
+          const isAuthorizedForDriverInfo = Boolean(
+            booking.ownerId === user?.uid ||
+              booking.driverId === user?.uid ||
+              userDoc?.role === 'admin'
+          )
+          const hasAssignedDriver = Boolean(booking.driverId || booking.driverName)
 
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                {driverUser?.avatarUrl ? (
-                  <img
-                    src={driverUser.avatarUrl}
-                    alt={booking.driverName}
-                    className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"
-                  />
-                ) : (
-                  <div className="w-12 h-12 rounded-2xl bg-[#15220f] text-[#daf83c] flex items-center justify-center font-bold text-base shadow-xs">
-                    {booking.driverName.charAt(0).toUpperCase()}
+          if (!hasAssignedDriver) {
+            if (booking.status === 'cancelled' || booking.status === 'expired') {
+              return null
+            }
+            return (
+              <div
+                id="card-awaiting-driver"
+                className="glass !p-4 border-amber-300/60 bg-amber-50/40"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
+                    <Clock size={18} />
                   </div>
-                )}
-                <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#84cc16] border-2 border-white" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-[#142216]">Awaiting Driver Assignment</p>
+                    <p className="text-[11px] text-[#526353] mt-0.5 leading-relaxed">
+                      No driver has accepted this booking yet. Nearby verified drivers are being notified and details will appear here automatically once assigned.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )
+          }
+
+          if (!isAuthorizedForDriverInfo) {
+            return null
+          }
+
+          const assignedDriverName =
+            booking.driverName ||
+            driverProfile?.personal?.fullName ||
+            driverUser?.name ||
+            'Assigned Driver'
+          const assignedDriverPhone = booking.driverPhone || driverUser?.phone || ''
+          const assignedDriverAvatar =
+            driverUser?.avatarUrl ||
+            driverDocs?.selfie?.downloadUrl ||
+            driverProfile?.idPhotoUrl ||
+            ''
+          const assignedDriverDl =
+            driverProfile?.licence?.dlNumber || driverProfile?.licenceNumber || ''
+          const assignedDriverCity =
+            driverProfile?.personal?.city || driverUser?.city || ''
+
+          return (
+            <div
+              id="card-assigned-driver"
+              className="glass !p-4 space-y-3 border-emerald-400/40 shadow-md"
+            >
+              <div className="flex items-center justify-between border-b border-white/60 pb-2.5">
+                <span className="text-xs text-[#526353] font-bold flex items-center gap-1.5">
+                  <ShieldCheck size={15} className="text-emerald-700" />
+                  <span>Assigned Driver Profile</span>
+                </span>
+                <span className="badge badge-completed text-[10px] font-bold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                  <span>Verified Driver</span>
+                </span>
               </div>
 
-              <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-bold text-[#142216] truncate">
-                  {booking.driverName}
-                </h3>
-                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                  {/* Essential Rating */}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
-                    <Star size={10} className="fill-amber-500 text-amber-500" />
-                    <span>{driverProfile?.rating ?? 4.9}</span>
-                    <span className="text-[10px] text-[#526353] font-normal">
-                      ({driverProfile?.totalRides ?? 48} rides completed)
-                    </span>
-                  </span>
+              <div className="flex items-center gap-3">
+                <div className="relative shrink-0">
+                  {assignedDriverAvatar ? (
+                    <img
+                      src={assignedDriverAvatar}
+                      alt={assignedDriverName}
+                      className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-2xl bg-[#15220f] text-[#daf83c] flex items-center justify-center font-bold text-base shadow-xs">
+                      {assignedDriverName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#84cc16] border-2 border-white" />
+                </div>
 
-                  {driverProfile?.licenceNumber && (
-                    <span className="text-[10px] text-[#526353] font-mono font-medium">
-                      DL: {driverProfile.licenceNumber}
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-sm font-bold text-[#142216] truncate">
+                    {assignedDriverName}
+                  </h3>
+                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
+                      <Star size={10} className="fill-amber-500 text-amber-500" />
+                      <span>{driverProfile?.rating ?? 4.9}</span>
+                      <span className="text-[10px] text-[#526353] font-normal">
+                        ({driverProfile?.totalRides ?? 0} rides completed)
+                      </span>
+                    </span>
+
+                    {assignedDriverDl && (
+                      <span className="text-[10px] text-[#526353] font-mono font-medium">
+                        DL: {assignedDriverDl}
+                      </span>
+                    )}
+
+                    {assignedDriverCity && (
+                      <span className="text-[10px] text-[#526353] capitalize">
+                        • {assignedDriverCity}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Driver Vehicle Details (if driver registered with own vehicle) */}
+              {driverProfile?.hasVehicle && driverProfile?.vehicle && (
+                <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-lime-500/15 border border-lime-500/30 text-[#2b3e02] flex items-center justify-center shrink-0">
+                      <Car size={13} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-[#526353]">Driver Registered Vehicle</p>
+                      <p className="font-bold text-[#142216] truncate">
+                        {driverProfile.vehicle.vehicleType || 'Vehicle'}
+                      </p>
+                    </div>
+                  </div>
+                  {driverProfile.vehicle.vehicleNumber && (
+                    <span className="text-[11px] font-mono font-bold px-2 py-1 rounded-lg bg-[#15220f] text-[#daf83c] shrink-0">
+                      {driverProfile.vehicle.vehicleNumber}
                     </span>
                   )}
                 </div>
-              </div>
-            </div>
-
-            {/* Direct Contact Button */}
-            <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 flex items-center justify-center">
-                  <Phone size={13} />
-                </div>
-                <div>
-                  <p className="text-[10px] text-[#526353]">Driver Mobile Number</p>
-                  <p className="text-xs font-bold text-[#142216]">{booking.driverPhone || 'Number available'}</p>
-                </div>
-              </div>
-
-              {booking.driverPhone && (
-                <a
-                  href={`tel:${booking.driverPhone}`}
-                  className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
-                >
-                  <Phone size={12} />
-                  <span>Call Driver</span>
-                </a>
               )}
+
+              {/* Direct Contact Button */}
+              <div className="p-2.5 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 flex items-center justify-center">
+                    <Phone size={13} />
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[#526353]">Driver Mobile Number</p>
+                    <p className="text-xs font-bold text-[#142216]">
+                      {assignedDriverPhone || 'Contact unavailable'}
+                    </p>
+                  </div>
+                </div>
+
+                {assignedDriverPhone && (
+                  <a
+                    href={`tel:${assignedDriverPhone}`}
+                    className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
+                  >
+                    <Phone size={12} />
+                    <span>Call Driver</span>
+                  </a>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {/* Total Driver Pay & Fare Summary Card */}
         {(() => {
