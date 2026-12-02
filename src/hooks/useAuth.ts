@@ -25,14 +25,18 @@ export function useAuthInit() {
 
         // Always sync with live Supabase database records if configured
         if (isSupabaseConfigured && mockUser?.id) {
+          const isDriverRole = parsed.userDoc?.role === 'driver'
           Promise.all([
             fetchSupabaseUser(mockUser.id),
-            fetchSupabaseDriver(mockUser.id),
+            isDriverRole ? fetchSupabaseDriver(mockUser.id) : Promise.resolve(null),
           ])
-            .then(([uDoc, dDoc]) => {
+            .then(async ([uDoc, dDoc]) => {
               if (uDoc) {
                 setUserDoc(uDoc)
                 parsed.userDoc = uDoc
+                if (uDoc.role === 'driver' && !dDoc) {
+                  dDoc = await fetchSupabaseDriver(mockUser.id)
+                }
               }
               if (dDoc) {
                 setDriverDoc(dDoc)
@@ -81,10 +85,7 @@ export function useAuthInit() {
         setUser(appUser)
 
         try {
-          const [uDoc, dDoc] = await Promise.all([
-            fetchSupabaseUser(sbUser.id),
-            fetchSupabaseDriver(sbUser.id),
-          ])
+          const uDoc = await fetchSupabaseUser(sbUser.id)
           if (!uDoc) {
             // While on /otp, OTPPage handles creating/validating the userDoc atomically
             if (typeof window !== 'undefined' && window.location.pathname === '/otp') {
@@ -96,6 +97,7 @@ export function useAuthInit() {
             setDriverDoc(null)
             return
           }
+          const dDoc = uDoc.role === 'driver' ? await fetchSupabaseDriver(sbUser.id) : null
           setUserDoc(uDoc)
           setDriverDoc(dDoc)
         } catch (err) {
@@ -113,6 +115,7 @@ export function useAuthInit() {
 
   // Realtime profile subscriptions for active user
   const user = useAuthStore((s) => s.user)
+  const userRole = useAuthStore((s) => s.userDoc?.role)
 
   useEffect(() => {
     if (!user?.id || !isSupabaseConfigured) return
@@ -133,17 +136,20 @@ export function useAuthInit() {
       syncLocalSession({ userDoc: doc })
     })
 
-    const unsubDriver = subscribeToSupabaseDriver(user.id, async () => {
-      const d = await fetchSupabaseDriver(user.id)
-      setDriverDoc(d)
-      syncLocalSession({ driverDoc: d })
-    })
+    const unsubDriver =
+      userRole === 'driver'
+        ? subscribeToSupabaseDriver(user.id, async () => {
+            const d = await fetchSupabaseDriver(user.id)
+            setDriverDoc(d)
+            syncLocalSession({ driverDoc: d })
+          })
+        : () => {}
 
     return () => {
       unsubUser()
       unsubDriver()
     }
-  }, [user?.id, setUserDoc, setDriverDoc])
+  }, [user?.id, userRole, setUserDoc, setDriverDoc])
 }
 
 export function useAuth() {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import * as maplibregl from 'maplibre-gl'
+import { ensureMapLibreReady } from '@/lib/initMapLibre'
 import { Route, Maximize2, RotateCcw, MapPin, Compass } from 'lucide-react'
 import { LocationPoint } from '@/types'
 import {
@@ -202,6 +203,7 @@ export function TripRouteMap({
   // Initialize MapLibre Map (Stage 0)
   useEffect(() => {
     if (!mapContainerRef.current) return
+    ensureMapLibreReady()
 
     // Decide initial center based on available selections
     let initialCenter: [number, number] = [INDIA_COUNTRY_CENTER.lng, INDIA_COUNTRY_CENTER.lat]

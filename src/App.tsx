@@ -112,7 +112,7 @@ function AppRoutes() {
   const { user, userDoc, driverDoc, loading } = useAuth()
 
   if (loading) {
-    return <SplashScreen isReady={false} minDurationMs={3000} />
+    return <RouteFallback />
   }
 
   // Not logged in or profile not yet registered
@@ -209,7 +209,14 @@ function AppRoutes() {
 export default function App() {
   useAuthInit()
   const { user, userDoc, loading } = useAuth()
-  const [splashActive, setSplashActive] = useState(true)
+  const [splashActive, setSplashActive] = useState(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      return sessionStorage.getItem('actdrive_booted') !== '1'
+    } catch {
+      return false
+    }
+  })
 
   useEffect(() => {
     const unsub = setupForegroundNotifications()
@@ -234,9 +241,16 @@ export default function App() {
     <BrowserRouter>
       {splashActive && (
         <SplashScreen
-          minDurationMs={3000}
+          minDurationMs={600}
           isReady={!loading}
-          onFinish={() => setSplashActive(false)}
+          onFinish={() => {
+            try {
+              sessionStorage.setItem('actdrive_booted', '1')
+            } catch {
+              // ignore
+            }
+            setSplashActive(false)
+          }}
         />
       )}
       <AppErrorBoundary>

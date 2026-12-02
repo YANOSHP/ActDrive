@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import * as maplibregl from 'maplibre-gl'
+import { ensureMapLibreReady } from '@/lib/initMapLibre'
 import { Navigation, Compass, Sparkles, ExternalLink, MapPin } from 'lucide-react'
 import { LocationPoint, TripType } from '@/types'
 import { MAP_TILE_URL, MAP_TILE_URLS, MAP_TILE_ATTRIBUTION, DEFAULT_MAP_CENTER } from '@/config/maps'
@@ -134,6 +135,7 @@ export function DriverTripMap({
   // Initialize MapLibre
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
+    ensureMapLibreReady()
 
     const initialLng = hasValidDriver
       ? driverLng!
