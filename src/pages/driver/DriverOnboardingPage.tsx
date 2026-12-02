@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import {
   useDriverProfile,
@@ -68,6 +68,8 @@ const VEHICLE_CLASSES = [
 export default function DriverOnboardingPage() {
   const { user, userDoc } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const isEditMode = searchParams.get('edit') === '1'
   const { driver, loading: profileLoading } = useDriverProfile(user?.uid)
   const { documents, loading: docsLoading } = useDriverDocuments(user?.uid)
 
@@ -158,12 +160,10 @@ export default function DriverOnboardingPage() {
     }
 
     if (driver) {
-      // If already submitted, under review, or approved, redirect away from onboarding
-      if (
-        driver.status === 'submitted' ||
-        driver.status === 'under_review' ||
-        (driver.status === 'approved' && driver.approved)
-      ) {
+      const isAlreadyApproved = driver.status === 'approved' && driver.approved
+      const isSubmittedOrReview = driver.status === 'submitted' || driver.status === 'under_review'
+      // Redirect approved drivers always; redirect submitted/under_review only when not explicitly editing
+      if (isAlreadyApproved || (isSubmittedOrReview && !isEditMode)) {
         if (localDraftKey) localStorage.removeItem(localDraftKey)
         navigate('/pending', { replace: true })
         return
@@ -198,7 +198,7 @@ export default function DriverOnboardingPage() {
     }
 
     setDraftHydrated(true)
-  }, [driver, profileLoading, draftHydrated, localDraftKey, navigate])
+  }, [driver, profileLoading, draftHydrated, localDraftKey, navigate, isEditMode])
 
   // Autosave draft helper (persists to both localStorage and Supabase)
   const handleAutosave = async (nextStep?: number) => {

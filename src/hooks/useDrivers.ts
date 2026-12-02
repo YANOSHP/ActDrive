@@ -213,7 +213,7 @@ export async function submitDriverApplication(uid: string, overallData?: Partial
     })
 
     const current = useAuthStore.getState().driverDoc
-    useAuthStore.getState().setDriverDoc({
+    const updatedDriverDoc = {
       ...(current || {}),
       ...(overallData || {}),
       uid,
@@ -221,7 +221,21 @@ export async function submitDriverApplication(uid: string, overallData?: Partial
       approved: false,
       online: false,
       rejectionReason: null,
-    } as DriverDoc)
+    } as DriverDoc
+    useAuthStore.getState().setDriverDoc(updatedDriverDoc)
+
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('actdrive_mock_session')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          parsed.driverDoc = updatedDriverDoc
+          localStorage.setItem('actdrive_mock_session', JSON.stringify(parsed))
+        }
+      } catch {
+        // ignore
+      }
+    }
 
     await notifyAdminsOfDriverSubmission(uid, overallData?.personal?.fullName || 'New Driver')
     return

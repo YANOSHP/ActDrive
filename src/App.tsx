@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Component, ErrorInfo, lazy, ReactNode, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthInit, useAuth } from '@/hooks/useAuth'
 import { T } from '@/constants/text'
 import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
 import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
+import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
+import DriverPendingPage from '@/pages/driver/DriverPendingPage'
 
 // Auth pages
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'))
@@ -19,9 +21,7 @@ const CreateBookingPage = lazy(() => import('@/pages/owner/CreateBookingPage'))
 const OwnerMyBookingsPage = lazy(() => import('@/pages/owner/OwnerMyBookingsPage'))
 const OwnerBookingDetailPage = lazy(() => import('@/pages/owner/OwnerBookingDetailPage'))
 
-// Driver pages
-const DriverOnboardingPage = lazy(() => import('@/pages/driver/DriverOnboardingPage'))
-const DriverPendingPage = lazy(() => import('@/pages/driver/DriverPendingPage'))
+// Driver pages (OpenBookingsPage & others lazy-loaded; Onboarding & Pending eager for instant transition)
 const OpenBookingsPage = lazy(() => import('@/pages/driver/OpenBookingsPage'))
 const DriverMyBookingsPage = lazy(() => import('@/pages/driver/DriverMyBookingsPage'))
 const DriverBookingDetailPage = lazy(() => import('@/pages/driver/DriverBookingDetailPage'))
@@ -42,6 +42,45 @@ const RatesAndTermsPage = lazy(() => import('@/pages/shared/RatesAndTermsPage'))
 const PrivacyPolicyPage = lazy(() => import('@/pages/shared/PrivacyPolicyPage'))
 const TermsOfServicePage = lazy(() => import('@/pages/shared/TermsOfServicePage'))
 const SupportPage = lazy(() => import('@/pages/shared/SupportPage'))
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props)
+    this.state = { hasError: false, message: '' }
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected application error' }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('AppErrorBoundary caught:', error, info)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-svh flex items-center justify-center px-4">
+          <div className="glass p-6 w-full max-w-sm text-center space-y-3">
+            <h2 className="text-lg font-bold text-[#142216]">Something went wrong</h2>
+            <p className="text-xs text-[#526353] break-words">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-brand"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 function RouteFallback() {
   return (
@@ -113,11 +152,12 @@ function AppRoutes() {
   if (userDoc.role === 'driver') {
     const isDriverApproved = Boolean(driverDoc?.approved && driverDoc?.status === 'approved')
 
-    // If onboarding not completed or draft — restrict strictly to onboarding
+    // If onboarding not completed or draft — restrict strictly to onboarding (and allow /pending during submit transition)
     if (!driverDoc || driverDoc.status === 'draft') {
       return (
         <Routes>
           <Route path="/onboarding" element={<DriverOnboardingPage />} />
+          <Route path="/pending" element={<DriverPendingPage />} />
           {publicInfoRoutes}
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </Routes>
@@ -199,9 +239,11 @@ export default function App() {
           onFinish={() => setSplashActive(false)}
         />
       )}
-      <Suspense fallback={<RouteFallback />}>
-        <AppRoutes />
-      </Suspense>
+      <AppErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <AppRoutes />
+        </Suspense>
+      </AppErrorBoundary>
       <InstallPrompt />
     </BrowserRouter>
   )

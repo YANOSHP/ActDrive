@@ -1678,7 +1678,12 @@ export async function saveSupabaseDriver(uid: string, data: Partial<DriverDoc>):
     updated_at: new Date().toISOString(),
   }
 
-  if (data.status !== undefined) row.status = data.status
+  if (data.status !== undefined) {
+    row.status = data.status
+    if (data.status === 'submitted') {
+      row.submitted_at = new Date().toISOString()
+    }
+  }
   if (data.approved !== undefined) row.approved = data.approved
   if (data.online !== undefined) row.online = data.online
   if (data.rating !== undefined) row.rating = data.rating
