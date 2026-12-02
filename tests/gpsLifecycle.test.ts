@@ -1,7 +1,12 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { haversineDistanceM, formatDistance, getProximityMessage } from '../src/lib/haversine.ts'
-import { formatDuration, formatRouteDistance } from '../src/lib/routing.ts'
+import {
+  formatDuration,
+  formatRouteDistance,
+  estimateRealisticDurationSeconds,
+  estimateFallbackDurationSeconds,
+} from '../src/lib/routing.ts'
 import type { Booking } from '../src/types/index.ts'
 
 describe('GPS Lifecycle & MapLibre Integration Tests', () => {
@@ -65,6 +70,48 @@ describe('GPS Lifecycle & MapLibre Integration Tests', () => {
       assert.equal(formatDuration(4500), '1 hr 15 min')
       assert.equal(formatRouteDistance(500), '500 m')
       assert.equal(formatRouteDistance(3200), '3.2 km')
+    })
+
+    it('Calibrates OSRM free-flow duration to realistic Google Maps-like driving times', () => {
+      // Midday IST (12:00 IST = 06:30 UTC)
+      const midday = new Date('2026-12-02T06:30:00Z')
+      // 9.4 km city trip that OSRM optimistically estimates at ~12 min (710s)
+      const cityDuration = estimateRealisticDurationSeconds(
+        {
+          distance: 9400,
+          duration: 710,
+          legs: [
+            {
+              steps: [
+                {
+                  distance: 9400,
+                  duration: 710,
+                  name: 'Avinashi Road',
+                  maneuver: { type: 'turn' },
+                  intersections: new Array(60).fill({}),
+                },
+              ],
+            },
+          ],
+        },
+        midday,
+      )
+      // Realistic city driving (20-32 min)
+      assert.ok(cityDuration >= 1200 && cityDuration <= 2000, `Expected 20-33 min, got ${cityDuration}s`)
+
+      // Upstream traffic-aware duration is preserved directly
+      const trafficAware = estimateRealisticDurationSeconds({
+        distance: 9400,
+        duration: 710,
+        duration_in_traffic: 1560,
+      })
+      assert.equal(trafficAware, 1560)
+
+      // Offline fallback duration scales sensibly for both short & highway distances
+      const fallbackCity = estimateFallbackDurationSeconds(8, midday)
+      const fallbackHighway = estimateFallbackDurationSeconds(140, midday)
+      assert.ok(fallbackCity >= 1200 && fallbackCity <= 2400)
+      assert.ok(fallbackHighway >= 9000 && fallbackHighway <= 13500)
     })
   })
 

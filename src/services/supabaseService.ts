@@ -14,6 +14,7 @@ import {
   AdminAuditLog,
   TripExtension,
   UserDoc,
+  UserRole,
   DriverDocumentItem,
   UserSettings,
   CarType,
@@ -1835,6 +1836,65 @@ export async function deleteSupabaseStorageFile(path: string, bucket = 'document
 }
 
 // ─── Supabase Auth Helpers ───────────────────────────────────────────────────
+
+export interface PhoneRegistrationCheck {
+  exists: boolean
+  role?: UserRole
+  driverStatus?: string | null
+  driverApproved?: boolean | null
+}
+
+/**
+ * Checks whether a mobile number is already registered in public.users
+ * (and returns role + driver approval status without exposing PII).
+ */
+export async function checkPhoneRegistration(phone: string): Promise<PhoneRegistrationCheck> {
+  if (!isSupabaseConfigured) return { exists: false }
+
+  const { data, error } = await supabase.rpc('check_phone_registration', {
+    p_phone: phone,
+  })
+
+  if (!error && data && typeof data === 'object') {
+    return {
+      exists: Boolean(data.exists),
+      role: data.role as UserRole | undefined,
+      driverStatus: data.driverStatus ?? null,
+      driverApproved: data.driverApproved ?? null,
+    }
+  }
+
+  // Fallback query if RPC is not yet deployed in Supabase
+  const digits = phone.replace(/\D/g, '').slice(-10)
+  const { data: userRow } = await supabase
+    .from('users')
+    .select('id, role')
+    .or(`phone.eq.${phone},phone.ilike.%${digits}`)
+    .limit(1)
+    .maybeSingle()
+
+  if (!userRow) return { exists: false }
+
+  if (userRow.role === 'driver') {
+    const { data: driverRow } = await supabase
+      .from('drivers')
+      .select('status, approved')
+      .eq('id', userRow.id)
+      .maybeSingle()
+
+    return {
+      exists: true,
+      role: 'driver',
+      driverStatus: driverRow?.status ?? 'draft',
+      driverApproved: Boolean(driverRow?.approved),
+    }
+  }
+
+  return {
+    exists: true,
+    role: userRow.role as UserRole,
+  }
+}
 
 export async function signInWithSupabasePhone(phone: string): Promise<{ error: any }> {
   if (!isSupabaseConfigured) return { error: null }

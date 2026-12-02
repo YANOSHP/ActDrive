@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import {
   fetchSupabaseUserSettings,
   saveSupabaseUserSettings,
@@ -995,12 +995,12 @@ export default function SettingsPage() {
         <div className="glass !p-4 text-center text-xs text-[#526353] space-y-1">
           <p className="font-bold text-[#142216]">ActDrive v2.1.0</p>
           <p className="text-[11px]">Your Driver, Your Car.</p>
-          <div className="flex items-center justify-center gap-3 pt-2 text-[11px] text-[#2b3e02] font-semibold">
-            <a href="#" className="hover:underline">Terms of Service</a>
+          <div className="flex items-center justify-center gap-3 pt-2 text-[11px] text-[#2b3e02] font-semibold flex-wrap">
+            <Link to="/terms" className="hover:underline">Terms of Service</Link>
             <span>•</span>
-            <a href="#" className="hover:underline">Privacy Policy</a>
+            <Link to="/privacy" className="hover:underline">Privacy Policy</Link>
             <span>•</span>
-            <a href="#" className="hover:underline">Customer Support</a>
+            <Link to="/support" className="hover:underline">Customer Support</Link>
           </div>
         </div>
 

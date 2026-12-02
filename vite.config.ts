@@ -11,7 +11,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'icons/*.png'],
+      includeAssets: ['favicon.ico', 'icons/*.png', 'images/actdrive-logo.jpg'],
       manifest: {
         name: 'ActDrive — Book Your Driver',
         short_name: 'ActDrive',
@@ -23,8 +23,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          { src: '/images/actdrive-logo.jpg', sizes: '192x192', type: 'image/jpeg' },
+          { src: '/images/actdrive-logo.jpg', sizes: '512x512', type: 'image/jpeg', purpose: 'any maskable' },
         ],
       },
       workbox: {

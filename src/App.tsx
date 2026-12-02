@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthInit, useAuth } from '@/hooks/useAuth'
 import { T } from '@/constants/text'
@@ -7,36 +7,62 @@ import { SplashScreen } from '@/components/common/SplashScreen'
 import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
 
 // Auth pages
-import LoginPage from '@/pages/auth/LoginPage'
-import OTPPage from '@/pages/auth/OTPPage'
-import RoleSelectPage from '@/pages/auth/RoleSelectPage'
+const LoginPage = lazy(() => import('@/pages/auth/LoginPage'))
+const RegisterOwnerPage = lazy(() => import('@/pages/auth/RegisterOwnerPage'))
+const RegisterDriverPage = lazy(() => import('@/pages/auth/RegisterDriverPage'))
+const SignInPage = lazy(() => import('@/pages/auth/SignInPage'))
+const OTPPage = lazy(() => import('@/pages/auth/OTPPage'))
+const RoleSelectPage = lazy(() => import('@/pages/auth/RoleSelectPage'))
 
 // Owner pages
-import TripTypePage from '@/pages/owner/TripTypePage'
-import CreateBookingPage from '@/pages/owner/CreateBookingPage'
-import OwnerMyBookingsPage from '@/pages/owner/OwnerMyBookingsPage'
-import OwnerBookingDetailPage from '@/pages/owner/OwnerBookingDetailPage'
+const TripTypePage = lazy(() => import('@/pages/owner/TripTypePage'))
+const CreateBookingPage = lazy(() => import('@/pages/owner/CreateBookingPage'))
+const OwnerMyBookingsPage = lazy(() => import('@/pages/owner/OwnerMyBookingsPage'))
+const OwnerBookingDetailPage = lazy(() => import('@/pages/owner/OwnerBookingDetailPage'))
 
 // Driver pages
-import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
-import DriverPendingPage from '@/pages/driver/DriverPendingPage'
-import OpenBookingsPage from '@/pages/driver/OpenBookingsPage'
-import DriverMyBookingsPage from '@/pages/driver/DriverMyBookingsPage'
-import DriverBookingDetailPage from '@/pages/driver/DriverBookingDetailPage'
-import EarningsPage from '@/pages/driver/EarningsPage'
+const DriverOnboardingPage = lazy(() => import('@/pages/driver/DriverOnboardingPage'))
+const DriverPendingPage = lazy(() => import('@/pages/driver/DriverPendingPage'))
+const OpenBookingsPage = lazy(() => import('@/pages/driver/OpenBookingsPage'))
+const DriverMyBookingsPage = lazy(() => import('@/pages/driver/DriverMyBookingsPage'))
+const DriverBookingDetailPage = lazy(() => import('@/pages/driver/DriverBookingDetailPage'))
+const EarningsPage = lazy(() => import('@/pages/driver/EarningsPage'))
 
 // Admin pages
-import AdminDashboardPage from '@/pages/admin/AdminDashboardPage'
-import PendingDriversPage from '@/pages/admin/PendingDriversPage'
-import AdminDriverDetailPage from '@/pages/admin/AdminDriverDetailPage'
-import AllBookingsPage from '@/pages/admin/AllBookingsPage'
-import FeesAndTaxesPage from '@/pages/admin/FeesAndTaxesPage'
-import EscalatedCancellationsPage from '@/pages/admin/EscalatedCancellationsPage'
+const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboardPage'))
+const PendingDriversPage = lazy(() => import('@/pages/admin/PendingDriversPage'))
+const AdminDriverDetailPage = lazy(() => import('@/pages/admin/AdminDriverDetailPage'))
+const AllBookingsPage = lazy(() => import('@/pages/admin/AllBookingsPage'))
+const FeesAndTaxesPage = lazy(() => import('@/pages/admin/FeesAndTaxesPage'))
+const EscalatedCancellationsPage = lazy(() => import('@/pages/admin/EscalatedCancellationsPage'))
 
 // Shared pages
-import ProfilePage from '@/pages/shared/ProfilePage'
-import SettingsPage from '@/pages/shared/SettingsPage'
-import RatesAndTermsPage from '@/pages/shared/RatesAndTermsPage'
+const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'))
+const SettingsPage = lazy(() => import('@/pages/shared/SettingsPage'))
+const RatesAndTermsPage = lazy(() => import('@/pages/shared/RatesAndTermsPage'))
+const PrivacyPolicyPage = lazy(() => import('@/pages/shared/PrivacyPolicyPage'))
+const TermsOfServicePage = lazy(() => import('@/pages/shared/TermsOfServicePage'))
+const SupportPage = lazy(() => import('@/pages/shared/SupportPage'))
+
+function RouteFallback() {
+  return (
+    <div className="min-h-svh flex items-center justify-center">
+      <div className="w-8 h-8 rounded-full border-2 border-[#15220f]/25 border-t-[#15220f] animate-spin" />
+    </div>
+  )
+}
+
+const sharedRoutes = (
+  <>
+    <Route path="/profile" element={<ProfilePage />} />
+    <Route path="/settings" element={<SettingsPage />} />
+    <Route path="/rates" element={<RatesAndTermsPage />} />
+    <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+    <Route path="/privacy" element={<PrivacyPolicyPage />} />
+    <Route path="/terms" element={<TermsOfServicePage />} />
+    <Route path="/support" element={<SupportPage />} />
+  </>
+)
 
 function AppRoutes() {
   const { user, userDoc, driverDoc, loading } = useAuth()
@@ -50,7 +76,13 @@ function AppRoutes() {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register/owner" element={<RegisterOwnerPage />} />
+        <Route path="/register/driver" element={<RegisterDriverPage />} />
+        <Route path="/signin" element={<SignInPage />} />
         <Route path="/otp" element={<OTPPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/support" element={<SupportPage />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     )
@@ -61,6 +93,9 @@ function AppRoutes() {
     return (
       <Routes>
         <Route path="/role" element={<RoleSelectPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/support" element={<SupportPage />} />
         <Route path="*" element={<Navigate to="/role" replace />} />
       </Routes>
     )
@@ -76,10 +111,7 @@ function AppRoutes() {
         <Route path="/admin/bookings" element={<AllBookingsPage />} />
         <Route path="/admin/fees" element={<FeesAndTaxesPage />} />
         <Route path="/admin/cancellations" element={<EscalatedCancellationsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/rates" element={<RatesAndTermsPage />} />
-        <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+        {sharedRoutes}
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     )
@@ -92,10 +124,7 @@ function AppRoutes() {
       return (
         <Routes>
           <Route path="/onboarding" element={<DriverOnboardingPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/rates" element={<RatesAndTermsPage />} />
-          <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+          {sharedRoutes}
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </Routes>
       )
@@ -107,10 +136,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/pending" element={<DriverPendingPage />} />
           <Route path="/onboarding" element={<DriverOnboardingPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/rates" element={<RatesAndTermsPage />} />
-          <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+          {sharedRoutes}
           <Route path="*" element={<Navigate to="/pending" replace />} />
         </Routes>
       )
@@ -123,10 +149,7 @@ function AppRoutes() {
         <Route path="/my-rides" element={<DriverMyBookingsPage />} />
         <Route path="/ride/:id" element={<DriverBookingDetailPage />} />
         <Route path="/earnings" element={<EarningsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/rates" element={<RatesAndTermsPage />} />
-        <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+        {sharedRoutes}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     )
@@ -143,10 +166,7 @@ function AppRoutes() {
       <Route path="/bookings" element={<OwnerMyBookingsPage />} />
       <Route path="/my-bookings" element={<Navigate to="/bookings" replace />} />
       <Route path="/booking/:id" element={<OwnerBookingDetailPage />} />
-      <Route path="/profile" element={<ProfilePage />} />
-      <Route path="/settings" element={<SettingsPage />} />
-      <Route path="/rates" element={<RatesAndTermsPage />} />
-      <Route path="/rates-and-terms" element={<RatesAndTermsPage />} />
+      {sharedRoutes}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
@@ -185,7 +205,9 @@ export default function App() {
           onFinish={() => setSplashActive(false)}
         />
       )}
-      <AppRoutes />
+      <Suspense fallback={<RouteFallback />}>
+        <AppRoutes />
+      </Suspense>
       <InstallPrompt />
     </BrowserRouter>
   )

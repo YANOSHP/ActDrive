@@ -8,7 +8,13 @@ import {
   MAP_TILE_ATTRIBUTION,
   NOMINATIM_URL,
 } from '@/config/maps'
-import { fetchRoute, formatDuration, formatRouteDistance, RouteResult } from '@/lib/routing'
+import {
+  fetchRoute,
+  formatDuration,
+  formatRouteDistance,
+  estimateFallbackDurationSeconds,
+  RouteResult,
+} from '@/lib/routing'
 import { haversineDistanceKm } from '@/lib/haversine'
 import {
   INDIA_COUNTRY_CENTER,
@@ -513,7 +519,7 @@ export function TripRouteMap({
   const displayDuration = routeInfo
     ? formatDuration(routeInfo.durationS)
     : fallbackKm !== null
-      ? `~${Math.round(fallbackKm * 2)} min`
+      ? `~${formatDuration(estimateFallbackDurationSeconds(fallbackKm))}`
       : null
 
   // Contextual helper status label

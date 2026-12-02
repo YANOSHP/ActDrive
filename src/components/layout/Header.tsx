@@ -12,6 +12,7 @@ import {
   Settings,
   FileText,
   Bell,
+  HelpCircle,
 } from 'lucide-react'
 
 interface HeaderProps {
@@ -182,6 +183,18 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
                   >
                     <Settings size={14} className="text-[#84cc16]" />
                     <span>Settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      navigate('/support')
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#142216] hover:bg-white/80 rounded-xl transition-colors"
+                  >
+                    <HelpCircle size={14} className="text-[#84cc16]" />
+                    <span>Help &amp; Support</span>
                   </button>
                 </div>
 

@@ -1,20 +1,18 @@
-import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isSupabaseConfigured } from '@/config/supabase'
 import {
-  signInWithSupabasePhone,
   fetchSupabaseUser,
   fetchSupabaseDriver,
 } from '@/services/supabaseService'
 import { useAuthStore } from '@/store/authStore'
 import { T } from '@/constants/text'
 import {
-  Phone,
   ArrowRight,
   ShieldCheck,
   Car,
-  Sparkles,
   Zap,
+  UserCheck,
+  LogIn,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { UserRole, UserDoc, DriverDoc } from '@/types'
@@ -30,7 +28,6 @@ const DEMO_ACCOUNTS = [
     phone: '+919876543210',
     name: 'Alex Sharma',
     icon: '👤',
-    subtitle: 'Primary Owner',
     targetRoute: '/',
   },
   {
@@ -40,7 +37,6 @@ const DEMO_ACCOUNTS = [
     phone: '+919876543213',
     name: 'Priya Sundaram',
     icon: '👤',
-    subtitle: 'Demo Owner 2',
     targetRoute: '/',
   },
   {
@@ -50,7 +46,6 @@ const DEMO_ACCOUNTS = [
     phone: '+919876543211',
     name: 'Rajesh Verma',
     icon: '🚗',
-    subtitle: 'Primary Driver',
     targetRoute: '/',
   },
   {
@@ -60,7 +55,6 @@ const DEMO_ACCOUNTS = [
     phone: '+919876543214',
     name: 'Karthik Raja',
     icon: '🚗',
-    subtitle: 'Demo Driver 2',
     targetRoute: '/',
   },
   {
@@ -70,28 +64,14 @@ const DEMO_ACCOUNTS = [
     phone: '+919876543212',
     name: 'Sarah Kapoor',
     icon: '🛡️',
-    subtitle: 'Verification desk',
     targetRoute: '/admin',
   },
 ]
 
 export default function LoginPage() {
-  const [selectedRole, setSelectedRole] = useState<'owner' | 'driver'>('owner')
-  const [phoneDigits, setPhoneDigits] = useState('')
-  const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
 
-  // Validate 10-digit Indian phone number starting with 6, 7, 8, or 9
-  const isValidPhone = /^[6-9]\d{9}$/.test(phoneDigits.trim())
-
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/\D/g, '') // only digits
-    if (raw.length <= 10) {
-      setPhoneDigits(raw)
-    }
-  }
-
-  // 1-Click Instant Role Login for Testing
+  // 1-Click Instant Role Login for Testing (DEV / explicit demo mode only)
   const handleQuickLogin = async (acc: (typeof DEMO_ACCOUNTS)[0]) => {
     const roleUid = acc.uid || ('demo-' + acc.role + '-uid')
     const appUser: any = {
@@ -123,24 +103,38 @@ export default function LoginPage() {
         uid: roleUid,
         name: acc.name,
         phone: acc.phone,
-        email: `${acc.role}@actdrive.com`,
         role: acc.role,
-        roles: acc.role === 'admin' ? ['admin', 'owner'] : [acc.role],
-        city: 'Coimbatore',
-        createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
+        roles: [acc.role],
+        city: 'coimbatore',
+        createdAt: {
+          toDate: () => new Date(),
+          toMillis: () => Date.now(),
+          seconds: Math.floor(Date.now() / 1000),
+          nanoseconds: 0,
+        },
       }
     }
 
-    if (acc.role === 'driver' && !realDriverDoc) {
+    if (!realDriverDoc && acc.role === 'driver') {
       realDriverDoc = {
         uid: roleUid,
         status: 'approved',
         approved: true,
         online: true,
-        rating: 5.0,
-        totalRides: 0,
-        licenceNumber: 'TN3820220012345',
-        dpdpConsentGiven: true,
+        rating: 4.9,
+        totalRides: 14,
+        personal: {
+          fullName: acc.name,
+          dob: '1990-01-01',
+          city: 'coimbatore',
+          state: 'Tamil Nadu',
+          pincode: '641018',
+          address: 'Race Course Road, Coimbatore',
+          emergencyName: 'Ramesh Verma',
+          emergencyPhone: '+919876500000',
+        },
+        createdAt: realUserDoc.createdAt,
+        updatedAt: realUserDoc.createdAt,
       }
     }
 
@@ -163,52 +157,8 @@ export default function LoginPage() {
     navigate(acc.targetRoute)
   }
 
-  const handleSendOTP = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    if (!isValidPhone) {
-      toast.error('Please enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.')
-      return
-    }
-
-    const fullPhoneNumber = `+91${phoneDigits.trim()}`
-    setLoading(true)
-
-    try {
-      if (isSupabaseConfigured) {
-        const { error } = await signInWithSupabasePhone(fullPhoneNumber)
-        if (error) {
-          if (!isDemoLoginEnabled) {
-            throw error
-          }
-          console.warn('Supabase SMS OTP notice:', error.message)
-          toast.success(`OTP requested for ${fullPhoneNumber}. (Enter code on next screen)`)
-        } else {
-          toast.success(`OTP sent successfully to ${fullPhoneNumber}`)
-        }
-      } else {
-        if (!isDemoLoginEnabled) {
-          throw new Error('Authentication service is not configured.')
-        }
-        toast.success(`Demo mode: Proceeding with ${fullPhoneNumber}`)
-      }
-
-      navigate('/otp', {
-        state: {
-          phone: fullPhoneNumber,
-          role: selectedRole,
-        },
-      })
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to send OTP'
-      toast.error(msg)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   return (
-    <div className="min-h-svh flex flex-col items-center justify-center px-4 py-8 relative overflow-hidden">
+    <div className="min-h-svh flex flex-col items-center justify-center px-4 pt-8 pb-24 relative overflow-hidden">
       {/* Background Ambience */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-emerald-200/40 blur-3xl" />
@@ -237,183 +187,115 @@ export default function LoginPage() {
 
         {/* 1-CLICK QUICK DEMO ACCOUNTS (DEV / EXPLICIT DEMO MODE ONLY) */}
         {isDemoLoginEnabled && (
-        <div className="glass !p-3.5 mb-4 shadow-xl border-white/95">
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <div className="flex items-center gap-1.5">
-              <Zap size={14} className="text-[#84cc16]" fill="#84cc16" />
-              <span className="text-xs font-bold text-[#142216] uppercase tracking-wider">
-                Quick Demo Login (1-Click)
+          <div className="glass !p-3.5 mb-4 shadow-xl border-white/95">
+            <div className="flex items-center justify-between mb-2.5 px-1">
+              <div className="flex items-center gap-1.5">
+                <Zap size={14} className="text-[#84cc16]" fill="#84cc16" />
+                <span className="text-xs font-bold text-[#142216] uppercase tracking-wider">
+                  Quick Demo Login (1-Click)
+                </span>
+              </div>
+              <span className="text-[10px] text-[#2b3e02] font-bold px-2 py-0.5 rounded-full bg-[#daf83c]">
+                Instant Access
               </span>
             </div>
-            <span className="text-[10px] text-[#2b3e02] font-bold px-2 py-0.5 rounded-full bg-[#daf83c]">
-              Instant Access
-            </span>
-          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.uid || acc.role}
-                id={`btn-demo-${acc.uid || acc.role}`}
-                type="button"
-                onClick={() => handleQuickLogin(acc)}
-                className="flex flex-col items-center justify-center p-2.5 rounded-2xl border border-white/90 bg-white/80 hover:bg-white text-center transition-all hover:scale-[1.03] active:scale-95 shadow-xs cursor-pointer group"
-                style={{
-                  backdropFilter: 'blur(10px)',
-                }}
-              >
-                <span className="text-2xl mb-1 group-hover:scale-110 transition-transform">
-                  {acc.icon}
-                </span>
-                <span className="text-xs font-bold text-[#142216] leading-tight truncate w-full">
-                  {acc.title}
-                </span>
-                <span className="text-[10px] text-[#526353] mt-0.5 truncate w-full">
-                  {acc.name.split(' ')[0]}
-                </span>
-              </button>
-            ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.uid || acc.role}
+                  id={`btn-demo-${acc.uid || acc.role}`}
+                  type="button"
+                  onClick={() => handleQuickLogin(acc)}
+                  className="flex flex-col items-center justify-center p-2.5 rounded-2xl border border-white/90 bg-white/80 hover:bg-white text-center transition-all hover:scale-[1.03] active:scale-95 shadow-xs cursor-pointer group"
+                  style={{ backdropFilter: 'blur(10px)' }}
+                >
+                  <span className="text-2xl mb-1 group-hover:scale-110 transition-transform">
+                    {acc.icon}
+                  </span>
+                  <span className="text-xs font-bold text-[#142216] leading-tight truncate w-full">
+                    {acc.title}
+                  </span>
+                  <span className="text-[10px] text-[#526353] mt-0.5 truncate w-full">
+                    {acc.name.split(' ')[0]}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
         )}
 
-        {/* Regular Phone OTP Login Card */}
-        <div className="glass p-5 shadow-2xl">
-          <div className="flex items-center justify-between mb-3 px-1">
-            <span className="text-[11px] font-bold text-[#526353] uppercase tracking-wider">
-              {isDemoLoginEnabled ? 'Or Sign In with Phone & OTP' : 'Sign In with Phone & OTP'}
-            </span>
+        {/* Initial Application Screen: Two Separate Registration Flows + Sign In */}
+        <div className="glass p-5 shadow-2xl space-y-3.5">
+          <div className="px-1">
+            <h2 className="text-lg font-bold text-[#142216] leading-tight">
+              Get Started with ActDrive
+            </h2>
+            <p className="text-xs text-[#526353] mt-0.5">
+              Choose how you would like to register
+            </p>
           </div>
 
-          {/* Role Selection Tabs */}
-          <div className="mb-4">
-            <div
-              className="grid grid-cols-2 p-1 rounded-2xl border border-white/80"
-              style={{
-                background: 'rgba(255, 255, 255, 0.6)',
-                backdropFilter: 'blur(10px)',
-              }}
-            >
-              {/* Option 1: Owner */}
-              <button
-                type="button"
-                id="role-tab-owner"
-                onClick={() => setSelectedRole('owner')}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'owner'
-                  ? 'bg-white text-[#15220f] shadow-md border border-white'
-                  : 'text-[#526353] hover:text-[#15220f]'
-                  }`}
-                style={
-                  selectedRole === 'owner'
-                    ? {
-                      background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
-                      color: '#15220f',
-                    }
-                    : {}
-                }
-              >
-                <Car size={15} />
-                <span>Car Owner</span>
-              </button>
-
-              {/* Option 2: Driver */}
-              <button
-                type="button"
-                id="role-tab-driver"
-                onClick={() => setSelectedRole('driver')}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedRole === 'driver'
-                  ? 'bg-white text-[#15220f] shadow-md border border-white'
-                  : 'text-[#526353] hover:text-[#15220f]'
-                  }`}
-                style={
-                  selectedRole === 'driver'
-                    ? {
-                      background: 'linear-gradient(135deg, #daf83c 0%, #c4ee1e 100%)',
-                      color: '#15220f',
-                    }
-                    : {}
-                }
-              >
-                <span className="text-sm">👨‍✈️</span>
-                <span>Driver</span>
-              </button>
+          {/* Option 1: Register as an Owner */}
+          <button
+            id="btn-register-owner"
+            type="button"
+            onClick={() => navigate('/register/owner')}
+            className="w-full text-left p-4 rounded-3xl border border-white/95 bg-white/80 hover:bg-white transition-all shadow-sm hover:shadow-md flex items-center gap-3.5 cursor-pointer group"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#daf83c] to-[#bde51b] flex items-center justify-center shrink-0 border border-white shadow-xs text-[#15220f]">
+              <Car size={22} />
             </div>
-          </div>
-
-          {/* Login Form */}
-          <form onSubmit={handleSendOTP} id="form-login">
-            <div className="mb-4">
-              <label htmlFor="phone-input" className="input-label ml-1">
-                Mobile Number
-              </label>
-
-              <div className="liquid-capsule-input">
-                {/* Fixed Country Code Prefix */}
-                <div className="flex items-center gap-1 px-3 py-1 bg-white/70 rounded-full border border-white/90 text-xs font-bold text-[#142216] select-none">
-                  <span>🇮🇳</span>
-                  <span>+91</span>
-                </div>
-
-                <input
-                  id="phone-input"
-                  type="tel"
-                  inputMode="numeric"
-                  placeholder="98765 43210"
-                  value={phoneDigits}
-                  onChange={handlePhoneChange}
-                  className="liquid-inner-input font-mono tracking-wider font-semibold"
-                  autoComplete="tel-national"
-                  required
-                  maxLength={10}
-                />
-
-                <div className="liquid-icon-bubble">
-                  <Phone size={17} />
-                </div>
-              </div>
-
-              {/* Helper note */}
-              <div className="flex items-center justify-between mt-1 px-1">
-                <span className="text-[10px] text-[#6e806f]">
-                  {phoneDigits.length === 0
-                    ? 'Enter 10-digit mobile number'
-                    : phoneDigits.length < 10
-                      ? `${10 - phoneDigits.length} more digits`
-                      : isValidPhone
-                        ? '✓ Ready to send OTP'
-                        : 'Must start with 6-9'}
-                </span>
-                <span className="text-[10px] font-mono font-bold text-[#2b3e02]">
-                  {phoneDigits.length}/10
-                </span>
-              </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-sm text-[#142216]">Register as an Owner</p>
+              <p className="text-[11px] text-[#526353] mt-0.5 leading-snug">
+                Quick mobile &amp; OTP sign-up to book verified drivers for your car
+              </p>
             </div>
+            <ArrowRight
+              size={18}
+              className="text-[#526353] group-hover:translate-x-0.5 transition-transform shrink-0"
+            />
+          </button>
 
-            {/* Send OTP Button */}
+          {/* Option 2: Register as a Driver */}
+          <button
+            id="btn-register-driver"
+            type="button"
+            onClick={() => navigate('/register/driver')}
+            className="w-full text-left p-4 rounded-3xl border border-white/95 bg-white/80 hover:bg-white transition-all shadow-sm hover:shadow-md flex items-center gap-3.5 cursor-pointer group"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 flex items-center justify-center shrink-0 border border-white shadow-xs text-emerald-900">
+              <UserCheck size={22} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-sm text-[#142216]">Register as a Driver</p>
+              <p className="text-[11px] text-[#526353] mt-0.5 leading-snug">
+                Submit personal info, driving licence, vehicle &amp; documents for approval
+              </p>
+            </div>
+            <ArrowRight
+              size={18}
+              className="text-[#526353] group-hover:translate-x-0.5 transition-transform shrink-0"
+            />
+          </button>
+
+          {/* Existing Users Sign In */}
+          <div className="pt-2 border-t border-white/60">
             <button
-              type="submit"
-              id="btn-send-otp"
-              className="btn-brand mb-2.5 !py-3"
-              disabled={loading || !isValidPhone}
+              id="btn-go-signin"
+              type="button"
+              onClick={() => navigate('/signin')}
+              className="btn-liquid-glass !py-3 text-xs font-bold"
             >
-              {loading ? (
-                <div className="flex items-center justify-center gap-2">
-                  <div className="w-5 h-5 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
-                  <span>Sending SMS OTP...</span>
-                </div>
-              ) : (
-                <>
-                  <span>Send OTP via SMS</span>
-                  <ArrowRight size={18} />
-                </>
-              )}
+              <LogIn size={15} />
+              <span>Already Registered? Sign In with Mobile &amp; OTP</span>
             </button>
-          </form>
+          </div>
 
-          {/* Privacy & DPDP Act compliance note */}
-          <div className="pt-2.5 border-t border-white/60 flex items-start gap-1.5 text-[10px] text-[#6e806f] leading-tight">
-            <ShieldCheck size={13} className="text-[#84cc16] shrink-0 mt-0.5" />
-            <p>Data protected under Digital Personal Data Protection Act, 2023.</p>
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#526353] pt-1">
+            <ShieldCheck size={14} className="text-[#84cc16] shrink-0" />
+            <span>Data protected under Digital Personal Data Protection Act, 2023.</span>
           </div>
         </div>
       </div>

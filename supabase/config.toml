@@ -1,0 +1,14 @@
+# Supabase CLI configuration for ActDrive Edge Functions
+
+[functions.dispatch-notifications]
+verify_jwt = true
+
+[functions.monitor-trip-delays]
+verify_jwt = true
+
+[functions.send-push]
+verify_jwt = true
+
+# Twilio posts delivery status callbacks and STOP replies without a Supabase JWT
+[functions.twilio-webhook]
+verify_jwt = false

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Download, X } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -7,6 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function InstallPrompt() {
+  const { userDoc } = useAuth()
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showPrompt, setShowPrompt] = useState(false)
   const [isIOS, setIsIOS] = useState(false)
@@ -58,8 +60,16 @@ export function InstallPrompt() {
 
   if (!showPrompt) return null
 
+  const hasBottomNav = Boolean(userDoc)
+
   return (
-    <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-40 max-w-md mx-auto">
+    <div
+      className={`fixed left-4 right-4 z-40 max-w-md mx-auto ${
+        hasBottomNav
+          ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]'
+          : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
+      }`}
+    >
       <div className="glass !p-3.5 shadow-2xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="liquid-icon-bubble !w-9 !h-9 shrink-0">

@@ -8,7 +8,13 @@ import {
   saveSupabaseUser,
   updateSupabaseUserProfile,
   fetchSupabaseDriver,
+  signOutSupabase,
 } from '@/services/supabaseService'
+import {
+  AuthFlowMode,
+  resolveAuthenticatedDestination,
+  resolveDemoUidForPhone,
+} from '@/lib/authFlow'
 import { useAuthStore, AuthUser } from '@/store/authStore'
 import { T } from '@/constants/text'
 import toast from 'react-hot-toast'
@@ -17,10 +23,10 @@ import { UserRole, UserDoc } from '@/types'
 
 export default function OTPPage() {
   const { state } = useLocation() as {
-    state: { phone: string; role?: 'owner' | 'driver' } | null
+    state: { phone: string; mode?: AuthFlowMode; role?: 'owner' | 'driver' } | null
   }
   const navigate = useNavigate()
-  const { setUser, setUserDoc, setDriverDoc } = useAuthStore()
+  const { setUser, setUserDoc, setDriverDoc, reset } = useAuthStore()
   const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [loading, setLoading] = useState(false)
   const [resending, setResending] = useState(false)
@@ -31,7 +37,10 @@ export default function OTPPage() {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
 
   const phone = state?.phone || ''
-  const selectedRole: UserRole = state?.role || 'owner'
+  const authMode: AuthFlowMode =
+    state?.mode || (state?.role === 'driver' ? 'register_driver' : 'register_owner')
+  const selectedRole: UserRole =
+    authMode === 'register_driver' ? 'driver' : state?.role || 'owner'
 
   useEffect(() => {
     if (!phone) {
@@ -87,15 +96,7 @@ export default function OTPPage() {
       const isDemoLoginEnabled =
         import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
 
-      const cleanPhone = phone.replace(/\D/g, '')
-      let knownDemoUid: string | null = null
-      if (isDemoLoginEnabled) {
-        if (cleanPhone.endsWith('9876543210')) knownDemoUid = 'demo-owner-uid'
-        else if (cleanPhone.endsWith('9876543211')) knownDemoUid = 'demo-driver-uid'
-        else if (cleanPhone.endsWith('9876543212')) knownDemoUid = 'demo-admin-uid'
-        else if (cleanPhone.endsWith('9876543213')) knownDemoUid = 'demo-owner-2-uid'
-        else if (cleanPhone.endsWith('9876543214')) knownDemoUid = 'demo-driver-2-uid'
-      }
+      const knownDemoUid = isDemoLoginEnabled ? resolveDemoUidForPhone(phone) : null
 
       if (isSupabaseConfigured) {
         const { data, error } = await verifySupabasePhoneOtp(phone, code)
@@ -106,7 +107,6 @@ export default function OTPPage() {
             throw error
           }
           console.warn('Supabase OTP verification message:', error.message)
-          // Allow code in dev/demo if needed
           uid = 'user-' + phone.slice(-6)
         } else if (data?.user) {
           uid = data.user.id
@@ -132,15 +132,24 @@ export default function OTPPage() {
         phone: userPhone,
         phoneNumber: userPhone,
       }
-      setUser(appUser)
 
-      // 1. Fetch or create user record in Supabase users table
+      // 1. Fetch existing user record in Supabase users table
       let existingUserDoc: UserDoc | null = null
       if (isSupabaseConfigured) {
         existingUserDoc = await fetchSupabaseUser(uid)
       }
 
-      let userName = ''
+      // Enforce Login vs Registration rules:
+      // - Unregistered users cannot sign in via /signin (unless demo mode)
+      if (authMode === 'login' && !existingUserDoc && isSupabaseConfigured && !knownDemoUid) {
+        await signOutSupabase()
+        reset()
+        toast.error('This mobile number is not registered. Please register as an Owner or Driver first.')
+        navigate('/login', { replace: true })
+        return
+      }
+
+      let activeUserDoc: UserDoc
       if (!existingUserDoc) {
         const newDoc: UserDoc = {
           uid,
@@ -149,68 +158,64 @@ export default function OTPPage() {
           role: selectedRole,
           roles: [selectedRole],
           city: '',
-          createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
+          createdAt: {
+            toDate: () => new Date(),
+            toMillis: () => Date.now(),
+            seconds: Math.floor(Date.now() / 1000),
+            nanoseconds: 0,
+          },
         }
         if (isSupabaseConfigured) {
           await saveSupabaseUser(newDoc)
         }
-        setUserDoc(newDoc)
+        activeUserDoc = newDoc
       } else {
-        userName = existingUserDoc.name || ''
-        const existingRoles: UserRole[] = Array.isArray(existingUserDoc.roles)
-          ? existingUserDoc.roles
-          : [existingUserDoc.role]
-
-        if (!existingRoles.includes(selectedRole)) {
-          existingRoles.push(selectedRole)
+        // Keep existing role intact — never overwrite or duplicate roles
+        activeUserDoc = existingUserDoc
+        if (authMode === 'register_owner' || authMode === 'register_driver') {
+          toast.success('This number is already registered. Signing you into your existing account.')
         }
-
-        const updated = {
-          ...existingUserDoc,
-          role: selectedRole,
-          roles: existingRoles,
-        }
-        if (isSupabaseConfigured) {
-          await updateSupabaseUserProfile(uid, { role: selectedRole, roles: existingRoles })
-        }
-        setUserDoc(updated)
       }
 
-      // Update local storage session
+      const driverDoc =
+        activeUserDoc.role === 'driver' && isSupabaseConfigured
+          ? await fetchSupabaseDriver(uid)
+          : null
+
+      setUser(appUser)
+      setUserDoc(activeUserDoc)
+      setDriverDoc(driverDoc)
+
       localStorage.setItem(
         'actdrive_mock_session',
         JSON.stringify({
           user: appUser,
-          userDoc: existingUserDoc || { uid, role: selectedRole, phone },
+          userDoc: activeUserDoc,
+          driverDoc,
         })
       )
 
-      // 2. Route according to role requirements:
-      if (selectedRole === 'owner') {
-        if (!userName.trim()) {
-          setOwnerNamePrompt(true)
-          setLoading(false)
-          return
-        }
-        toast.success('Logged in successfully!')
-        navigate('/', { replace: true })
-      } else if (selectedRole === 'driver') {
-        const driverDoc = isSupabaseConfigured ? await fetchSupabaseDriver(uid) : null
-        setDriverDoc(driverDoc)
+      // 2. Route automatically based on verified role & driver approval status
+      const dest = resolveAuthenticatedDestination(activeUserDoc, driverDoc)
+      if (dest.role === 'owner' && dest.needsOwnerName) {
+        setOwnerNamePrompt(true)
+        setLoading(false)
+        return
+      }
 
-        if (!driverDoc || driverDoc.status === 'draft') {
-          toast.success('Welcome! Please complete your driver verification.')
-          navigate('/onboarding', { replace: true })
-        } else if (driverDoc.approved) {
-          toast.success('Welcome back, Driver!')
-          navigate('/', { replace: true })
+      if (dest.role === 'driver') {
+        if (dest.route === '/onboarding') {
+          toast.success('Please complete your driver verification details & documents.')
+        } else if (dest.route === '/pending') {
+          toast.success('Your driver application is awaiting verification approval.')
         } else {
-          toast.success('Checking application status...')
-          navigate('/pending', { replace: true })
+          toast.success('Welcome back, Driver!')
         }
       } else {
-        navigate('/', { replace: true })
+        toast.success('Logged in successfully!')
       }
+
+      navigate(dest.route, { replace: true })
     } catch (err: unknown) {
       console.error('Verify OTP Error:', err)
       toast.error('Verification failed. Please try again.')
@@ -259,7 +264,7 @@ export default function OTPPage() {
   }
 
   return (
-    <div className="min-h-svh flex flex-col items-center justify-center px-4 py-8 relative overflow-hidden">
+    <div className="min-h-svh flex flex-col items-center justify-center px-4 pt-8 pb-24 relative overflow-hidden">
       {/* Background Ambience */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-emerald-200/40 blur-3xl" />
@@ -328,7 +333,11 @@ export default function OTPPage() {
                 Verify Mobile
               </h2>
               <span className="badge badge-open text-[10px] uppercase tracking-wide">
-                {selectedRole === 'owner' ? 'Car Owner' : 'Driver'}
+                {authMode === 'login'
+                  ? 'Sign In'
+                  : authMode === 'register_driver'
+                    ? 'Driver Sign Up'
+                    : 'Owner Sign Up'}
               </span>
             </div>
 
