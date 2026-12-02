@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { fetchSupabaseUser } from '@/services/supabaseService'
+import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import {
   useDriverProfile,
@@ -40,12 +40,20 @@ export default function AdminDriverDetailPage() {
   const [overallRejectReason, setOverallRejectReason] = useState('')
   const [processing, setProcessing] = useState(false)
 
-  // Fetch user account info
+  // Fetch & subscribe to user account info
   useEffect(() => {
     if (!uid) return
+    let active = true
     fetchSupabaseUser(uid).then((res) => {
-      if (res) setDriverUser(res)
+      if (active && res) setDriverUser(res)
     })
+    const unsub = subscribeToSupabaseUser(uid, (res) => {
+      if (active && res) setDriverUser(res)
+    })
+    return () => {
+      active = false
+      unsub()
+    }
   }, [uid])
 
   const adminInfo = {

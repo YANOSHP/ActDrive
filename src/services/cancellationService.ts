@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
+import { createResilientRealtimeSubscription } from '@/lib/realtime'
 import { CancelRequest, Booking } from '@/types'
 import { mapDbRowToBooking } from '@/services/supabaseService'
 import { getRemainingHours } from '@/lib/timeUtils'
@@ -619,24 +620,12 @@ export async function triggerEscalateStaleRequests(): Promise<number> {
 export function subscribeToCancelRequests(
   onChange: (payload: any) => void
 ): () => void {
-  const channelName = `cancel-requests-channel-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-  const channel = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'cancel_requests',
-      },
-      (payload) => {
-        onChange(payload)
-      }
-    )
-    .subscribe()
-
-  return () => {
-    supabase.removeChannel(channel)
-  }
+  return createResilientRealtimeSubscription({
+    channelPrefix: 'cancel-requests-channel',
+    tables: [{ table: 'cancel_requests', event: '*' }],
+    debounceMs: 0,
+    onEvent: (payload) => onChange(payload),
+    onReconnect: () => onChange({ eventType: 'RECONNECT' }),
+  })
 }
 

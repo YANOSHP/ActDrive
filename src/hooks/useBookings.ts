@@ -263,10 +263,17 @@ export function useDriverBookings(driverId: string | undefined) {
       }
 
       load()
-      const unsub = subscribeToSupabaseBookings(load, { key: 'driver_id', value: driverId })
+      const unsub = subscribeToSupabaseBookings(load, undefined, (payload) => {
+        const newDriverId = (payload.new as any)?.driver_id
+        const oldDriverId = (payload.old as any)?.driver_id
+        return newDriverId === driverId || oldDriverId === driverId
+      })
+      const handleCustom = () => load()
+      window.addEventListener('actdrive:bookings-changed', handleCustom)
       return () => {
         active = false
         unsub()
+        window.removeEventListener('actdrive:bookings-changed', handleCustom)
       }
     }
 

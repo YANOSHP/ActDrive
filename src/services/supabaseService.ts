@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
+import { createResilientRealtimeSubscription } from '@/lib/realtime'
 import { getFallbackOtp, verifyOtpMatch } from '@/lib/bookingOtp'
 import { sortDriverBookings } from '@/lib/bookingSort'
 import { computeBookingPriority } from '@/lib/bookingPriority'
@@ -332,30 +333,22 @@ export async function fetchSupabaseOpenBookings(
 
 export function subscribeToSupabaseBookings(
   onChange: () => void,
-  filter?: { key: string; value: string }
+  filter?: { key: string; value: string },
+  shouldNotify?: (payload: any) => boolean
 ) {
-  const channelName = `bookings-channel-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-  const channel = supabase.channel(channelName)
-
-  const config: Record<string, any> = {
-    event: '*',
-    schema: 'public',
-    table: 'bookings',
-  }
-
-  if (filter) {
-    config.filter = `${filter.key}=eq.${filter.value}`
-  }
-
-  channel
-    .on('postgres_changes' as any, config, () => {
-      onChange()
-    })
-    .subscribe()
-
-  return () => {
-    supabase.removeChannel(channel)
-  }
+  return createResilientRealtimeSubscription({
+    channelPrefix: 'bookings-channel',
+    tables: [
+      {
+        table: 'bookings',
+        event: '*',
+        ...(filter ? { filter: `${filter.key}=eq.${filter.value}` } : {}),
+        ...(shouldNotify ? { shouldNotify } : {}),
+      },
+    ],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
 }
 
 export async function fetchSupabaseOwnerBookings(ownerId: string): Promise<Booking[]> {
@@ -1414,25 +1407,12 @@ export async function fetchSupabaseConfig<T>(key: 'rates' | 'fees'): Promise<T |
 }
 
 export function subscribeToSupabaseConfig(key: 'rates' | 'fees', onChange: () => void) {
-  const channel = supabase
-    .channel(`config-${key}-${Date.now()}`)
-    .on(
-      'postgres_changes' as any,
-      {
-        event: '*',
-        schema: 'public',
-        table: 'config',
-        filter: `key=eq.${key}`,
-      },
-      () => {
-        onChange()
-      }
-    )
-    .subscribe()
-
-  return () => {
-    supabase.removeChannel(channel)
-  }
+  return createResilientRealtimeSubscription({
+    channelPrefix: `config-${key}`,
+    tables: [{ table: 'config', event: '*', filter: `key=eq.${key}` }],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
 }
 
 export async function updateSupabaseConfig(
@@ -1562,26 +1542,20 @@ export async function deleteSupabaseUser(uid: string): Promise<void> {
 }
 
 export function subscribeToSupabaseUser(uid: string, onChange: (user: UserDoc | null) => void) {
-  const channel = supabase
-    .channel(`user-${uid}-${Date.now()}`)
-    .on(
-      'postgres_changes' as any,
-      {
-        event: '*',
-        schema: 'public',
-        table: 'users',
-        filter: `id=eq.${uid}`,
-      },
-      async () => {
-        const u = await fetchSupabaseUser(uid)
-        onChange(u)
-      }
-    )
-    .subscribe()
-
-  return () => {
-    supabase.removeChannel(channel)
+  const refresh = async () => {
+    const u = await fetchSupabaseUser(uid)
+    onChange(u)
   }
+  return createResilientRealtimeSubscription({
+    channelPrefix: `user-${uid}`,
+    tables: [{ table: 'users', event: '*', filter: `id=eq.${uid}` }],
+    onEvent: () => {
+      void refresh()
+    },
+    onReconnect: () => {
+      void refresh()
+    },
+  })
 }
 
 export async function saveSupabaseUserSettings(uid: string, settings: UserSettings): Promise<void> {
@@ -1651,25 +1625,24 @@ export async function fetchSupabaseDriver(uid: string): Promise<DriverDoc | null
 }
 
 export function subscribeToSupabaseDriver(uid: string, onChange: () => void) {
-  const channel = supabase
-    .channel(`driver-${uid}-${Date.now()}`)
-    .on(
-      'postgres_changes' as any,
-      {
-        event: '*',
-        schema: 'public',
-        table: 'drivers',
-        filter: `id=eq.${uid}`,
-      },
-      () => {
-        onChange()
-      }
-    )
-    .subscribe()
+  return createResilientRealtimeSubscription({
+    channelPrefix: `driver-${uid}`,
+    tables: [{ table: 'drivers', event: '*', filter: `id=eq.${uid}` }],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
+}
 
-  return () => {
-    supabase.removeChannel(channel)
-  }
+export function subscribeToAllSupabaseDrivers(onChange: () => void) {
+  return createResilientRealtimeSubscription({
+    channelPrefix: 'all-drivers-admin',
+    tables: [
+      { table: 'drivers', event: '*' },
+      { table: 'users', event: '*' },
+    ],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
 }
 
 export async function saveSupabaseDriver(uid: string, data: Partial<DriverDoc>): Promise<void> {
@@ -1847,26 +1820,20 @@ export function subscribeToSupabaseDriverDocuments(
   uid: string,
   onChange: (docs: Record<string, DriverDocumentItem>) => void
 ) {
-  const channel = supabase
-    .channel(`driver-docs-${uid}-${Date.now()}`)
-    .on(
-      'postgres_changes' as any,
-      {
-        event: '*',
-        schema: 'public',
-        table: 'drivers',
-        filter: `id=eq.${uid}`,
-      },
-      async () => {
-        const docs = await fetchSupabaseDriverDocuments(uid)
-        onChange(docs)
-      }
-    )
-    .subscribe()
-
-  return () => {
-    supabase.removeChannel(channel)
+  const refresh = async () => {
+    const docs = await fetchSupabaseDriverDocuments(uid)
+    onChange(docs)
   }
+  return createResilientRealtimeSubscription({
+    channelPrefix: `driver-docs-${uid}`,
+    tables: [{ table: 'drivers', event: '*', filter: `id=eq.${uid}` }],
+    onEvent: () => {
+      void refresh()
+    },
+    onReconnect: () => {
+      void refresh()
+    },
+  })
 }
 
 // ─── Supabase Storage Service ────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/config/supabase'
+import { createResilientRealtimeSubscription } from '@/lib/realtime'
 import { DriverLocation } from '@/types'
 
 export function useDriverLocation(bookingId?: string | null, driverId?: string | null) {
@@ -48,45 +49,46 @@ export function useDriverLocation(bookingId?: string | null, driverId?: string |
 
     fetchInitial()
 
-    // Realtime subscription
-    const channelName = `driver-loc-${bookingId || driverId}-${Date.now()}`
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        'postgres_changes',
+    // Resilient realtime subscription
+    const unsub = createResilientRealtimeSubscription({
+      channelPrefix: `driver-loc-${bookingId || driverId}`,
+      tables: [
         {
-          event: '*',
-          schema: 'public',
           table: 'driver_locations',
+          event: '*',
           ...(bookingId ? { filter: `booking_id=eq.${bookingId}` } : {}),
         },
-        (payload) => {
-          if (!isMounted) return
-          if (payload.eventType === 'DELETE') {
-            setDriverLocation(null)
-            return
-          }
-          const row = payload.new as any
-          if (row && row.lat && row.lng) {
-            setDriverLocation({
-              driverId: row.driver_id,
-              bookingId: row.booking_id,
-              lat: Number(row.lat),
-              lng: Number(row.lng),
-              accuracy: row.accuracy ? Number(row.accuracy) : null,
-              heading: row.heading ? Number(row.heading) : null,
-              speed: row.speed ? Number(row.speed) : null,
-              timestamp: row.timestamp,
-              updatedAt: row.updated_at,
-            })
-          }
+      ],
+      debounceMs: 0,
+      onEvent: (payload) => {
+        if (!isMounted || !payload) return
+        if (payload.eventType === 'DELETE') {
+          setDriverLocation(null)
+          return
         }
-      )
-      .subscribe()
+        const row = payload.new as any
+        if (row && row.lat && row.lng) {
+          setDriverLocation({
+            driverId: row.driver_id,
+            bookingId: row.booking_id,
+            lat: Number(row.lat),
+            lng: Number(row.lng),
+            accuracy: row.accuracy ? Number(row.accuracy) : null,
+            heading: row.heading ? Number(row.heading) : null,
+            speed: row.speed ? Number(row.speed) : null,
+            timestamp: row.timestamp,
+            updatedAt: row.updated_at,
+          })
+        }
+      },
+      onReconnect: () => {
+        if (isMounted) void fetchInitial()
+      },
+    })
 
     return () => {
       isMounted = false
-      supabase.removeChannel(channel)
+      unsub()
     }
   }, [bookingId, driverId])
 

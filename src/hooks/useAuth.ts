@@ -117,13 +117,26 @@ export function useAuthInit() {
   useEffect(() => {
     if (!user?.id || !isSupabaseConfigured) return
 
+    const syncLocalSession = (patch: { userDoc?: any; driverDoc?: any }) => {
+      try {
+        const raw = localStorage.getItem('actdrive_mock_session')
+        if (!raw) return
+        const parsed = JSON.parse(raw)
+        localStorage.setItem('actdrive_mock_session', JSON.stringify({ ...parsed, ...patch }))
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     const unsubUser = subscribeToSupabaseUser(user.id, (doc) => {
       setUserDoc(doc)
+      syncLocalSession({ userDoc: doc })
     })
 
     const unsubDriver = subscribeToSupabaseDriver(user.id, async () => {
       const d = await fetchSupabaseDriver(user.id)
       setDriverDoc(d)
+      syncLocalSession({ driverDoc: d })
     })
 
     return () => {

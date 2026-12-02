@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from '@/config/supabase'
 import {
   fetchSupabaseDriver,
   subscribeToSupabaseDriver,
+  subscribeToAllSupabaseDrivers,
   saveSupabaseDriver,
   fetchAllSupabaseDrivers,
   saveSupabaseDriverDocument,
@@ -309,19 +310,25 @@ export function useAllDrivers(statusFilter = 'all', searchTerm = '') {
   useEffect(() => {
     if (isSupabaseConfigured) {
       let active = true
-      fetchAllSupabaseDrivers(statusFilter, searchTerm)
-        .then((res) => {
-          if (active) {
-            setDrivers(res)
-            setLoading(false)
-          }
-        })
-        .catch((err) => {
-          console.warn('Supabase fetchAllDrivers error:', err)
-          if (active) setLoading(false)
-        })
+      const load = () => {
+        fetchAllSupabaseDrivers(statusFilter, searchTerm)
+          .then((res) => {
+            if (active) {
+              setDrivers(res)
+              setLoading(false)
+            }
+          })
+          .catch((err) => {
+            console.warn('Supabase fetchAllDrivers error:', err)
+            if (active) setLoading(false)
+          })
+      }
+
+      load()
+      const unsub = subscribeToAllSupabaseDrivers(load)
       return () => {
         active = false
+        unsub()
       }
     }
 
