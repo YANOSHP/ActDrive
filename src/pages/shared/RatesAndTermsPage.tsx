@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { useAuth } from '@/hooks/useAuth'
 import { useRates } from '@/hooks/useRates'
 import { T } from '@/constants/text'
 import {
@@ -19,7 +20,9 @@ import {
 
 export default function RatesAndTermsPage() {
   const navigate = useNavigate()
+  const { userDoc } = useAuth()
   const { rates, loading } = useRates()
+  const isOwner = userDoc?.role === 'owner'
 
   const overtimeDisplay =
     rates.overtimeRatePerHour && rates.overtimeRatePerHour > 0
@@ -30,7 +33,7 @@ export default function RatesAndTermsPage() {
     <div className="page">
       <Header title={T.ratesAndTermsTitle} showBack showLogout />
 
-      <div className="page-content px-4 py-3 space-y-4">
+      <div className="page-content px-4 py-3 pb-24 space-y-4">
         {/* Hero Title Card */}
         <div className="glass !p-4 relative overflow-hidden">
           <div className="flex items-start gap-3">
@@ -278,18 +281,20 @@ export default function RatesAndTermsPage() {
           </div>
         </div>
 
-        {/* Action Button: Book Now */}
-        <div className="pt-2 pb-20">
-          <button
-            type="button"
-            id="btn-book-from-rates"
-            onClick={() => navigate('/book')}
-            className="btn-brand"
-          >
-            <span>Proceed to Book a Driver</span>
-            <ArrowRight size={18} />
-          </button>
-        </div>
+        {/* Action Button: Book Now (Owners only) */}
+        {isOwner && (
+          <div className="pt-2">
+            <button
+              type="button"
+              id="btn-book-from-rates"
+              onClick={() => navigate('/book')}
+              className="btn-brand"
+            >
+              <span>Proceed to Book a Driver</span>
+              <ArrowRight size={18} />
+            </button>
+          </div>
+        )}
       </div>
 
       <BottomNav />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isSupabaseConfigured } from '@/config/supabase'
 import {
   fetchSupabaseDriver,
@@ -24,6 +24,27 @@ let mockDriverDocs: Record<string, Record<string, DriverDocumentItem>> = {}
 export function useDriverProfile(uid?: string | null) {
   const [driver, setDriver] = useState<DriverDoc | null>(null)
   const [loading, setLoading] = useState(true)
+
+  const refetch = useCallback(async () => {
+    if (!uid) {
+      setDriver(null)
+      setLoading(false)
+      return
+    }
+    if (isSupabaseConfigured) {
+      try {
+        const d = await fetchSupabaseDriver(uid)
+        setDriver(d)
+      } catch (err) {
+        console.warn('Supabase fetch driver error:', err)
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+    setDriver(mockDrivers[uid] || null)
+    setLoading(false)
+  }, [uid])
 
   useEffect(() => {
     if (!uid) {
@@ -60,7 +81,7 @@ export function useDriverProfile(uid?: string | null) {
     setLoading(false)
   }, [uid])
 
-  return { driver, loading }
+  return { driver, loading, setDriver, refetch }
 }
 
 /**
@@ -358,16 +379,23 @@ export async function adminSetDriverStatus(
       status,
       approved: isApproved,
       rejectionReason: isApproved ? null : reason.trim(),
-    }).catch((e) => console.warn('Supabase adminSetDriverStatus warning:', e))
+    })
 
     // If approving, also mark all pending documents approved
     if (isApproved) {
       const docs = await fetchSupabaseDriverDocuments(driverUid)
-      for (const [key, item] of Object.entries(docs)) {
+      for (const [, item] of Object.entries(docs)) {
         if (item.status === 'pending') {
           await saveSupabaseDriverDocument(driverUid, { ...item, status: 'approved' })
         }
       }
+    }
+  } else if (mockDrivers[driverUid]) {
+    mockDrivers[driverUid] = {
+      ...mockDrivers[driverUid],
+      status,
+      approved: isApproved,
+      rejectionReason: isApproved ? null : reason.trim(),
     }
   }
 

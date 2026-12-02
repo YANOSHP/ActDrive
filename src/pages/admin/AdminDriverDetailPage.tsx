@@ -30,7 +30,7 @@ export default function AdminDriverDetailPage() {
   const { uid } = useParams<{ uid: string }>()
   const navigate = useNavigate()
   const { userDoc, user } = useAuth()
-  const { driver, loading: driverLoading } = useDriverProfile(uid)
+  const { driver, loading: driverLoading, setDriver, refetch } = useDriverProfile(uid)
   const { documents, loading: docsLoading } = useDriverDocuments(uid)
 
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
@@ -76,14 +76,26 @@ export default function AdminDriverDetailPage() {
     }
   }
 
+  const isAlreadyApproved = Boolean(driver?.approved && driver?.status === 'approved')
+
   // Overall status actions
   const handleApproveDriver = async () => {
-    if (!uid) return
+    if (!uid || isAlreadyApproved || processing) return
     setProcessing(true)
     try {
       await adminSetDriverStatus(uid, 'approved', '', adminInfo)
-      toast.success('Driver application approved successfully!')
-      navigate('/admin/drivers')
+      setDriver((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'approved',
+              approved: true,
+              rejectionReason: null,
+            }
+          : prev
+      )
+      await refetch()
+      toast.success('Driver approved & activated!')
     } catch (e: any) {
       toast.error(e.message || 'Failed to approve driver')
     } finally {
@@ -98,10 +110,21 @@ export default function AdminDriverDetailPage() {
     }
     setProcessing(true)
     try {
-      await adminSetDriverStatus(uid, 'rejected', overallRejectReason, adminInfo)
+      const trimmedReason = overallRejectReason.trim()
+      await adminSetDriverStatus(uid, 'rejected', trimmedReason, adminInfo)
+      setDriver((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'rejected',
+              approved: false,
+              rejectionReason: trimmedReason,
+            }
+          : prev
+      )
+      await refetch()
       toast.error('Driver application rejected.')
       setOverallRejectModal(false)
-      navigate('/admin/drivers')
     } catch (e: any) {
       toast.error(e.message || 'Failed to reject driver')
     } finally {
@@ -148,30 +171,60 @@ export default function AdminDriverDetailPage() {
               </p>
             </div>
 
-            <span
-              className={`badge text-xs uppercase tracking-wide ${
-                driver.status === 'approved'
-                  ? 'badge-completed'
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span
+                id="driver-status-badge"
+                className={`badge text-xs uppercase tracking-wide ${
+                  isAlreadyApproved
+                    ? 'badge-completed'
+                    : driver.status === 'rejected'
+                    ? 'bg-red-100 text-red-700 border border-red-300'
+                    : 'badge-open'
+                }`}
+              >
+                {isAlreadyApproved
+                  ? 'Approved & Active'
+                  : driver.status === 'submitted'
+                  ? 'Pending Approval'
+                  : driver.status === 'under_review'
+                  ? 'Under Review'
                   : driver.status === 'rejected'
-                  ? 'bg-red-100 text-red-700 border border-red-300'
-                  : 'badge-open'
-              }`}
-            >
-              {driver.status.replace('_', ' ')}
-            </span>
+                  ? 'Rejected'
+                  : 'Draft'}
+              </span>
+              {isAlreadyApproved && driver.online && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  ● Online Now
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Action Bar */}
           <div className="flex items-center gap-2 mt-4 pt-3 border-t border-white/60">
-            <button
-              type="button"
-              onClick={handleApproveDriver}
-              disabled={processing}
-              className="flex-1 py-2.5 px-3 rounded-2xl bg-[#84cc16] hover:bg-[#65a30d] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
-            >
-              <CheckCircle2 size={16} />
-              <span>Approve All & Activate</span>
-            </button>
+            {isAlreadyApproved ? (
+              <button
+                id="btn-approve-driver"
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm opacity-95 cursor-default"
+              >
+                <ShieldCheck size={16} />
+                <span>Approved & Active</span>
+              </button>
+            ) : (
+              <button
+                id="btn-approve-driver"
+                type="button"
+                onClick={handleApproveDriver}
+                disabled={processing}
+                className="flex-1 py-2.5 px-3 rounded-2xl bg-[#84cc16] hover:bg-[#65a30d] disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
+              >
+                <CheckCircle2 size={16} />
+                <span>{processing ? 'Approving...' : 'Approve All & Activate'}</span>
+              </button>
+            )}
 
             <button
               type="button"

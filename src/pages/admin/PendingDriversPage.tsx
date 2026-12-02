@@ -120,17 +120,32 @@ export default function PendingDriversPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <p className="text-[#142216] font-bold text-sm truncate">{name}</p>
-                        <span
-                          className={`badge text-[10px] uppercase font-bold shrink-0 ${
-                            driver.status === 'approved'
-                              ? 'badge-completed'
+                        <div className="flex items-center gap-1 shrink-0">
+                          {driver.approved && driver.status === 'approved' && driver.online && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              Online
+                            </span>
+                          )}
+                          <span
+                            className={`badge text-[10px] uppercase font-bold shrink-0 ${
+                              driver.approved && driver.status === 'approved'
+                                ? 'badge-completed'
+                                : driver.status === 'rejected'
+                                ? 'bg-red-100 text-red-700'
+                                : 'badge-open'
+                            }`}
+                          >
+                            {driver.approved && driver.status === 'approved'
+                              ? 'Approved & Active'
+                              : driver.status === 'submitted'
+                              ? 'Pending Approval'
+                              : driver.status === 'under_review'
+                              ? 'Under Review'
                               : driver.status === 'rejected'
-                              ? 'bg-red-100 text-red-700'
-                              : 'badge-open'
-                          }`}
-                        >
-                          {driver.status?.replace('_', ' ') || 'Draft'}
-                        </span>
+                              ? 'Rejected'
+                              : 'Draft'}
+                          </span>
+                        </div>
                       </div>
 
                       <p className="text-xs text-[#526353] flex items-center gap-1.5">
