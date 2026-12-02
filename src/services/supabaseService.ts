@@ -1700,7 +1700,10 @@ export async function saveSupabaseDriver(uid: string, data: Partial<DriverDoc>):
   if (data.payout !== undefined) row.payout = data.payout
   if (data.rejectionReason !== undefined) row.rejection_reason = data.rejectionReason
 
-  await supabase.from('drivers').upsert(row)
+  const { error } = await supabase.from('drivers').upsert(row)
+  if (error) {
+    throw error
+  }
 }
 
 export async function fetchAllSupabaseDrivers(
@@ -1773,7 +1776,6 @@ export async function saveSupabaseDriverDocument(
     .from('drivers')
     .upsert({
       id: uid,
-      user_id: uid,
       documents: docs,
       updated_at: new Date().toISOString(),
     })
