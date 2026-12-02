@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useAllBookings, adminAssignDriver } from '@/hooks/useBookings'
 import { useAllDrivers } from '@/hooks/useDrivers'
 import { useAuth } from '@/hooks/useAuth'
+import { adminForceCancelBooking } from '@/services/supabaseService'
+import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
 import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
@@ -43,7 +45,7 @@ const STATUS_FILTERS: (BookingStatus | 'all')[] = [
 ]
 
 export default function AllBookingsPage() {
-  const { user } = useAuth()
+  const { user, userDoc } = useAuth()
   const { bookings, loading } = useAllBookings()
   const { drivers: approvedDrivers } = useAllDrivers('approved')
   const [filter, setFilter] = useState<BookingStatus | 'all'>('all')
@@ -52,6 +54,9 @@ export default function AllBookingsPage() {
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
   const [assignDriverId, setAssignDriverId] = useState('')
   const [isAssigning, setIsAssigning] = useState(false)
+  const [forceCancelReason, setForceCancelReason] = useState('')
+  const [forceRefundAmount, setForceRefundAmount] = useState('0')
+  const [isForceCancelling, setIsForceCancelling] = useState(false)
 
   const handleAdminAssignDriver = async () => {
     if (!selectedBooking || !assignDriverId) return
@@ -62,7 +67,6 @@ export default function AllBookingsPage() {
         toast.success(`Driver successfully assigned to booking #${selectedBooking.id}!`)
         setSelectedBooking(null)
         setAssignDriverId('')
-        window.location.reload()
       } else {
         toast.error(res.error || 'Failed to assign driver')
       }
@@ -70,6 +74,32 @@ export default function AllBookingsPage() {
       toast.error(err.message || 'Error assigning driver')
     } finally {
       setIsAssigning(false)
+    }
+  }
+
+  const handleForceCancel = async () => {
+    if (!selectedBooking) return
+    setIsForceCancelling(true)
+    try {
+      const res = await adminForceCancelBooking({
+        bookingId: selectedBooking.id,
+        reason: forceCancelReason.trim() || 'Cancelled by Admin',
+        refundAmount: Number(forceRefundAmount || 0),
+        adminUid: user?.uid,
+        adminName: userDoc?.name || 'Admin',
+      })
+      if (!res.success) {
+        toast.error(res.error || 'Failed to force cancel booking')
+        return
+      }
+      toast.success(`Booking #${selectedBooking.id} force-cancelled by Admin.`)
+      setForceCancelReason('')
+      setForceRefundAmount('0')
+      setSelectedBooking(null)
+    } catch (err: any) {
+      toast.error(err?.message || 'Error cancelling booking')
+    } finally {
+      setIsForceCancelling(false)
     }
   }
 
@@ -649,6 +679,58 @@ export default function AllBookingsPage() {
                     <span>Customer Instructions:</span>
                   </span>
                   <p className="text-[#526353] italic">"{selectedBooking.notes}"</p>
+                </div>
+              )}
+
+              {/* Live Trip Tracking Map for Active Rides */}
+              {selectedBooking.driverId &&
+                ['booked', 'driver_arrived', 'start_pending', 'started', 'complete_pending'].includes(
+                  selectedBooking.status
+                ) &&
+                selectedBooking.pickup && (
+                  <div className="rounded-2xl overflow-hidden border border-white/80">
+                    <OwnerDriverMap
+                      bookingId={selectedBooking.id}
+                      driverId={selectedBooking.driverId}
+                      pickup={selectedBooking.pickup}
+                      drop={selectedBooking.drop}
+                      status={selectedBooking.status}
+                    />
+                  </div>
+                )}
+
+              {/* Admin Force Cancel & Refund Control */}
+              {!['completed', 'cancelled', 'expired'].includes(selectedBooking.status) && (
+                <div className="p-3.5 rounded-2xl bg-rose-50/80 border border-rose-200 space-y-2 text-xs">
+                  <p className="font-bold text-rose-900 flex items-center gap-1.5">
+                    <AlertTriangle size={13} />
+                    <span>Admin Force Cancel & Refund</span>
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={forceCancelReason}
+                      onChange={(e) => setForceCancelReason(e.target.value)}
+                      placeholder="Cancellation reason"
+                      className="p-2 rounded-xl border border-rose-200 bg-white text-xs outline-none"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={forceRefundAmount}
+                      onChange={(e) => setForceRefundAmount(e.target.value)}
+                      placeholder="Refund amount (₹)"
+                      className="p-2 rounded-xl border border-rose-200 bg-white text-xs outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isForceCancelling}
+                    onClick={handleForceCancel}
+                    className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-all cursor-pointer"
+                  >
+                    {isForceCancelling ? 'Cancelling...' : 'Force Cancel Booking'}
+                  </button>
                 </div>
               )}
 

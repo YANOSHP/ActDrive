@@ -6,7 +6,21 @@ import { useEscalatedCancelRequests } from '@/hooks/useCancelRequests'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
-import { Users, BookOpen, CheckCircle2, TrendingUp, ChevronRight, AlertCircle, Receipt, AlertTriangle } from 'lucide-react'
+import {
+  Users,
+  BookOpen,
+  CheckCircle2,
+  TrendingUp,
+  ChevronRight,
+  AlertCircle,
+  Receipt,
+  AlertTriangle,
+  Megaphone,
+  LifeBuoy,
+  BarChart3,
+  Tag,
+  UserCheck,
+} from 'lucide-react'
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate()
@@ -138,9 +152,44 @@ export default function AdminDashboardPage() {
             },
             {
               label: 'Fees & Taxes Settings',
-              count: 'Live GST & Charges',
+              count: 'Live GST, Charges & Collections',
               path: '/admin/fees',
               icon: <Receipt size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Car Owners Management',
+              count: 'Directory & Account Controls',
+              path: '/admin/owners',
+              icon: <UserCheck size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Rate Card & Pricing',
+              count: 'Local & Outstation Tariffs',
+              path: '/admin/rates',
+              icon: <Tag size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Broadcast Announcements',
+              count: 'Notify Drivers & Owners',
+              path: '/admin/announcements',
+              icon: <Megaphone size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Support & Complaints',
+              count: 'Tickets & Dispute Resolution',
+              path: '/admin/support',
+              icon: <LifeBuoy size={18} />,
+              urgent: false,
+            },
+            {
+              label: 'Analytics & Audit Logs',
+              count: 'Revenue Reports & Security Logs',
+              path: '/admin/analytics',
+              icon: <BarChart3 size={18} />,
               urgent: false,
             },
           ].map((item) => (

@@ -393,6 +393,26 @@ export interface UserDoc {
   lastLoginAt?: Timestamp
   dpdpConsentGiven?: boolean
   dpdpConsentTimestamp?: string
+  accountStatus?: 'active' | 'suspended'
+  suspendedReason?: string | null
+  suspendedAt?: string | null
+}
+
+export interface SupportTicket {
+  id: string
+  userId: string
+  userRole: UserRole
+  userName: string
+  userPhone: string
+  bookingId?: string
+  subject: string
+  message: string
+  status: 'open' | 'in_progress' | 'resolved'
+  adminResponse?: string
+  resolvedBy?: string
+  resolvedAt?: string
+  createdAt: string
+  updatedAt?: string
 }
 
 export interface DriverPersonalDetails {

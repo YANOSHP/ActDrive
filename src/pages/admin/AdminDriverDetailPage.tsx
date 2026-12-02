@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseService'
+import {
+  fetchSupabaseUser,
+  subscribeToSupabaseUser,
+  adminSetUserSuspension,
+  adminAdjustDriverWallet,
+} from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
+import { useDriverWallet } from '@/hooks/useDriverWallet'
 import {
   useDriverProfile,
   useDriverDocuments,
@@ -32,6 +38,7 @@ export default function AdminDriverDetailPage() {
   const { userDoc, user } = useAuth()
   const { driver, loading: driverLoading, setDriver, refetch } = useDriverProfile(uid)
   const { documents, loading: docsLoading } = useDriverDocuments(uid)
+  const { wallet, refresh: refreshWallet } = useDriverWallet(uid)
 
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
   const [rejectModalDoc, setRejectModalDoc] = useState<string | null>(null)
@@ -39,6 +46,12 @@ export default function AdminDriverDetailPage() {
   const [overallRejectModal, setOverallRejectModal] = useState(false)
   const [overallRejectReason, setOverallRejectReason] = useState('')
   const [processing, setProcessing] = useState(false)
+  const [suspendReason, setSuspendReason] = useState('')
+  const [showSuspendModal, setShowSuspendModal] = useState(false)
+  const [walletAction, setWalletAction] = useState<'credit' | 'debit' | 'waive_fees'>('credit')
+  const [walletAmount, setWalletAmount] = useState('')
+  const [walletReason, setWalletReason] = useState('')
+  const [adjustingWallet, setAdjustingWallet] = useState(false)
 
   // Fetch & subscribe to user account info
   useEffect(() => {
@@ -85,6 +98,57 @@ export default function AdminDriverDetailPage() {
   }
 
   const isAlreadyApproved = Boolean(driver?.approved && driver?.status === 'approved')
+  const isSuspended = driverUser?.accountStatus === 'suspended'
+
+  const handleToggleSuspension = async () => {
+    if (!uid) return
+    setProcessing(true)
+    try {
+      const res = await adminSetUserSuspension({
+        targetUid: uid,
+        suspended: !isSuspended,
+        reason: suspendReason.trim() || (isSuspended ? 'Reactivated by Admin' : 'Suspended by Admin'),
+        adminUid: adminInfo.uid,
+        adminName: adminInfo.nameOrEmail,
+      })
+      if (!res.success) {
+        toast.error(res.error || 'Failed to update suspension status')
+        return
+      }
+      toast.success(isSuspended ? 'Driver account reactivated!' : 'Driver account suspended!')
+      setShowSuspendModal(false)
+      setSuspendReason('')
+      await refetch()
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  const handleWalletAdjust = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!uid) return
+    setAdjustingWallet(true)
+    try {
+      const res = await adminAdjustDriverWallet({
+        driverId: uid,
+        amount: walletAction === 'waive_fees' ? 0 : Number(walletAmount || 0),
+        action: walletAction,
+        reason: walletReason.trim() || `Admin ${walletAction}`,
+        adminUid: adminInfo.uid,
+        adminName: adminInfo.nameOrEmail,
+      })
+      if (!res.success) {
+        toast.error(res.error || 'Failed to adjust driver wallet')
+        return
+      }
+      toast.success('Driver wallet updated!')
+      setWalletAmount('')
+      setWalletReason('')
+      await refreshWallet()
+    } finally {
+      setAdjustingWallet(false)
+    }
+  }
 
   // Overall status actions
   const handleApproveDriver = async () => {
@@ -243,8 +307,111 @@ export default function AdminDriverDetailPage() {
               <XCircle size={16} />
               <span>Reject</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSuspendModal(true)}
+              disabled={processing}
+              className={`py-2.5 px-3 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-all ${
+                isSuspended
+                  ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-100 hover:bg-amber-200 text-amber-800 border-amber-200'
+              }`}
+            >
+              <AlertTriangle size={15} />
+              <span>{isSuspended ? 'Reactivate' : 'Suspend'}</span>
+            </button>
           </div>
         </div>
+
+        {/* Admin Driver Wallet & Fee Adjustment Card */}
+        <div className="glass !p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-white/60 pb-2">
+            <h3 className="text-xs font-bold text-[#142216] uppercase tracking-wider flex items-center gap-1.5">
+              <DollarSign size={15} className="text-[#84cc16]" />
+              <span>Wallet & Platform Fees</span>
+            </h3>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <span className="text-emerald-700">Bal: ₹{wallet?.balance ?? 0}</span>
+              <span className="text-rose-600">Due: ₹{wallet?.outstandingFees ?? 0}</span>
+            </div>
+          </div>
+
+          <form onSubmit={handleWalletAdjust} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+            <select
+              value={walletAction}
+              onChange={(e) => setWalletAction(e.target.value as any)}
+              className="p-2 rounded-xl border border-white bg-white/80 font-bold text-xs outline-none"
+            >
+              <option value="credit">Credit (+₹)</option>
+              <option value="debit">Debit (-₹)</option>
+              <option value="waive_fees">Waive Pending Fees</option>
+            </select>
+            {walletAction !== 'waive_fees' && (
+              <input
+                type="number"
+                min={1}
+                required
+                placeholder="Amount (₹)"
+                value={walletAmount}
+                onChange={(e) => setWalletAmount(e.target.value)}
+                className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none"
+              />
+            )}
+            <input
+              type="text"
+              placeholder="Reason / Note"
+              value={walletReason}
+              onChange={(e) => setWalletReason(e.target.value)}
+              className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none sm:col-span-1"
+            />
+            <button
+              type="submit"
+              disabled={adjustingWallet}
+              className="btn-brand !py-2 !px-3 text-xs font-bold"
+            >
+              {adjustingWallet ? 'Applying...' : 'Apply'}
+            </button>
+          </form>
+        </div>
+
+        {/* Suspend / Reactivate Modal */}
+        {showSuspendModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <div className="glass !p-5 w-full max-w-sm shadow-2xl bg-white space-y-3">
+              <h4 className="text-sm font-bold text-[#142216]">
+                {isSuspended ? 'Reactivate Driver Account' : 'Suspend Driver Account'}
+              </h4>
+              <textarea
+                className="w-full p-3 rounded-2xl border border-slate-300 text-xs text-[#142216] outline-none resize-none min-h-[80px]"
+                placeholder={
+                  isSuspended ? 'Optional reactivation note...' : 'Reason for suspension...'
+                }
+                value={suspendReason}
+                onChange={(e) => setSuspendReason(e.target.value)}
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSuspendModal(false)}
+                  className="flex-1 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={processing}
+                  onClick={handleToggleSuspension}
+                  className={`flex-1 py-2 rounded-xl text-xs font-bold text-white ${
+                    isSuspended ? 'bg-emerald-600' : 'bg-amber-600'
+                  }`}
+                >
+                  {processing ? 'Saving...' : isSuspended ? 'Reactivate' : 'Suspend'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Section 1: Personal Particulars */}
         <div className="glass !p-4">

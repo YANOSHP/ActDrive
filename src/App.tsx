@@ -34,6 +34,10 @@ const AdminDriverDetailPage = lazy(() => import('@/pages/admin/AdminDriverDetail
 const AllBookingsPage = lazy(() => import('@/pages/admin/AllBookingsPage'))
 const FeesAndTaxesPage = lazy(() => import('@/pages/admin/FeesAndTaxesPage'))
 const EscalatedCancellationsPage = lazy(() => import('@/pages/admin/EscalatedCancellationsPage'))
+const AdminOwnersPage = lazy(() => import('@/pages/admin/AdminOwnersPage'))
+const AdminAnnouncementsPage = lazy(() => import('@/pages/admin/AdminAnnouncementsPage'))
+const AdminSupportPage = lazy(() => import('@/pages/admin/AdminSupportPage'))
+const AdminAuditAnalyticsPage = lazy(() => import('@/pages/admin/AdminAuditAnalyticsPage'))
 
 // Shared pages
 const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'))
@@ -132,6 +136,34 @@ function AppRoutes() {
     )
   }
 
+  // Suspended Account Guard (for Owners & Drivers)
+  if (userDoc.accountStatus === 'suspended' && userDoc.role !== 'admin') {
+    return (
+      <div className="min-h-svh flex items-center justify-center p-6 bg-[#e5eee3]">
+        <div className="glass !p-6 max-w-sm w-full text-center space-y-3 border-rose-300">
+          <div className="w-14 h-14 mx-auto rounded-full bg-rose-100 text-rose-700 flex items-center justify-center font-black text-xl">
+            !
+          </div>
+          <h2 className="text-lg font-extrabold text-[#142216]">Account Suspended</h2>
+          <p className="text-xs text-[#526353] leading-relaxed">
+            {userDoc.suspendedReason ||
+              'Your ActDrive account has been suspended by an administrator. Please contact support for assistance.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('actdrive_mock_session')
+              window.location.href = '/login'
+            }}
+            className="btn-brand !py-2.5 text-xs font-bold"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   // Admin Role Guard
   if (userDoc.role === 'admin') {
     return (
@@ -139,9 +171,14 @@ function AppRoutes() {
         <Route path="/admin" element={<AdminDashboardPage />} />
         <Route path="/admin/drivers" element={<PendingDriversPage />} />
         <Route path="/admin/driver/:uid" element={<AdminDriverDetailPage />} />
+        <Route path="/admin/owners" element={<AdminOwnersPage />} />
         <Route path="/admin/bookings" element={<AllBookingsPage />} />
         <Route path="/admin/fees" element={<FeesAndTaxesPage />} />
         <Route path="/admin/cancellations" element={<EscalatedCancellationsPage />} />
+        <Route path="/admin/announcements" element={<AdminAnnouncementsPage />} />
+        <Route path="/admin/support" element={<AdminSupportPage />} />
+        <Route path="/admin/analytics" element={<AdminAuditAnalyticsPage />} />
+        <Route path="/admin/rates" element={<SettingsPage />} />
         {sharedRoutes}
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>

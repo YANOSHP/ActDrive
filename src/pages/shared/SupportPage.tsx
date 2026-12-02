@@ -1,7 +1,15 @@
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { useAuth } from '@/hooks/useAuth'
+import {
+  submitSupportTicket,
+  fetchSupportTickets,
+  subscribeToSupportTickets,
+} from '@/services/supabaseService'
+import { SupportTicket } from '@/types'
+import toast from 'react-hot-toast'
 import {
   HelpCircle,
   ShieldAlert,
@@ -29,7 +37,55 @@ const FAQS = [
 
 export default function SupportPage() {
   const navigate = useNavigate()
-  const { userDoc } = useAuth()
+  const { user, userDoc } = useAuth()
+  const [subject, setSubject] = useState('')
+  const [bookingId, setBookingId] = useState('')
+  const [message, setMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [myTickets, setMyTickets] = useState<SupportTicket[]>([])
+
+  const loadTickets = useCallback(async () => {
+    if (!user?.uid) return
+    const list = await fetchSupportTickets(user.uid)
+    setMyTickets(list)
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid) return
+    loadTickets()
+    const unsub = subscribeToSupportTickets(loadTickets, user.uid)
+    return () => unsub()
+  }, [user?.uid, loadTickets])
+
+  const handleSubmitTicket = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user?.uid || !userDoc) return
+    if (!subject.trim() || !message.trim()) {
+      toast.error('Please enter a subject and message.')
+      return
+    }
+    setSubmitting(true)
+    try {
+      await submitSupportTicket({
+        userId: user.uid,
+        userRole: userDoc.role,
+        userName: userDoc.name || 'User',
+        userPhone: userDoc.phone || '',
+        bookingId: bookingId.trim() || undefined,
+        subject: subject.trim(),
+        message: message.trim(),
+      })
+      toast.success('Support ticket submitted! Admin will respond shortly.')
+      setSubject('')
+      setBookingId('')
+      setMessage('')
+      await loadTickets()
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to submit ticket')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <div className="page">
@@ -106,6 +162,65 @@ export default function SupportPage() {
             </button>
           )}
         </div>
+
+        {/* Submit a Support Ticket (logged-in users) */}
+        {userDoc && (
+          <div className="glass !p-4 space-y-3">
+            <h3 className="text-xs font-bold text-[#142216] uppercase tracking-wider">
+              Submit a Support Ticket or Complaint
+            </h3>
+            <form onSubmit={handleSubmitTicket} className="space-y-2.5 text-xs">
+              <input
+                type="text"
+                placeholder="Subject (e.g. Payment issue, Trip dispute)"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                required
+                className="w-full p-2.5 rounded-xl border border-white bg-white/80 outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Booking ID (optional)"
+                value={bookingId}
+                onChange={(e) => setBookingId(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-white bg-white/80 outline-none"
+              />
+              <textarea
+                placeholder="Describe your issue..."
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                required
+                className="w-full p-2.5 rounded-xl border border-white bg-white/80 outline-none min-h-[80px] resize-none"
+              />
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-brand !py-2.5 text-xs font-bold"
+              >
+                {submitting ? 'Submitting...' : 'Submit Support Ticket'}
+              </button>
+            </form>
+
+            {myTickets.length > 0 && (
+              <div className="pt-2 border-t border-white/60 space-y-2">
+                <p className="text-[11px] font-bold text-[#142216]">My Recent Tickets</p>
+                {myTickets.map((t) => (
+                  <div key={t.id} className="p-2.5 rounded-xl bg-white/75 border border-white text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#142216]">{t.subject}</span>
+                      <span className="badge badge-open text-[9px] uppercase">{t.status.replace('_', ' ')}</span>
+                    </div>
+                    {t.adminResponse && (
+                      <p className="text-[11px] text-emerald-800 font-semibold">
+                        Admin reply: {t.adminResponse}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* FAQs */}
         <div className="glass !p-4 space-y-3">

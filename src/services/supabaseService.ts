@@ -1480,6 +1480,9 @@ export function mapDbRowToUser(data: any): UserDoc {
     lastLoginAt: toTimestampLike(data.last_login_at),
     dpdpConsentGiven: data.dpdp_consent_given,
     dpdpConsentTimestamp: data.dpdp_consent_timestamp,
+    accountStatus: data.account_status === 'suspended' ? 'suspended' : 'active',
+    suspendedReason: data.suspended_reason || null,
+    suspendedAt: data.suspended_at || null,
   }
 }
 
@@ -3263,4 +3266,233 @@ export async function verifyCompleteOtpGps(
       .eq('id', bookingId)
   }
   return result
+}
+
+// ─── Launch Admin Controls: Owners, Suspension, Force-Cancel, Wallet Adjust, Broadcast, Support ───
+
+export async function fetchAllSupabaseOwners(searchTerm = ''): Promise<UserDoc[]> {
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('role', 'owner')
+    .order('created_at', { ascending: false })
+
+  if (error || !data) return []
+  let owners = data.map(mapDbRowToUser)
+  if (searchTerm.trim()) {
+    const term = searchTerm.toLowerCase()
+    owners = owners.filter(
+      (o) =>
+        o.name.toLowerCase().includes(term) ||
+        o.phone.includes(term) ||
+        (o.city || '').toLowerCase().includes(term)
+    )
+  }
+  return owners
+}
+
+export function subscribeToAllSupabaseOwners(onChange: () => void) {
+  return createResilientRealtimeSubscription({
+    channelPrefix: 'all-owners-admin',
+    tables: [{ table: 'users', event: '*' }],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
+}
+
+export async function adminSetUserSuspension(params: {
+  targetUid: string
+  suspended: boolean
+  reason: string
+  adminUid?: string
+  adminName?: string
+}): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_set_user_suspension', {
+    p_target_uid: params.targetUid,
+    p_suspended: params.suspended,
+    p_reason: params.reason || '',
+    p_admin_uid: params.adminUid || 'admin',
+    p_admin_name: params.adminName || 'Admin',
+  })
+
+  if (error) return { success: false, error: error.message }
+  if (data && data.success === false) {
+    return { success: false, error: data.error || 'Failed to update account status.' }
+  }
+  return { success: true }
+}
+
+export async function adminForceCancelBooking(params: {
+  bookingId: string
+  reason: string
+  refundAmount?: number
+  adminUid?: string
+  adminName?: string
+}): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_force_cancel_booking', {
+    p_booking_id: params.bookingId,
+    p_reason: params.reason || 'Cancelled by Admin',
+    p_refund_amount: params.refundAmount ?? 0,
+    p_admin_uid: params.adminUid || 'admin',
+    p_admin_name: params.adminName || 'Admin',
+  })
+
+  if (error) return { success: false, error: error.message }
+  if (data && data.success === false) {
+    return { success: false, error: data.error || 'Failed to force cancel booking.' }
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+  }
+  return { success: true }
+}
+
+export async function adminAdjustDriverWallet(params: {
+  driverId: string
+  amount: number
+  action: 'credit' | 'debit' | 'waive_fees'
+  reason: string
+  adminUid?: string
+  adminName?: string
+}): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_adjust_driver_wallet', {
+    p_driver_id: params.driverId,
+    p_amount: params.amount,
+    p_action: params.action,
+    p_reason: params.reason,
+    p_admin_uid: params.adminUid || 'admin',
+    p_admin_name: params.adminName || 'Admin',
+  })
+
+  if (error) return { success: false, error: error.message }
+  if (data && data.success === false) {
+    return { success: false, error: data.error || 'Failed to adjust wallet.' }
+  }
+  return { success: true }
+}
+
+export async function adminBroadcastNotification(params: {
+  audience: 'all_drivers' | 'all_owners' | 'all_users' | 'city_drivers'
+  city?: string
+  title: string
+  body: string
+  adminUid?: string
+  adminName?: string
+}): Promise<{ success: boolean; recipients?: number; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_broadcast_notification', {
+    p_audience: params.audience,
+    p_city: params.city || '',
+    p_title: params.title,
+    p_body: params.body,
+    p_admin_uid: params.adminUid || 'admin',
+    p_admin_name: params.adminName || 'Admin',
+  })
+
+  if (error) return { success: false, error: error.message }
+  return { success: true, recipients: Number(data?.recipients ?? 0) }
+}
+
+function mapDbRowToSupportTicket(row: any): import('@/types').SupportTicket {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    userRole: row.user_role || 'owner',
+    userName: row.user_name || '',
+    userPhone: row.user_phone || '',
+    bookingId: row.booking_id || undefined,
+    subject: row.subject || '',
+    message: row.message || '',
+    status: row.status || 'open',
+    adminResponse: row.admin_response || undefined,
+    resolvedBy: row.resolved_by || undefined,
+    resolvedAt: row.resolved_at || undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.updated_at || undefined,
+  }
+}
+
+export async function submitSupportTicket(ticket: {
+  userId: string
+  userRole: UserRole
+  userName: string
+  userPhone: string
+  bookingId?: string
+  subject: string
+  message: string
+}): Promise<void> {
+  const id = `tkt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  const { error } = await supabase.from('support_tickets').insert({
+    id,
+    user_id: ticket.userId,
+    user_role: ticket.userRole,
+    user_name: ticket.userName,
+    user_phone: ticket.userPhone,
+    booking_id: ticket.bookingId || null,
+    subject: ticket.subject,
+    message: ticket.message,
+    status: 'open',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  })
+  if (error) throw error
+}
+
+export async function fetchSupportTickets(userId?: string): Promise<import('@/types').SupportTicket[]> {
+  let query = supabase
+    .from('support_tickets')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200)
+
+  if (userId) {
+    query = query.eq('user_id', userId)
+  }
+
+  const { data, error } = await query
+  if (error || !data) return []
+  return data.map(mapDbRowToSupportTicket)
+}
+
+export async function resolveSupportTicket(params: {
+  ticketId: string
+  status: 'in_progress' | 'resolved'
+  adminResponse: string
+  adminUid?: string
+  adminName?: string
+}): Promise<void> {
+  const { error } = await supabase
+    .from('support_tickets')
+    .update({
+      status: params.status,
+      admin_response: params.adminResponse,
+      resolved_by: params.adminName || 'Admin',
+      resolved_at: params.status === 'resolved' ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.ticketId)
+
+  if (error) throw error
+
+  await logSupabaseAdminAction(
+    params.adminUid || 'admin',
+    params.adminName || 'Admin',
+    `SUPPORT_TICKET_${params.status.toUpperCase()}`,
+    params.ticketId,
+    { adminResponse: params.adminResponse }
+  )
+}
+
+export function subscribeToSupportTickets(onChange: () => void, userId?: string) {
+  return createResilientRealtimeSubscription({
+    channelPrefix: userId ? `support-tickets-${userId}` : 'support-tickets-admin',
+    tables: [
+      {
+        table: 'support_tickets',
+        event: '*',
+        ...(userId ? { filter: `user_id=eq.${userId}` } : {}),
+      },
+    ],
+    onEvent: () => onChange(),
+    onReconnect: () => onChange(),
+  })
 }
