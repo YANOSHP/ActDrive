@@ -443,21 +443,23 @@ export default function AllBookingsPage() {
             ADMIN RIDE DETAILS INSPECTION MODAL
            ══════════════════════════════════════════════════════════════ */}
         {selectedBooking && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center pb-19 p-1 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="glass-panel w-full sm:max-w-xl max-h-[100vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-4 border border-white shadow-2xl">
+          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="w-full sm:max-w-xl max-h-[92svh] overflow-y-auto overflow-x-hidden rounded-3xl p-4 sm:p-5 space-y-3.5 bg-[#f2f7f2] border border-white shadow-2xl text-[#142216]">
               {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-white/60 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-9 h-9 rounded-full bg-[#15220f] text-[#daf83c] flex items-center justify-center">
+              <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 pb-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-[#15220f] text-[#daf83c] flex items-center justify-center shrink-0">
                     <Car size={18} />
                   </div>
-                  <div>
-                    <h3 className="text-base font-bold text-[#142216]">Trip Inspection</h3>
-                    <p className="text-[11px] text-[#526353]">ID: {selectedBooking.id}</p>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-[#142216] truncate">Trip Inspection</h3>
+                    <p className="text-[11px] font-medium text-[#4a5a4b] truncate">
+                      ID: {selectedBooking.id}
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <StatusBadge
                     status={selectedBooking.status}
                     cancelledBy={selectedBooking.cancelledBy}
@@ -467,7 +469,7 @@ export default function AllBookingsPage() {
                     id="btn-close-admin-modal"
                     type="button"
                     onClick={() => setSelectedBooking(null)}
-                    className="w-8 h-8 rounded-full bg-white/70 border border-white flex items-center justify-center text-[#142216] hover:bg-white cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-white border border-stone-200 flex items-center justify-center text-[#142216] hover:bg-stone-100 cursor-pointer shrink-0"
                   >
                     <X size={16} />
                   </button>
@@ -475,13 +477,13 @@ export default function AllBookingsPage() {
               </div>
 
               {/* Route & City */}
-              <div className="p-3.5 rounded-2xl bg-white/80 border border-white space-y-2">
-                <div className="flex items-center justify-between text-xs text-[#526353]">
-                  <span className="flex items-center gap-1">
-                    <MapPin size={12} className="text-[#84cc16]" />
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs text-[#4a5a4b]">
+                  <span className="flex items-center gap-1 font-semibold">
+                    <MapPin size={12} className="text-[#65a30d]" />
                     <span>Route & Region</span>
                   </span>
-                  <span className="font-bold text-[#142216]">
+                  <span className="font-bold text-[#142216] capitalize truncate">
                     {selectedBooking.city} {selectedBooking.state ? `· ${selectedBooking.state}` : ''}
                   </span>
                 </div>
@@ -550,7 +552,7 @@ export default function AllBookingsPage() {
               </div>
 
               {/* Vehicle Specifications */}
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
                 <span className="font-bold text-[#142216] flex items-center gap-1.5">
                   <Car size={13} className="text-[#84cc16]" />
                   <span>Vehicle Specifications</span>
@@ -586,7 +588,7 @@ export default function AllBookingsPage() {
               </div>
 
               {/* Owner Details Card */}
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
                 <div className="flex items-center justify-between border-b border-white/60 pb-2">
                   <span className="font-bold text-[#142216] flex items-center gap-1.5">
                     <User size={13} className="text-[#84cc16]" />
@@ -640,7 +642,7 @@ export default function AllBookingsPage() {
               </div>
 
               {/* Driver Details & Assignment Status Card */}
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
                 <div className="flex items-center justify-between border-b border-white/60 pb-2 gap-2 flex-wrap">
                   <span className="font-bold text-[#142216] flex items-center gap-1.5">
                     <ShieldCheck size={13} className="text-emerald-700" />
@@ -729,31 +731,31 @@ export default function AllBookingsPage() {
               {['open', 'expired', 'booked', 'driver_arrived', 'start_pending'].includes(
                 selectedBooking.status
               ) && (
-                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-300 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-bold text-[#142216] flex items-center gap-1.5">
-                      <UserCheck size={14} className="text-amber-700" />
+                      <UserCheck size={14} className="text-amber-700 shrink-0" />
                       <span>
                         {selectedBooking.driverId
                           ? 'Change / Reassign Driver'
                           : 'Admin Driver Assignment'}
                       </span>
                     </span>
-                    <span className="badge bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[9px]">
+                    <span className="badge bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[9px] shrink-0">
                       Admin Only
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#526353]">
+                  <p className="text-[11px] text-[#4a5a4b] leading-relaxed">
                     {selectedBooking.driverId
                       ? 'Reassign this booking to a different approved driver.'
                       : 'Manually assign an approved driver to this unfulfilled or expired booking.'}
                   </p>
-                  <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-1">
+                  <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-0.5">
                     <select
                       id="select-admin-assign-driver"
                       value={assignDriverId}
                       onChange={(e) => setAssignDriverId(e.target.value)}
-                      className="input-field text-xs flex-1 !min-h-0 !py-2 bg-white"
+                      className="w-full min-w-0 flex-1 rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#142216] outline-none focus:border-[#84cc16]"
                     >
                       <option value="">Select an approved driver…</option>
                       {approvedDrivers.map((d) => {
@@ -772,7 +774,7 @@ export default function AllBookingsPage() {
                       id="btn-admin-assign-driver"
                       disabled={!assignDriverId || isAssigning}
                       onClick={handleAdminAssignDriver}
-                      className="btn-brand py-2 px-3 text-xs font-bold disabled:opacity-50 shrink-0 cursor-pointer"
+                      className="btn-brand !w-full sm:!w-auto !py-2.5 !px-5 text-xs font-bold disabled:opacity-50 shrink-0 cursor-pointer"
                     >
                       {isAssigning ? 'Assigning…' : 'Assign Driver'}
                     </button>
@@ -781,7 +783,7 @@ export default function AllBookingsPage() {
               )}
 
               {/* Financial & Fee Breakdown Card */}
-              <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
                 <span className="font-bold text-[#142216] flex items-center gap-1.5">
                   <CreditCard size={13} className="text-[#84cc16]" />
                   <span>Financial Breakdown</span>
@@ -850,13 +852,13 @@ export default function AllBookingsPage() {
                 )}
 
               {/* Admin Update Booking Status */}
-              <div className="p-3.5 rounded-2xl bg-white/75 border border-white space-y-2 text-xs">
+              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
                 <p className="font-bold text-[#142216]">Update Booking Status</p>
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                   <select
                     value={nextStatus}
                     onChange={(e) => setNextStatus(e.target.value as any)}
-                    className="input-field text-xs flex-1 !min-h-0 !py-2 bg-white"
+                    className="w-full min-w-0 flex-1 rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#142216] outline-none focus:border-[#84cc16]"
                   >
                     <option value="open">Open</option>
                     <option value="booked">Booked</option>
@@ -869,7 +871,7 @@ export default function AllBookingsPage() {
                     type="button"
                     disabled={updatingStatus || nextStatus === selectedBooking.status}
                     onClick={handleAdminUpdateStatus}
-                    className="btn-brand !w-full sm:!w-auto !py-2 !px-4 text-xs font-bold shrink-0"
+                    className="btn-brand !w-full sm:!w-auto !py-2.5 !px-5 text-xs font-bold shrink-0"
                   >
                     {updatingStatus ? 'Updating...' : 'Update Status'}
                   </button>
@@ -878,7 +880,7 @@ export default function AllBookingsPage() {
 
               {/* Admin Force Cancel & Refund Control */}
               {!['completed', 'cancelled', 'expired'].includes(selectedBooking.status) && (
-                <div className="p-3.5 rounded-2xl bg-rose-50/80 border border-rose-200 space-y-2 text-xs">
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2 text-xs">
                   <p className="font-bold text-rose-900 flex items-center gap-1.5">
                     <AlertTriangle size={13} />
                     <span>Admin Force Cancel & Refund</span>
