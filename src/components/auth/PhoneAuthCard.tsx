@@ -154,7 +154,7 @@ export function PhoneAuthCard({ mode }: PhoneAuthCardProps) {
   }
 
   return (
-    <div className="min-h-svh flex flex-col items-center justify-center px-4 pt-8 pb-24 relative overflow-hidden">
+    <div className="min-h-dvh flex flex-col items-center justify-center px-4 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-emerald-200/40 blur-3xl" />
         <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-lime-200/40 blur-3xl" />

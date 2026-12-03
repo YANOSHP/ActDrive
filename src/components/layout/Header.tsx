@@ -57,7 +57,7 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
   const initial = (userDoc?.name || 'U').charAt(0).toUpperCase()
 
   return (
-    <header className="sticky top-0 z-40 px-4 pt-2.5 pb-1 safe-top">
+    <header className="sticky top-0 z-40 px-4 pb-1 pt-[calc(0.625rem+env(safe-area-inset-top,0px))]">
       <div className="liquid-header-bar relative">
         <div className="flex items-center shrink-0 min-w-[2.5rem]">
           {left ? (

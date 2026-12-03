@@ -71,7 +71,7 @@ export default function RoleSelectPage() {
   }
 
   return (
-    <div className="min-h-svh flex flex-col items-center justify-center px-4 py-8 relative overflow-hidden">
+    <div className="min-h-dvh flex flex-col items-center justify-center px-4 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] relative overflow-hidden">
       <div className="w-full max-w-sm relative z-10">
         <div className="flex flex-col items-center mb-6">
           <div className="relative mb-3">

@@ -26,10 +26,18 @@
     box-sizing: border-box;
   }
 
-  html,
+  html {
+    background-color: #e5eee3;
+    min-height: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+  }
+
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
+    min-height: 100dvh;
     margin: 0;
     padding: 0;
   }
@@ -38,6 +46,21 @@
     font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     /* Whipped Pistachio: soft creamy botanical bokeh with dreamy natural light */
     background-color: #e5eee3;
+    color: rgb(21, 34, 22);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Full-bleed edge-to-edge fixed backdrop (avoids mobile background-attachment: fixed gaps) */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: #e5eee3;
     background-image:
       radial-gradient(circle at 50% 15%, rgba(255, 255, 255, 0.45) 0%, transparent 55%),
       radial-gradient(circle at 10% 80%, rgba(210, 235, 215, 0.35) 0%, transparent 45%),
@@ -45,18 +68,13 @@
       url('/images/whipped-pistachio-bg.jpg');
     background-position: center top;
     background-size: cover;
-    background-attachment: fixed;
     background-repeat: no-repeat;
-    color: rgb(21, 34, 22);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
   }
 
   #root {
     display: flex;
     flex-direction: column;
-    min-height: 100%;
+    min-height: 100dvh;
   }
 
   input,
@@ -83,14 +101,16 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgba(130, 160, 130, 0.65);
   }
+}
 
-  /* Safe area padding for notched phones */
+@layer utilities {
+  /* Safe area padding for notched / edge-to-edge phones */
   .safe-top {
     padding-top: env(safe-area-inset-top, 0px);
   }
 
   .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom, 20px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 
@@ -584,6 +604,7 @@
   /* Page layout */
   .page {
     min-height: 100svh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
     max-width: 480px;
