@@ -9,46 +9,91 @@ import { OwnerAcceptedRideCard } from '@/components/booking/OwnerAcceptedRideCar
 import { OwnerCancelApprovalCard } from '@/components/booking/OwnerCancelApprovalCard'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { categorizeBooking, getEffectiveBookingStatus } from '@/lib/rideStatus'
 import {
   Plus,
   Car,
   CheckCircle2,
   Clock,
-  Archive,
   Radar,
-  Sparkles,
   AlertTriangle,
+  Navigation,
+  XCircle,
+  Archive,
 } from 'lucide-react'
-import { isRidePickupExpired } from '@/lib/rideScheduling'
 
-type BookingFilterTab = 'all' | 'accepted' | 'open' | 'past' | 'expired'
+type OwnerBookingTab =
+  | 'active'
+  | 'requested'
+  | 'assigned'
+  | 'ongoing'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
 
 export default function OwnerMyBookingsPage() {
   const navigate = useNavigate()
   const { user, userDoc } = useAuth()
   const { bookings, loading } = useOwnerBookings(user?.uid)
-  const [activeTab, setActiveTab] = useState<BookingFilterTab>('all')
-  const { requests: cancelRequests, refresh: refreshCancelRequests } = useOwnerPendingCancelRequests(user?.uid)
+  const [activeTab, setActiveTab] = useState<OwnerBookingTab>('active')
+  const { requests: cancelRequests, refresh: refreshCancelRequests } =
+    useOwnerPendingCancelRequests(user?.uid)
 
   const nowMs = Date.now()
-  const isBookingExpired = (b: Booking) =>
-    b.status === 'expired' || (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs))
+  const normalizedBookings: Booking[] = bookings.map((b) => ({
+    ...b,
+    status: getEffectiveBookingStatus(b, nowMs),
+  }))
 
-  const acceptedBookings = bookings.filter(
-    (b) => b.status === 'booked' || b.status === 'started' || b.status === 'cancel_requested'
+  const requestedBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'requested'
   )
-  const openBookings = bookings.filter((b) => b.status === 'open' && !isBookingExpired(b))
-  const pastBookings = bookings.filter(
-    (b) => b.status === 'completed' || b.status === 'cancelled'
+  const assignedBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'assigned'
   )
-  const expiredBookings = bookings.filter(isBookingExpired)
+  const ongoingBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'ongoing'
+  )
+  const completedBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'completed'
+  )
+  const cancelledBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'cancelled'
+  )
+  const expiredBookings = normalizedBookings.filter(
+    (b) => categorizeBooking(b, nowMs) === 'expired'
+  )
 
-  const showAccepted =
-    (activeTab === 'all' || activeTab === 'accepted') && acceptedBookings.length > 0
-  const showOpen = (activeTab === 'all' || activeTab === 'open') && openBookings.length > 0
-  const showExpired =
-    (activeTab === 'all' || activeTab === 'expired') && expiredBookings.length > 0
-  const showPast = (activeTab === 'all' || activeTab === 'past') && pastBookings.length > 0
+  const activeTotal =
+    ongoingBookings.length + assignedBookings.length + requestedBookings.length
+
+  const tabs: { id: OwnerBookingTab; label: string; count: number }[] = [
+    { id: 'active', label: 'Active', count: activeTotal },
+    { id: 'ongoing', label: 'Ongoing', count: ongoingBookings.length },
+    { id: 'assigned', label: 'Assigned', count: assignedBookings.length },
+    { id: 'requested', label: 'Requested', count: requestedBookings.length },
+    { id: 'completed', label: 'Completed', count: completedBookings.length },
+    { id: 'cancelled', label: 'Cancelled', count: cancelledBookings.length },
+    { id: 'expired', label: 'Expired', count: expiredBookings.length },
+  ]
+
+  const showOngoing =
+    (activeTab === 'active' || activeTab === 'ongoing') && ongoingBookings.length > 0
+  const showAssigned =
+    (activeTab === 'active' || activeTab === 'assigned') && assignedBookings.length > 0
+  const showRequested =
+    (activeTab === 'active' || activeTab === 'requested') && requestedBookings.length > 0
+  const showCompleted = activeTab === 'completed' && completedBookings.length > 0
+  const showCancelled = activeTab === 'cancelled' && cancelledBookings.length > 0
+  const showExpired = activeTab === 'expired' && expiredBookings.length > 0
+
+  const hasVisibleInCurrentTab =
+    showOngoing ||
+    showAssigned ||
+    showRequested ||
+    showCompleted ||
+    showCancelled ||
+    showExpired
 
   return (
     <div className="page pb-24">
@@ -79,7 +124,6 @@ export default function OwnerMyBookingsPage() {
             </p>
           </div>
         ) : bookings.length === 0 ? (
-          /* Empty state */
           <div className="glass flex flex-col items-center justify-center py-16 px-6 text-center my-6">
             <div
               className="w-20 h-20 rounded-full flex items-center justify-center mb-4 border border-white/90 shadow-md"
@@ -105,131 +149,74 @@ export default function OwnerMyBookingsPage() {
           </div>
         ) : (
           <>
-            {/* User Greeting & Stats Bar */}
-            <div className="glass !p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[#142216] font-bold text-base leading-tight">
+            {/* User Greeting & Status Tabs */}
+            <div className="glass !p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[#142216] font-bold text-base leading-tight truncate">
                     Welcome back{userDoc?.name ? `, ${userDoc.name}` : ''}!
                   </p>
                   <p className="text-xs text-[#526353] mt-0.5">
-                    {acceptedBookings.length > 0
-                      ? `${acceptedBookings.length} ride has an assigned driver`
+                    {ongoingBookings.length > 0
+                      ? `${ongoingBookings.length} ride currently in progress`
+                      : assignedBookings.length > 0
+                      ? `${assignedBookings.length} ride has an assigned driver`
                       : 'Track and manage all your driver bookings'}
                   </p>
                 </div>
-                {acceptedBookings.length > 0 && (
-                  <span className="relative flex h-3 w-3">
+                {(ongoingBookings.length > 0 || assignedBookings.length > 0) && (
+                  <span className="relative flex h-3 w-3 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" />
                   </span>
                 )}
               </div>
 
-              {/* Filter Tabs */}
-              <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-white/60 overflow-x-auto no-scrollbar">
-                <button
-                  type="button"
-                  id="tab-filter-all"
-                  onClick={() => setActiveTab('all')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                    activeTab === 'all'
-                      ? 'bg-[#142216] text-[#daf83c] shadow-xs'
-                      : 'bg-white/70 text-[#526353] hover:bg-white'
-                  }`}
-                >
-                  All ({bookings.length})
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-filter-accepted"
-                  onClick={() => setActiveTab('accepted')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                    activeTab === 'accepted'
-                      ? 'bg-emerald-800 text-[#daf83c] shadow-xs'
-                      : acceptedBookings.length > 0
-                      ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                      : 'bg-white/70 text-[#526353] hover:bg-white'
-                  }`}
-                >
-                  <CheckCircle2 size={13} className="text-emerald-500" />
-                  <span>Accepted ({acceptedBookings.length})</span>
-                  {acceptedBookings.length > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse ml-0.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-filter-open"
-                  onClick={() => setActiveTab('open')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                    activeTab === 'open'
-                      ? 'bg-[#142216] text-[#daf83c] shadow-xs'
-                      : 'bg-white/70 text-[#526353] hover:bg-white'
-                  }`}
-                >
-                  <Clock size={13} />
-                  <span>Awaiting Driver ({openBookings.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-filter-past"
-                  onClick={() => setActiveTab('past')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                    activeTab === 'past'
-                      ? 'bg-[#142216] text-[#daf83c] shadow-xs'
-                      : 'bg-white/70 text-[#526353] hover:bg-white'
-                  }`}
-                >
-                  <Archive size={13} />
-                  <span>Past ({pastBookings.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-filter-expired"
-                  onClick={() => setActiveTab('expired')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                    activeTab === 'expired'
-                      ? 'bg-amber-900 text-amber-100 shadow-xs'
-                      : expiredBookings.length > 0
-                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                      : 'bg-white/70 text-[#526353] hover:bg-white'
-                  }`}
-                >
-                  <AlertTriangle size={13} className="text-amber-600" />
-                  <span>Expired ({expiredBookings.length})</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-white/60">
+                {tabs.map((tab) => {
+                  const isActive = activeTab === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      id={`tab-filter-${tab.id}`}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                        isActive
+                          ? tab.id === 'expired'
+                            ? 'bg-amber-900 text-amber-100 shadow-xs'
+                            : tab.id === 'cancelled'
+                            ? 'bg-rose-700 text-white shadow-xs'
+                            : 'bg-[#142216] text-[#daf83c] shadow-xs'
+                          : 'bg-white/75 text-[#526353] hover:bg-white'
+                      }`}
+                    >
+                      {tab.label} ({tab.count})
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
-            {/* ══════════════════════════════════════════════════════════════
-                PENDING CANCELLATION REQUESTS (ACTION REQUIRED)
-               ══════════════════════════════════════════════════════════════ */}
-            {cancelRequests.length > 0 && (
+            {/* Pending Driver Cancellation Requests */}
+            {cancelRequests.length > 0 && activeTab === 'active' && (
               <section id="section-pending-cancellations" className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs animate-pulse">
-                      <AlertTriangle size={14} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
-                        <span>Cancellation Requests</span>
-                        <span className="badge text-[9px] bg-rose-600 text-white font-extrabold uppercase animate-pulse">
-                          {cancelRequests.length} Pending
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-[#526353]">
-                        A driver requested to cancel. Please review and decide.
-                      </p>
-                    </div>
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs animate-pulse">
+                    <AlertTriangle size={14} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
+                      <span>Cancellation Requests</span>
+                      <span className="badge text-[9px] bg-rose-600 text-white font-extrabold uppercase">
+                        {cancelRequests.length} Pending
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#526353]">
+                      A driver requested to cancel. Please review and decide.
+                    </p>
                   </div>
                 </div>
-
                 <div className="space-y-3">
                   {cancelRequests.map((req) => (
                     <OwnerCancelApprovalCard
@@ -243,65 +230,81 @@ export default function OwnerMyBookingsPage() {
               </section>
             )}
 
-            {/* ══════════════════════════════════════════════════════════════
-                SEPARATE SECTION 1: DRIVER ACCEPTED RIDES
-                Exclusively highlights bookings accepted by drivers!
-               ══════════════════════════════════════════════════════════════ */}
-            {showAccepted && (
-              <section id="section-driver-accepted-rides" className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs">
-                      <CheckCircle2 size={14} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
-                        <span>Driver Accepted Rides</span>
-                        <span className="badge badge-completed text-[9px] font-bold">
-                          {acceptedBookings.length} Active
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-[#526353]">
-                        Verified driver assigned · Contact driver or view schedule
-                      </p>
-                    </div>
+            {/* 1. ONGOING TRIPS */}
+            {showOngoing && (
+              <section id="section-ongoing-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                    <Navigation size={13} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
+                      <span>Ongoing Rides</span>
+                      <span className="badge badge-started text-[9px] font-bold">
+                        {ongoingBookings.length} Live
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Trips currently in progress
+                    </p>
                   </div>
                 </div>
-
                 <div className="space-y-3">
-                  {acceptedBookings.map((b) => (
+                  {ongoingBookings.map((b) => (
                     <OwnerAcceptedRideCard key={b.id} booking={b} />
                   ))}
                 </div>
               </section>
             )}
 
-            {/* ══════════════════════════════════════════════════════════════
-                SEPARATE SECTION 2: AWAITING DRIVER ACCEPTANCE (OPEN RIDES)
-               ══════════════════════════════════════════════════════════════ */}
-            {showOpen && (
-              <section id="section-open-rides" className="space-y-3">
-                <div className="flex items-center justify-between px-1 pt-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-[#daf83c] text-[#15220f] flex items-center justify-center shadow-xs">
-                      <Radar size={14} className="animate-spin text-[#15220f]" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
-                        <span>Awaiting Drivers</span>
-                        <span className="badge badge-open text-[9px] font-bold">
-                          {openBookings.length} Pending
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-[#526353]">
-                        Broadcasting to verified local drivers
-                      </p>
-                    </div>
+            {/* 2. DRIVER ASSIGNED / ACCEPTED */}
+            {showAssigned && (
+              <section id="section-driver-accepted-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs">
+                    <CheckCircle2 size={14} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
+                      <span>Driver Assigned</span>
+                      <span className="badge badge-completed text-[9px] font-bold">
+                        {assignedBookings.length} Upcoming
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Verified driver assigned · Contact driver or view schedule
+                    </p>
                   </div>
                 </div>
-
                 <div className="space-y-3">
-                  {openBookings.map((b) => (
+                  {assignedBookings.map((b) => (
+                    <OwnerAcceptedRideCard key={b.id} booking={b} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3. NEW / REQUESTED (AWAITING DRIVER) */}
+            {showRequested && (
+              <section id="section-open-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-[#daf83c] text-[#15220f] flex items-center justify-center shadow-xs">
+                    <Radar size={14} className="animate-spin text-[#15220f]" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
+                      <span>Requested / Awaiting Driver</span>
+                      <span className="badge badge-open text-[9px] font-bold">
+                        {requestedBookings.length} Pending
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Broadcasting to verified local drivers
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {requestedBookings.map((b) => (
                     <BookingCard
                       key={b.id}
                       booking={b}
@@ -314,28 +317,76 @@ export default function OwnerMyBookingsPage() {
               </section>
             )}
 
-            {/* ══════════════════════════════════════════════════════════════
-                SEPARATE SECTION: EXPIRED RIDES (NO DRIVER ACCEPTED)
-               ══════════════════════════════════════════════════════════════ */}
-            {showExpired && (
-              <section id="section-expired-rides" className="space-y-3">
-                <div className="flex items-center justify-between px-1 pt-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center shadow-xs">
-                      <AlertTriangle size={14} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#142216] leading-tight flex items-center gap-1.5">
-                        <span>Expired Bookings</span>
-                        <span className="badge bg-amber-100 text-amber-900 border-amber-300 text-[9px] font-bold">
-                          {expiredBookings.length} Expired
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-[#526353]">No driver accepted before pickup. Reschedule, extend or boost fare.</p>
-                    </div>
+            {/* 4. COMPLETED HISTORY */}
+            {showCompleted && (
+              <section id="section-completed-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center">
+                    <Archive size={13} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216]">Completed Rides</h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Successfully completed trips ({completedBookings.length})
+                    </p>
                   </div>
                 </div>
+                <div className="space-y-3">
+                  {completedBookings.map((b) => (
+                    <BookingCard
+                      key={b.id}
+                      booking={b}
+                      href={`/booking/${b.id}`}
+                      showDriverInfo
+                      viewerRole="owner"
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
 
+            {/* 5. CANCELLED RIDES */}
+            {showCancelled && (
+              <section id="section-cancelled-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center">
+                    <XCircle size={13} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216]">Cancelled Rides</h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Rides cancelled by owner, driver, or admin ({cancelledBookings.length})
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {cancelledBookings.map((b) => (
+                    <BookingCard
+                      key={b.id}
+                      booking={b}
+                      href={`/booking/${b.id}`}
+                      showDriverInfo
+                      viewerRole="owner"
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 6. EXPIRED RIDES */}
+            {showExpired && (
+              <section id="section-expired-rides" className="space-y-3">
+                <div className="flex items-center gap-2 px-1">
+                  <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center">
+                    <Clock size={13} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#142216]">Expired Rides</h3>
+                    <p className="text-[11px] text-[#526353]">
+                      Scheduled pickup passed without driver assignment ({expiredBookings.length})
+                    </p>
+                  </div>
+                </div>
                 <div className="space-y-3">
                   {expiredBookings.map((b) => (
                     <BookingCard
@@ -350,92 +401,19 @@ export default function OwnerMyBookingsPage() {
               </section>
             )}
 
-            {/* ══════════════════════════════════════════════════════════════
-                SEPARATE SECTION 3: PAST & COMPLETED RIDES
-               ══════════════════════════════════════════════════════════════ */}
-            {showPast && (
-              <section id="section-past-rides" className="space-y-3">
-                <div className="flex items-center justify-between px-1 pt-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-white/90 text-[#526353] flex items-center justify-center shadow-xs">
-                      <Archive size={14} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[#142216] leading-tight">
-                        Past & Completed Trips
-                      </h3>
-                      <p className="text-[11px] text-[#526353]">History of your completed rides</p>
-                    </div>
-                  </div>
-                  <span className="badge badge-completed text-[9px] font-bold">
-                    {pastBookings.length} Done
-                  </span>
-                </div>
-
-                <div className="space-y-3">
-                  {pastBookings.map((b) => (
-                    <BookingCard
-                      key={b.id}
-                      booking={b}
-                      href={`/booking/${b.id}`}
-                      showDriverInfo
-                      viewerRole="owner"
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Tab Filter Empty state */}
-            {activeTab === 'accepted' && acceptedBookings.length === 0 && (
-              <div className="glass p-8 text-center space-y-2">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mx-auto text-emerald-700">
-                  <CheckCircle2 size={24} />
-                </div>
-                <h4 className="font-bold text-sm text-[#142216]">No Accepted Rides Yet</h4>
-                <p className="text-xs text-[#526353] max-w-xs mx-auto">
-                  When a verified driver accepts your booking, it will appear right here with their direct phone number and profile.
+            {!hasVisibleInCurrentTab && (
+              <div className="glass !p-8 text-center space-y-2">
+                <p className="text-sm font-bold text-[#142216]">
+                  No {activeTab} rides
+                </p>
+                <p className="text-xs text-[#526353]">
+                  Switch tabs above to view other booking categories or create a new booking.
                 </p>
               </div>
             )}
-
-            {activeTab === 'open' && openBookings.length === 0 && (
-              <div className="glass p-8 text-center space-y-2">
-                <div className="w-12 h-12 rounded-full bg-lime-100 flex items-center justify-center mx-auto text-[#2b3e02]">
-                  <Clock size={24} />
-                </div>
-                <h4 className="font-bold text-sm text-[#142216]">No Pending Requests</h4>
-                <p className="text-xs text-[#526353] max-w-xs mx-auto">
-                  All your active bookings have either been accepted by drivers or completed.
-                </p>
-              </div>
-            )}
-
-            {activeTab === 'expired' && expiredBookings.length === 0 && (
-              <div className="glass p-8 text-center space-y-2">
-                <div className="w-12 h-12 rounded-full bg-zinc-100 flex items-center justify-center mx-auto text-zinc-600">
-                  <AlertTriangle size={24} />
-                </div>
-                <h4 className="font-bold text-sm text-[#142216]">No Expired Bookings</h4>
-                <p className="text-xs text-[#526353] max-w-xs mx-auto">
-                  You have no expired trips. All your bookings are active or were fulfilled.
-                </p>
-              </div>
-            )}
-
-            {/* Book Another Driver Button */}
-            <button
-              id="btn-book-another"
-              className="btn-brand mt-4"
-              onClick={() => navigate('/')}
-            >
-              <Plus size={18} />
-              <span>Book Another Driver</span>
-            </button>
           </>
         )}
       </div>
-
       <BottomNav />
     </div>
   )

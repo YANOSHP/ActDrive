@@ -252,7 +252,18 @@ export function useDriverBookings(driverId: string | undefined) {
         fetchSupabaseDriverBookings(driverId)
           .then((res) => {
             if (active) {
-              setBookings(res)
+              const nowMs = Date.now()
+              const normalized = res.map((b) => {
+                if (
+                  b.status === 'open' &&
+                  isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)
+                ) {
+                  updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
+                  return { ...b, status: 'expired' as const }
+                }
+                return b
+              })
+              setBookings(normalized)
               setLoading(false)
             }
           })
