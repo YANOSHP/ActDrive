@@ -1,128 +1,186 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+// Web Push sender. Called only by the database (pg_net), never by browsers:
+//  - { type: 'INSERT', record }            one stored notification -> that user's devices
+//  - { mode: 'replace', bookingId, userIds, title, body }
+//                                           quietly replaces an earlier ride alert on each device
+// Requests must carry x-actdrive-secret = PUSH_WEBHOOK_SECRET.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
-interface PushPayload {
-  userId?: string
+interface PushMessage {
   title: string
   body: string
-  bookingId?: string
-  url?: string
-  data?: Record<string, unknown>
+  bookingId: string
+  url: string
+  tag: string
+  type: string
+  silent: boolean
 }
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+interface SubscriptionRow {
+  endpoint: string
+  user_id: string
+  p256dh: string
+  auth: string
+  failure_count: number
 }
 
-serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+// Ride availability alerts are urgent; they also stop mattering once the ride is gone.
+const RIDE_ALERT_TYPES = new Set(['booking_created', 'urgent_booking', 'ride_reopened'])
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+// Push service topic: a newer message with the same topic replaces an undelivered older one,
+// so a phone that was offline receives only the latest state of each booking.
+function topicFor(bookingId: string): string | undefined {
+  const clean = bookingId.replace(/[^A-Za-z0-9_-]/g, '')
+  return clean ? ('b' + clean).slice(0, 32) : undefined
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+
+  const secret = Deno.env.get('PUSH_WEBHOOK_SECRET') || ''
+  const provided = req.headers.get('x-actdrive-secret') || ''
+  if (!secret || !constantTimeEqual(provided, secret)) {
+    return json({ error: 'Unauthorized' }, 401)
   }
+
+  const vapidPublicKey = Deno.env.get('VAPID_PUBLIC_KEY') || ''
+  const vapidPrivateKey = Deno.env.get('VAPID_PRIVATE_KEY') || ''
+  if (!vapidPublicKey || !vapidPrivateKey) {
+    return json({ error: 'VAPID keys are not configured' }, 500)
+  }
+  webpush.setVapidDetails(
+    Deno.env.get('VAPID_SUBJECT') || 'mailto:support@actdrive.in',
+    vapidPublicKey,
+    vapidPrivateKey
+  )
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL') || '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+  )
 
   try {
     const raw = await req.json()
 
-    let payload: PushPayload
-    if (raw.record && raw.type === 'INSERT') {
-      payload = {
-        userId: raw.record.user_id,
-        title: raw.record.title,
-        body: raw.record.body || raw.record.message,
-        bookingId: raw.record.booking_id,
-        data: raw.record.data,
+    // Build one message per recipient.
+    const recipients = new Map<string, PushMessage>()
+    let ttlSeconds = 24 * 60 * 60
+    let urgency: 'high' | 'normal' = 'normal'
+    let bookingId = ''
+
+    if (raw?.type === 'INSERT' && raw.record) {
+      const r = raw.record
+      const userId = String(r.user_id || '')
+      if (!userId || userId.startsWith('all_')) return json({ delivered: 0, reason: 'broadcast row' })
+
+      bookingId = String(r.booking_id || '')
+      const type = String(r.type || '')
+      const data = (r.data && typeof r.data === 'object') ? r.data : {}
+      const isRideAlert = RIDE_ALERT_TYPES.has(type)
+
+      if (isRideAlert) {
+        urgency = 'high'
+        // Keep trying only until the pickup time (or 1h when unknown).
+        const pickup = Date.parse(`${data.date}T${data.time}:00+05:30`)
+        ttlSeconds = Number.isFinite(pickup)
+          ? Math.max(60, Math.min(24 * 60 * 60, Math.floor((pickup - Date.now()) / 1000)))
+          : 60 * 60
+      }
+
+      let url = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : ''
+      if (!url && bookingId) {
+        const { data: user } = await supabase.from('users').select('role').eq('id', userId).maybeSingle()
+        url = user?.role === 'driver' ? `/ride/${bookingId}` : `/booking/${bookingId}`
+      }
+
+      recipients.set(userId, {
+        title: String(r.title || 'ActDrive'),
+        body: String(r.message || r.body || ''),
+        bookingId,
+        url: url || '/',
+        tag: bookingId ? `booking-${bookingId}` : `notif-${r.id}`,
+        type,
+        silent: false,
+      })
+    } else if (raw?.mode === 'replace' && Array.isArray(raw.userIds)) {
+      bookingId = String(raw.bookingId || '')
+      ttlSeconds = 60 * 60
+      for (const id of raw.userIds) {
+        const userId = String(id || '')
+        if (!userId) continue
+        recipients.set(userId, {
+          title: String(raw.title || 'Ride no longer available'),
+          body: String(raw.body || ''),
+          bookingId,
+          url: '/',
+          tag: `booking-${bookingId}`,
+          type: 'ride_unavailable',
+          silent: true,
+        })
       }
     } else {
-      payload = raw
+      return json({ error: 'Unsupported payload' }, 400)
     }
 
-    const vapidPublicKey = Deno.env.get('VAPID_PUBLIC_KEY') || ''
-    const vapidPrivateKey = Deno.env.get('VAPID_PRIVATE_KEY') || ''
-    const vapidSubject = Deno.env.get('VAPID_SUBJECT') || 'mailto:support@actdrive.in'
+    if (recipients.size === 0) return json({ delivered: 0 })
 
-    if (!vapidPublicKey || !vapidPrivateKey) {
-      return new Response(
-        JSON.stringify({
-          success: true,
-          delivered: 0,
-          reason: 'VAPID keys not configured in Edge Function secrets',
-        }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
-
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') || ''
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
-
-    let query = supabase
-      .from('users')
-      .select('id, role, fcm_token')
-      .not('fcm_token', 'is', null)
-
-    if (payload.userId === 'all_drivers') {
-      query = query.eq('role', 'driver')
-    } else if (payload.userId === 'all_owners') {
-      query = query.eq('role', 'owner')
-    } else if (payload.userId && payload.userId !== 'all_users') {
-      query = query.eq('id', payload.userId)
-    }
-
-    const { data: users, error } = await query
+    const { data: subs, error } = await supabase
+      .from('push_subscriptions')
+      .select('endpoint, user_id, p256dh, auth, failure_count')
+      .in('user_id', Array.from(recipients.keys()))
     if (error) throw error
 
     let delivered = 0
-    let skipped = 0
+    let failed = 0
+    let removed = 0
+    const topic = topicFor(bookingId)
 
-    for (const u of users || []) {
-      const rawToken = String(u.fcm_token || '').trim()
-      if (!rawToken.startsWith('{')) {
-        skipped++
-        continue
-      }
-
-      try {
-        const subscription = JSON.parse(rawToken)
-        if (!subscription?.endpoint) {
-          skipped++
-          continue
+    await Promise.all(
+      ((subs || []) as SubscriptionRow[]).map(async (s) => {
+        const message = recipients.get(s.user_id)
+        if (!message) return
+        try {
+          await webpush.sendNotification(
+            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+            JSON.stringify(message),
+            { TTL: ttlSeconds, urgency, ...(topic ? { topic } : {}) }
+          )
+          delivered++
+          await supabase
+            .from('push_subscriptions')
+            .update({ last_success_at: new Date().toISOString(), failure_count: 0 })
+            .eq('endpoint', s.endpoint)
+        } catch (err) {
+          const status = (err as { statusCode?: number })?.statusCode
+          // 404/410: the browser unsubscribed or the app was uninstalled.
+          if (status === 404 || status === 410 || s.failure_count >= 9) {
+            await supabase.from('push_subscriptions').delete().eq('endpoint', s.endpoint)
+            removed++
+          } else {
+            await supabase
+              .from('push_subscriptions')
+              .update({ failure_count: s.failure_count + 1 })
+              .eq('endpoint', s.endpoint)
+            failed++
+          }
+          console.warn('push failed', status, (err as Error)?.message)
         }
-
-        const defaultUrl = payload.bookingId
-          ? u.role === 'driver'
-            ? `/ride/${payload.bookingId}`
-            : `/booking/${payload.bookingId}`
-          : '/'
-
-        const pushBody = JSON.stringify({
-          title: payload.title || 'ActDrive',
-          body: payload.body || '',
-          bookingId: payload.bookingId || '',
-          url: payload.url || defaultUrl,
-        })
-
-        await webpush.sendNotification(subscription, pushBody)
-        delivered++
-      } catch (pushErr: any) {
-        const statusCode = pushErr?.statusCode
-        if (statusCode === 404 || statusCode === 410) {
-          await supabase.from('users').update({ fcm_token: null }).eq('id', u.id)
-        }
-        skipped++
-      }
-    }
-
-    return new Response(
-      JSON.stringify({ success: true, delivered, skipped }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      })
     )
+
+    return json({ delivered, failed, removed, recipients: recipients.size, devices: subs?.length || 0 })
   } catch (error) {
-    return new Response(
-      JSON.stringify({ error: (error as Error).message }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    console.error('send-push error', error)
+    return json({ error: (error as Error).message }, 500)
   }
 })

@@ -1,60 +1,49 @@
-// Custom Web Push & Notification Click Handler imported by Workbox Service Worker
+// Web Push and notification-click handling, imported by the Workbox service worker.
+// Runs even when ActDrive is closed (subject to the phone's notification settings).
+const RIDE_ALERT_TYPES = ['booking_created', 'urgent_booking', 'ride_reopened']
+
 self.addEventListener('push', (event) => {
-  let payload = {
-    title: 'ActDrive',
-    body: 'You have a new ride update.',
-    url: '/',
-    bookingId: '',
-  }
-
+  let msg = {}
   try {
-    if (event.data) {
-      const parsed = event.data.json()
-      payload = {
-        title: parsed.title || payload.title,
-        body: parsed.body || parsed.message || payload.body,
-        url: parsed.url || (parsed.bookingId ? `/booking/${parsed.bookingId}` : '/'),
-        bookingId: parsed.bookingId || '',
-      }
-    }
+    msg = event.data ? event.data.json() : {}
   } catch {
-    if (event.data) {
-      payload.body = event.data.text()
-    }
+    msg = { body: event.data ? event.data.text() : '' }
   }
 
+  const bookingId = msg.bookingId || ''
+  const isRideAlert = RIDE_ALERT_TYPES.includes(msg.type)
+  const title = msg.title || 'ActDrive'
   const options = {
-    body: payload.body,
+    body: msg.body || msg.message || 'You have a new ride update.',
     icon: '/images/actdrive-logo.jpg',
     badge: '/images/actdrive-logo.jpg',
-    tag: payload.bookingId ? `actdrive-${payload.bookingId}` : 'actdrive-notification',
-    renotify: true,
-    data: {
-      url: payload.url,
-      bookingId: payload.bookingId,
-    },
+    // One notification per booking: "taken"/"expired" updates replace the earlier alert.
+    tag: msg.tag || (bookingId ? `booking-${bookingId}` : 'actdrive-notification'),
+    renotify: !msg.silent,
+    silent: Boolean(msg.silent),
+    requireInteraction: isRideAlert,
+    vibrate: isRideAlert ? [300, 120, 300, 120, 300] : undefined,
+    timestamp: Date.now(),
+    data: { url: msg.url || '/', bookingId },
   }
 
-  event.waitUntil(self.registration.showNotification(payload.title, options))
+  event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/'
+  const targetUrl = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if ('focus' in client) {
-            client.navigate(targetUrl).catch(() => {})
-            return client.focus()
-          }
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      for (const client of clientList) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          await client.focus()
+          if ('navigate' in client) await client.navigate(targetUrl).catch(() => {})
+          return
         }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl)
-        }
-      })
+      }
+      if (self.clients.openWindow) await self.clients.openWindow(targetUrl)
+    })
   )
 })

@@ -5,7 +5,7 @@ import { T } from '@/constants/text'
 import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
-import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
+import { setupForegroundNotifications, syncPushSubscription } from '@/lib/fcm'
 import { isChunkLoadError, lazyWithRetry, reloadAppForUpdate } from '@/lib/lazyWithRetry'
 import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
 import DriverPendingPage from '@/pages/driver/DriverPendingPage'
@@ -286,17 +286,12 @@ export default function App() {
     }
   }, [])
 
+  // Keep this device's push subscription saved for the signed-in user (no prompt).
   useEffect(() => {
-    if (
-      user?.uid &&
-      userDoc &&
-      !userDoc.fcmToken?.startsWith('{') &&
-      'Notification' in window &&
-      Notification.permission === 'granted'
-    ) {
-      requestNotificationPermission(user.uid)
+    if (user?.uid && userDoc) {
+      void syncPushSubscription()
     }
-  }, [user?.uid, userDoc])
+  }, [user?.uid, Boolean(userDoc)])
 
   return (
     <BrowserRouter>

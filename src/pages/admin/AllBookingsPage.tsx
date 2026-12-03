@@ -685,9 +685,7 @@ export default function AllBookingsPage() {
                       <span>Driver Status: </span>
                       <strong className="text-emerald-800">
                         {driverRecord
-                          ? `${driverRecord.approved ? 'Approved' : driverRecord.status} · ${
-                              driverRecord.online ? 'Online' : 'Offline'
-                            }`
+                          ? driverRecord.approved ? 'Approved' : driverRecord.status
                           : 'Confirmed'}
                       </strong>
                     </div>

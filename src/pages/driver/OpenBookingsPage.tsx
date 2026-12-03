@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/hooks/useAuth'
 import { useOpenBookings, useDriverBookings, acceptBooking } from '@/hooks/useBookings'
-import { toggleDriverOnline } from '@/hooks/useDrivers'
+import { RideAlertsBanner, RideAlertsChip, useRideAlerts } from '@/components/driver/RideAlerts'
 import { T } from '@/constants/text'
 import { PRICING } from '@/config/pricing'
 import { Header } from '@/components/layout/Header'
@@ -16,8 +16,6 @@ import {
   Clock,
   Car,
   Calendar,
-  Wifi,
-  WifiOff,
   Zap,
   ArrowRight,
   ArrowRightLeft,
@@ -51,7 +49,6 @@ import {
 } from 'lucide-react'
 import { checkDriverCanAccept } from '@/services/walletService'
 import { useDriverWallet } from '@/hooks/useDriverWallet'
-import { requestNotificationPermission } from '@/lib/fcm'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { Booking } from '@/types'
 import { sortDriverBookings } from '@/lib/bookingSort'
@@ -107,12 +104,12 @@ export default function OpenBookingsPage() {
   const [showFiltersModal, setShowFiltersModal] = useState(false)
 
   const [accepting, setAccepting] = useState<string | null>(null)
-  const [togglingOnline, setTogglingOnline] = useState(false)
   const [previewBooking, setPreviewBooking] = useState<Booking | null>(null)
   const [suggestedCity, setSuggestedCity] = useState<string | null>(null)
   const [suggestionSource, setSuggestionSource] = useState<'geo' | 'drop'>('geo')
 
-  const isOnline = driverDoc?.online ?? false
+  // Approved drivers are always available; ride alerts replace the old Online/Offline switch.
+  const rideAlerts = useRideAlerts()
 
   // Driver Location Resolution
   const driverHomeCity = (driverDoc?.city || userDoc?.city || 'coimbatore').toLowerCase().trim()
@@ -484,22 +481,6 @@ export default function OpenBookingsPage() {
     user?.uid,
   ])
 
-  const handleToggleOnline = async () => {
-    if (!user) return
-    setTogglingOnline(true)
-    try {
-      const nextState = !isOnline
-      await toggleDriverOnline(user.uid, nextState)
-      if (nextState && 'Notification' in window && Notification.permission === 'default') {
-        requestNotificationPermission(user.uid)
-      }
-    } catch {
-      toast.error(T.errorGeneric)
-    } finally {
-      setTogglingOnline(false)
-    }
-  }
-
   const handleAccept = async (bookingId: string) => {
     if (!userDoc || !user) return
 
@@ -578,31 +559,11 @@ export default function OpenBookingsPage() {
       <Header
         title={T.openBookings}
         showLogout
-        right={
-          <button
-            id="btn-toggle-online"
-            onClick={handleToggleOnline}
-            disabled={togglingOnline}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer border"
-            style={{
-              background: isOnline
-                ? 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)'
-                : 'linear-gradient(135deg, rgba(255,255,255,0.85) 0%, rgba(240,248,242,0.6) 100%)',
-              color: '#15220f',
-              borderColor: 'rgba(255, 255, 255, 0.95)',
-              boxShadow: isOnline
-                ? '0 4px 14px rgba(185, 230, 25, 0.45), inset 0 1px 1px #fff'
-                : '0 2px 8px rgba(70,95,80,0.08), inset 0 1px 1px #fff',
-            }}
-          >
-            {isOnline ? <Wifi size={13} className="text-[#15220f]" /> : <WifiOff size={13} className="text-[#6e806f]" />}
-            <span>{isOnline ? T.online : T.offline}</span>
-            {isOnline && <span className="w-2 h-2 rounded-full bg-[#15220f] ml-0.5" />}
-          </button>
-        }
+        right={<RideAlertsChip {...rideAlerts} />}
       />
 
       <div className="page-content px-4 py-3 pb-24">
+        <RideAlertsBanner {...rideAlerts} />
         {/* Today's Location Chip & Home City Header */}
         <div className="flex items-center justify-between mb-2.5 px-1">
           <button
@@ -756,9 +717,9 @@ export default function OpenBookingsPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={!canTake.ok || isAcceptingThis || !isOnline}
+                        disabled={!canTake.ok || isAcceptingThis}
                         onClick={() => handleAccept(rBooking.id)}
-                        className={`flex-1 !py-1.5 text-xs font-black rounded-full shadow-xs transition-all ${canTake.ok && isOnline
+                        className={`flex-1 !py-1.5 text-xs font-black rounded-full shadow-xs transition-all ${canTake.ok
                           ? 'bg-[#15220f] text-white hover:bg-black cursor-pointer'
                           : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
                           }`}
@@ -810,11 +771,6 @@ export default function OpenBookingsPage() {
               <span>Live Rides Feed</span>
             </p>
           </div>
-          {!isOnline && (
-            <div className="text-[11px] font-semibold text-amber-800 bg-amber-500/15 border border-amber-500/30 px-3 py-1 rounded-full backdrop-blur-md">
-              Go online to accept rides
-            </div>
-          )}
         </div>
 
         {/* Filter Section Card */}
@@ -1634,7 +1590,7 @@ export default function OpenBookingsPage() {
                       >
                         <span>Cancelled by You</span>
                       </button>
-                    ) : isOnline ? (
+                    ) : (
                       <button
                         id={`btn-accept-${booking.id}`}
                         className={`flex-1 !py-2 text-xs font-black flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shadow-md ${isNightTrip
@@ -1654,13 +1610,6 @@ export default function OpenBookingsPage() {
                             <ArrowRight size={14} className={!isNightTrip && isHighOrUrgent ? 'text-rose-950 stroke-[2.5]' : ''} />
                           </>
                         )}
-                      </button>
-                    ) : (
-                      <button
-                        className="btn-liquid-glass flex-1 !py-2 text-xs font-bold opacity-70 cursor-not-allowed"
-                        disabled
-                      >
-                        Go Online to Accept
                       </button>
                     )}
                   </div>
@@ -1971,7 +1920,7 @@ export default function OpenBookingsPage() {
                     <AlertTriangle size={15} className="text-amber-600" />
                     <span>Schedule Conflict (Unavailable)</span>
                   </button>
-                ) : isOnline ? (
+                ) : (
                   <button
                     type="button"
                     id="btn-modal-accept-ride"
@@ -1985,14 +1934,6 @@ export default function OpenBookingsPage() {
                   >
                     <span>Accept Ride (₹{previewBooking.driverPay})</span>
                     <ArrowRight size={16} />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="btn-liquid-glass flex-2 py-3 text-xs font-bold opacity-60 cursor-not-allowed"
-                  >
-                    Go Online to Accept
                   </button>
                 )}
               </div>

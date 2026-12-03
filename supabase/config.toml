@@ -6,8 +6,9 @@ verify_jwt = true
 [functions.monitor-trip-delays]
 verify_jwt = true
 
+# Called only by the database (pg_net) with the x-actdrive-secret header, checked in the function
 [functions.send-push]
-verify_jwt = true
+verify_jwt = false
 
 # Twilio posts delivery status callbacks and STOP replies without a Supabase JWT
 [functions.twilio-webhook]

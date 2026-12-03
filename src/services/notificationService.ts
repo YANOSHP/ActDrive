@@ -1,5 +1,4 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
-import { formatPhoneDisplay } from '@/lib/phone'
 import { AppNotification, Booking } from '@/types'
 
 const LOCAL_STORAGE_KEY_PREFIX = 'actdrive_notifications_'
@@ -128,22 +127,22 @@ export async function createNotification(
   const existing = getLocalNotifications(targetKey)
   saveLocalNotifications(targetKey, [newNotif, ...existing])
 
-  // 2. Attempt saving to Supabase DB table if it exists (swallows error gracefully if table not yet created)
+  // 2. Persist. The database pushes every saved notification to the recipient's devices
+  //    (trigger -> send-push), so delivery does not depend on this browser staying open.
   if (isSupabaseConfigured) {
-    try {
-      await supabase.from('notifications').insert({
-        id: newNotif.id,
-        user_id: newNotif.userId,
-        title: newNotif.title,
-        message: newNotif.message,
-        type: newNotif.type,
-        booking_id: newNotif.bookingId || null,
-        read: false,
-        data: newNotif.data || {},
-        created_at: newNotif.createdAt,
-      })
-    } catch {
-      // Table doesn't exist yet in remote schema, realtime broadcast still functions seamlessly
+    const { error } = await supabase.from('notifications').insert({
+      id: newNotif.id,
+      user_id: newNotif.userId,
+      title: newNotif.title,
+      message: newNotif.message,
+      type: newNotif.type,
+      booking_id: newNotif.bookingId || null,
+      read: false,
+      data: newNotif.data || {},
+      created_at: newNotif.createdAt,
+    })
+    if (error) {
+      console.error('Notification was not saved:', error.message)
     }
   }
 
@@ -173,130 +172,7 @@ export async function createNotification(
     window.dispatchEvent(new CustomEvent('actdrive_notification', { detail: newNotif }))
   }
 
-  // 6. Dispatch Web Push for closed-app / background delivery via Supabase Edge Function
-  if (isSupabaseConfigured) {
-    supabase.functions
-      .invoke('send-push', {
-        body: {
-          userId: newNotif.userId,
-          title: newNotif.title,
-          body: newNotif.message,
-          bookingId: newNotif.bookingId,
-        },
-      })
-      .catch(() => {})
-  }
-
   return newNotif
-}
-
-/**
- * Broadcasts required notifications when a car owner creates a new booking:
- * 1. Owner gets confirmation notification
- * 2. All drivers get a "New Ride Available!" alert
- */
-export async function sendBookingCreatedNotifications(booking: Booking): Promise<void> {
-  const isUrgent = booking.isUrgent || booking.priority === 'urgent'
-
-  // 1. Notification for the car owner
-  await createNotification({
-    userId: booking.ownerId,
-    title: isUrgent ? 'Urgent Ride Booked! 🚨' : 'Ride Booked Successfully! 🚗',
-    message: isUrgent
-      ? `Your URGENT booking #${booking.id} (${booking.pickupArea} → ${booking.dropoffArea}) is posted with top priority. Nearby verified drivers have been alerted first!`
-      : `Your booking #${booking.id} (${booking.pickupArea} → ${booking.dropoffArea}) is posted. We have notified verified drivers in ${booking.city || 'your area'}.`,
-    type: isUrgent ? 'urgent_booking' : 'booking_created',
-    bookingId: booking.id,
-    data: {
-      ownerId: booking.ownerId,
-      ownerName: booking.ownerName,
-      pickupArea: booking.pickupArea,
-      dropoffArea: booking.dropoffArea,
-      city: booking.city,
-      price: booking.price,
-      driverPay: booking.driverPay,
-      date: booking.date,
-      time: booking.time,
-    },
-  })
-
-  // 2. Broadcast notification for ALL drivers
-  await createNotification({
-    userId: 'all_drivers',
-    title: isUrgent ? '🚨 URGENT Ride Alert!' : 'New Ride Available! 🔔',
-    message: isUrgent
-      ? `Urgent booking #${booking.id} in ${booking.city || 'your area'} (${booking.pickupArea} → ${booking.dropoffArea}) · Earn ₹${booking.driverPay}. Tap to accept immediately!`
-      : `New booking #${booking.id} in ${booking.city || 'your area'} (${booking.pickupArea} → ${booking.dropoffArea}) · Earn ₹${booking.driverPay}. Tap to accept.`,
-    type: isUrgent ? 'urgent_booking' : 'booking_created',
-    bookingId: booking.id,
-    data: {
-      ownerId: booking.ownerId,
-      ownerName: booking.ownerName,
-      pickupArea: booking.pickupArea,
-      dropoffArea: booking.dropoffArea,
-      city: booking.city,
-      price: booking.price,
-      driverPay: booking.driverPay,
-      date: booking.date,
-      time: booking.time,
-    },
-  })
-}
-
-/**
- * Broadcasts required notifications when a driver accepts a ride:
- * 1. Car owner gets "Driver Accepted Your Ride!" notification with driver name and contact
- * 2. Driver gets "Ride Accepted!" confirmation notification
- */
-export async function sendDriverAcceptedNotifications(
-  booking: Booking,
-  driver: { uid: string; name: string; phone: string }
-): Promise<void> {
-  // 1. Notification for the CAR OWNER
-  await createNotification({
-    userId: booking.ownerId,
-    title: 'Driver Accepted Your Ride! 🚘',
-    message: `${driver.name} has accepted your booking #${booking.id} (${booking.pickupArea} → ${booking.dropoffArea}). Contact driver: ${formatPhoneDisplay(driver.phone) || driver.phone}. Check Assigned Rides section.`,
-    type: 'driver_accepted',
-    bookingId: booking.id,
-    data: {
-      ownerId: booking.ownerId,
-      ownerName: booking.ownerName,
-      driverId: driver.uid,
-      driverName: driver.name,
-      driverPhone: driver.phone,
-      pickupArea: booking.pickupArea,
-      dropoffArea: booking.dropoffArea,
-      city: booking.city,
-      price: booking.price,
-      driverPay: booking.driverPay,
-      date: booking.date,
-      time: booking.time,
-    },
-  })
-
-  // 2. Notification for the DRIVER
-  await createNotification({
-    userId: driver.uid,
-    title: 'Ride Confirmed! ✅',
-    message: `You accepted booking #${booking.id} for ${booking.ownerName || 'Car Owner'}. Pickup on ${booking.date} at ${booking.time}. Check My Rides.`,
-    type: 'driver_accepted',
-    bookingId: booking.id,
-    data: {
-      ownerId: booking.ownerId,
-      ownerName: booking.ownerName,
-      driverId: driver.uid,
-      driverName: driver.name,
-      driverPhone: driver.phone,
-      pickupArea: booking.pickupArea,
-      dropoffArea: booking.dropoffArea,
-      city: booking.city,
-      price: booking.price,
-      driverPay: booking.driverPay,
-      date: booking.date,
-      time: booking.time,
-    },
-  })
 }
 
 /**

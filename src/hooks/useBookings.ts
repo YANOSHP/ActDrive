@@ -42,10 +42,6 @@ import { Booking, BookingPrivate, SavedCar } from '@/types'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired, checkDriverRideConflict, CONFLICT_ERROR_MESSAGE } from '@/lib/rideScheduling'
 import { cancelDriverBookingDirect, reassignDelayedNextTrip as cancelServiceReassignDelayedNextTrip } from '@/services/cancellationService'
-import {
-  sendBookingCreatedNotifications,
-  sendDriverAcceptedNotifications,
-} from '@/services/notificationService'
 import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 
@@ -75,7 +71,6 @@ export function useOwnerBookings(ownerId: string | undefined) {
               const nowMs = Date.now()
               const mapped = res.map((b) => {
                 if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
-                  updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
                   return { ...b, status: 'expired' as const }
                 }
                 return b
@@ -127,7 +122,6 @@ export function useOwnerBookings(ownerId: string | undefined) {
           // 1. Auto-expire unaccepted open rides whose pickup time has passed
           if (b.status === 'open' && isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)) {
             hasChanges = true
-            updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
             return { ...b, status: 'expired' as const }
           }
 
@@ -258,7 +252,6 @@ export function useDriverBookings(driverId: string | undefined) {
                   b.status === 'open' &&
                   isRidePickupExpired(b.date, b.time, b.startDatetime, nowMs)
                 ) {
-                  updateSupabaseBookingStatus(b.id, 'expired').catch(() => {})
                   return { ...b, status: 'expired' as const }
                 }
                 return b
@@ -318,7 +311,6 @@ export function useBooking(bookingId: string | undefined) {
             if (active) {
               const nowMs = Date.now()
               if (res && res.status === 'open' && isRidePickupExpired(res.date, res.time, res.startDatetime, nowMs)) {
-                updateSupabaseBookingStatus(res.id, 'expired').catch(() => {})
                 res = { ...res, status: 'expired' }
               }
               setBooking(res)
@@ -363,7 +355,6 @@ export function useBooking(bookingId: string | undefined) {
       // 1. Check if unaccepted open ride has passed pickup time (expired)
       if (isRidePickupExpired(booking.date, booking.time, booking.startDatetime, nowMs)) {
         setBooking((prev) => (prev ? { ...prev, status: 'expired' } : prev))
-        updateSupabaseBookingStatus(booking.id, 'expired').catch(() => {})
         return
       }
 
@@ -409,15 +400,7 @@ export async function acceptBooking(
         return false
       }
 
-      try {
-        const updated = await fetchSupabaseBookingById(bookingId)
-        if (updated) {
-          await sendDriverAcceptedNotifications(updated, driver)
-        }
-      } catch (err) {
-        console.warn('Failed to dispatch driver accepted notification:', err)
-      }
-
+      // Owner and driver confirmations are sent by the database trigger.
       return true
     } catch (err: any) {
       const msg = err?.message || ''
@@ -465,12 +448,6 @@ export async function acceptBooking(
   b.driverId = driver.uid
   b.driverName = driver.name
   b.driverPhone = driver.phone
-
-  try {
-    await sendDriverAcceptedNotifications(b, driver)
-  } catch (err) {
-    console.warn('Failed to dispatch driver accepted notification:', err)
-  }
 
   return true
 }
@@ -861,23 +838,8 @@ export async function createBooking(
   }
 
   if (isSupabaseConfigured) {
-    const finalId = await createSupabaseBooking(bookingId, preparedData, privateDetails)
-    try {
-      const created = await fetchSupabaseBookingById(finalId)
-      if (created) {
-        await sendBookingCreatedNotifications(created)
-      } else {
-        await sendBookingCreatedNotifications({
-          ...preparedData,
-          id: finalId,
-          createdAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
-          updatedAt: { toDate: () => new Date(), toMillis: () => Date.now(), seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
-        } as Booking)
-      }
-    } catch (err) {
-      console.warn('Failed to dispatch booking created notifications:', err)
-    }
-    return finalId
+    // Eligible drivers are alerted by the database trigger (trg_booking_lifecycle_notify).
+    return await createSupabaseBooking(bookingId, preparedData, privateDetails)
   }
 
   const newBooking: Booking = {
@@ -888,12 +850,6 @@ export async function createBooking(
   }
   mockBookings.unshift(newBooking)
   mockPrivate[bookingId] = privateDetails
-
-  try {
-    await sendBookingCreatedNotifications(newBooking)
-  } catch (err) {
-    console.warn('Failed to dispatch booking created notifications:', err)
-  }
 
   return bookingId
 }

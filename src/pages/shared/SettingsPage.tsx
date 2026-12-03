@@ -10,7 +10,8 @@ import {
 } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthStore } from '@/store/authStore'
-import { useDriverProfile, toggleDriverOnline } from '@/hooks/useDrivers'
+import { useDriverProfile } from '@/hooks/useDrivers'
+import { RideAlertsBanner, RideAlertsChip, useRideAlerts } from '@/components/driver/RideAlerts'
 import { useDriverBookings } from '@/hooks/useBookings'
 import { DEFAULT_CITIES } from '@/lib/cityRoutes'
 import { Header } from '@/components/layout/Header'
@@ -58,6 +59,7 @@ const LANGUAGES = [
 
 export default function SettingsPage() {
   const { user, userDoc } = useAuth()
+  const rideAlerts = useRideAlerts()
   const { reset } = useAuthStore()
   const navigate = useNavigate()
   const { driver } = useDriverProfile(user?.uid)
@@ -254,23 +256,6 @@ export default function SettingsPage() {
     handleSaveSettings(next)
   }
 
-  // Driver Online Availability Toggle
-  const handleToggleDriverOnline = async () => {
-    if (!user || !driver) return
-    if (!driver.approved) {
-      toast.error('You cannot go online until your account is approved by admin.')
-      return
-    }
-
-    const nextOnline = !driver.online
-    try {
-      await toggleDriverOnline(user.uid, nextOnline)
-      toast.success(`You are now ${nextOnline ? 'ONLINE' : 'OFFLINE'}`)
-    } catch {
-      toast.error('Could not change availability')
-    }
-  }
-
   // Change Email Action
   const handleUpdateEmail = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -399,35 +384,19 @@ export default function SettingsPage() {
         {userDoc?.role === 'driver' && (
           <div className="glass !p-4 space-y-4">
             {driver && (
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-[#142216]">Driver Availability</p>
-                  <p className="text-[11px] text-[#526353]">
-                    {driver.approved
-                      ? driver.online
-                        ? 'You are Online and receiving ride requests.'
-                        : 'You are Offline. Turn on to accept rides.'
-                      : 'Disabled until account verification is approved.'}
-                  </p>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#142216]">Ride Alerts</p>
+                    <p className="text-[11px] text-[#526353]">
+                      {driver.approved
+                        ? 'You receive every new booking in your working city, even when ActDrive is closed.'
+                        : 'Available once your account is approved by admin.'}
+                    </p>
+                  </div>
+                  {driver.approved && <RideAlertsChip {...rideAlerts} />}
                 </div>
-
-                <button
-                  type="button"
-                  id="btn-settings-toggle-online"
-                  onClick={handleToggleDriverOnline}
-                  disabled={!driver.approved}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${!driver.approved
-                      ? 'opacity-40 cursor-not-allowed bg-slate-300'
-                      : driver.online
-                        ? 'bg-[#84cc16]'
-                        : 'bg-slate-300'
-                    }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${driver.online && driver.approved ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                  />
-                </button>
+                {driver.approved && <RideAlertsBanner {...rideAlerts} />}
               </div>
             )}
 

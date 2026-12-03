@@ -35,6 +35,7 @@ import {
   driverCanTakeTrip,
   calculateEstimatedEndDatetime,
 } from '@/lib/cityRoutes'
+import { removePushSubscription } from '@/lib/fcm'
 
 let mockBookings: Booking[] = []
 
@@ -106,7 +107,13 @@ export function mapDbRowToBooking(row: any): Booking {
 
     paymentSettlement: row.fare_summary?.paymentSettlement,
     paymentMethod: row.fare_summary?.paymentSettlement?.method,
-    paymentStatus: row.fare_summary?.paymentSettlement ? 'collected' : undefined,
+    paymentStatus: row.payment_status || (row.fare_summary?.paymentSettlement ? 'collected' : undefined),
+    paymentMode: row.payment_mode || undefined,
+    paidAmount: row.paid_amount != null ? Number(row.paid_amount) : undefined,
+    refundAmount: row.refund_amount != null ? Number(row.refund_amount) : undefined,
+    ownerFee: row.owner_fee != null ? Number(row.owner_fee) : undefined,
+    driverFee: row.driver_fee != null ? Number(row.driver_fee) : undefined,
+    gstAmount: row.gst_amount != null ? Number(row.gst_amount) : undefined,
     collectedAmount: row.fare_summary?.paymentSettlement?.amount,
     collectedAt: row.fare_summary?.paymentSettlement?.collectedAt,
 
@@ -284,6 +291,14 @@ export function mapBookingToDbRow(data: Partial<Booking>): Record<string, any> {
   if (data.cancelledById !== undefined) row.cancelled_by_id = data.cancelledById
   if (data.cancelledAt !== undefined) row.cancelled_at = data.cancelledAt
   if (data.cancelReason !== undefined) row.cancel_reason = data.cancelReason
+
+  if (data.paymentMode !== undefined) row.payment_mode = data.paymentMode
+  if (data.paymentStatus !== undefined) row.payment_status = data.paymentStatus
+  if (data.paidAmount !== undefined) row.paid_amount = data.paidAmount
+  if (data.refundAmount !== undefined) row.refund_amount = data.refundAmount
+  if (data.ownerFee !== undefined) row.owner_fee = data.ownerFee
+  if (data.driverFee !== undefined) row.driver_fee = data.driverFee
+  if (data.gstAmount !== undefined) row.gst_amount = data.gstAmount
 
   if (data.extensions !== undefined) row.extensions = data.extensions
   if (data.isExtended !== undefined) row.is_extended = data.isExtended
@@ -1819,13 +1834,14 @@ export async function notifyAdminsOfDriverSubmission(
       id: `notif-driver-${driverUid}-${adminId}-${Date.now()}`,
       user_id: adminId,
       title: 'New Driver Application Submitted',
-      body: `${driverName || 'A driver'} submitted their documents and is awaiting admin verification.`,
+      message: `${driverName || 'A driver'} submitted their documents and is awaiting admin verification.`,
       type: 'driver_submitted',
       read: false,
       created_at: now,
     }))
 
-    await supabase.from('notifications').insert(rows)
+    const { error } = await supabase.from('notifications').insert(rows)
+    if (error) console.error('Admin driver-submission alert was not saved:', error.message)
   } catch (err) {
     console.warn('Could not notify admins of driver submission:', err)
   }
@@ -1971,6 +1987,8 @@ export async function verifySupabasePhoneOtp(
 
 export async function signOutSupabase(): Promise<void> {
   if (isSupabaseConfigured) {
+    // Needs the session, so it runs before signOut.
+    await removePushSubscription()
     await supabase.auth.signOut()
   }
   localStorage.removeItem('actdrive_mock_session')
@@ -2187,33 +2205,7 @@ export async function rescheduleBookingRpc(
 
     notifyChange()
 
-    // Insert broadcast notification for drivers in that city
-    try {
-      if (oldRow?.city) {
-        const { data: cityDrivers } = await supabase
-          .from('users')
-          .select('id')
-          .eq('role', 'driver')
-          .ilike('city', oldRow.city)
-
-        if (cityDrivers && cityDrivers.length > 0) {
-          const notifications = cityDrivers.map((d: any) => ({
-            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            user_id: d.id,
-            title: 'Rescheduled Ride Available!',
-            message: `A booking in ${oldRow.pickup_area || oldRow.city} was rescheduled for ${dateStr} at ${timeStr}. Tap to accept!`,
-            type: 'ride_reopened',
-            booking_id: bookingId,
-            read: false,
-            created_at: nowIso,
-          }))
-          await supabase.from('notifications').insert(notifications)
-        }
-      }
-    } catch (e) {
-      console.warn('Driver broadcast notification warning:', e)
-    }
-
+    // Eligible drivers are alerted by the database trigger when the booking re-opens.
     notifyChange()
     return { success: true, data: { booking_id: bookingId, status: 'open' } }
   } catch (err: any) {
@@ -2637,19 +2629,7 @@ export async function adminAssignDriverRpc(
       return { success: false, error: updateErr.message }
     }
 
-    try {
-      await supabase.from('notifications').insert({
-        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        user_id: driverId,
-        title: 'New Trip Assigned by Admin',
-        message: `Admin has assigned you to booking #${bookingId}.`,
-        type: 'ride_booked',
-        booking_id: bookingId,
-        read: false,
-        created_at: nowIso,
-      })
-    } catch { }
-
+    // Driver and owner confirmations come from the database trigger on the status change.
     notifyChange()
     return { success: true, data: { booking_id: bookingId, status: 'booked' } }
   } catch (err: any) {

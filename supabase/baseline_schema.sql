@@ -1,5 +1,7 @@
 -- ActDrive baseline schema, generated read-only from the live database's catalog by
--- scripts/schema-export.sql. Apply to an empty Supabase project.
+-- scripts/schema-export.sql. Apply to an empty Supabase project, then run the steps in
+-- supabase/migrations/20261203120000_reliable_booking_notifications.sql that are not schema
+-- (extensions pg_net/pg_cron, cron jobs, Vault secrets).
 begin;
 
 create table public.audit_logs (
@@ -58,7 +60,36 @@ create table public.bookings (
   priority text default 'normal'::text,
   reopened_at timestamp with time zone,
   reopened_from_driver text,
-  excluded_driver_ids text[] default '{}'::text[]
+  excluded_driver_ids text[] default '{}'::text[],
+  cancel_reason text,
+  cancelled_at timestamp with time zone,
+  cancelled_by text,
+  cancelled_by_id text,
+  drop_city text,
+  escalation_level integer,
+  estimated_end_datetime text,
+  driver_arrived_at timestamp with time zone,
+  driver_arrived_lat double precision,
+  driver_arrived_lng double precision,
+  start_otp_attempts integer default 0,
+  start_otp_expires_at timestamp with time zone,
+  end_otp_attempts integer default 0,
+  end_otp_expires_at timestamp with time zone,
+  trip_started_at timestamp with time zone,
+  trip_started_lat double precision,
+  trip_started_lng double precision,
+  trip_completed_at timestamp with time zone,
+  trip_completed_lat double precision,
+  trip_completed_lng double precision,
+  last_modified_by_owner_at timestamp with time zone,
+  last_modified_changes jsonb,
+  payment_mode text,
+  payment_status text,
+  paid_amount numeric,
+  owner_fee numeric,
+  driver_fee numeric,
+  gst_amount numeric,
+  refund_amount numeric
 );
 
 create table public.bookings_private (
@@ -138,6 +169,13 @@ create table public.drivers (
   sandbox_joined boolean default false
 );
 
+create table public.notification_dispatches (
+  booking_id text not null,
+  user_id text not null,
+  event_key text not null,
+  created_at timestamp with time zone default now() not null
+);
+
 create table public.notifications (
   id text default (gen_random_uuid())::text not null,
   user_id text not null,
@@ -165,6 +203,18 @@ create table public.platform_fee_payments (
   paid_at timestamp with time zone,
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
+);
+
+create table public.push_subscriptions (
+  endpoint text not null,
+  user_id text not null,
+  p256dh text not null,
+  auth text not null,
+  user_agent text,
+  created_at timestamp with time zone default now() not null,
+  updated_at timestamp with time zone default now() not null,
+  last_success_at timestamp with time zone,
+  failure_count integer default 0 not null
 );
 
 create table public.support_tickets (
@@ -247,6 +297,8 @@ alter table public.driver_wallets add constraint driver_wallets_pkey PRIMARY KEY
 
 alter table public.drivers add constraint drivers_pkey PRIMARY KEY (id);
 
+alter table public.notification_dispatches add constraint notification_dispatches_pkey PRIMARY KEY (booking_id, user_id, event_key);
+
 alter table public.notifications add constraint notifications_pkey PRIMARY KEY (id);
 
 alter table public.platform_fee_payments add constraint platform_fee_payments_booking_id_key UNIQUE (booking_id);
@@ -256,6 +308,8 @@ alter table public.platform_fee_payments add constraint platform_fee_payments_id
 alter table public.platform_fee_payments add constraint platform_fee_payments_pkey PRIMARY KEY (id);
 
 alter table public.platform_fee_payments add constraint platform_fee_payments_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'paid'::text, 'failed'::text])));
+
+alter table public.push_subscriptions add constraint push_subscriptions_pkey PRIMARY KEY (endpoint);
 
 alter table public.support_tickets add constraint support_tickets_pkey PRIMARY KEY (id);
 
@@ -276,6 +330,8 @@ alter table public.cancel_requests add constraint cancel_requests_booking_id_fke
 CREATE UNIQUE INDEX idx_cancel_requests_active_booking ON public.cancel_requests USING btree (booking_id) WHERE (status = ANY (ARRAY['pending'::text, 'escalated'::text]));
 
 CREATE UNIQUE INDEX idx_users_phone_unique ON public.users USING btree (phone) WHERE ((phone IS NOT NULL) AND (btrim(phone) <> ''::text));
+
+CREATE INDEX push_subscriptions_user_id_idx ON public.push_subscriptions USING btree (user_id);
 
 CREATE OR REPLACE FUNCTION public.accept_booking(p_booking_id text, p_driver_id text, p_driver_name text, p_driver_phone text)
  RETURNS jsonb
@@ -307,6 +363,25 @@ BEGIN
     RAISE EXCEPTION 'You cannot accept this trip because you previously cancelled it.';
   END IF;
 
+  -- Only approved, active drivers can accept, and never after the pickup time.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.drivers d
+    WHERE d.id = p_driver_id AND d.approved IS TRUE AND d.status = 'approved'
+  ) THEN
+    RAISE EXCEPTION 'Your driver account is not approved to accept rides yet.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.users u
+    WHERE u.id = p_driver_id AND COALESCE(u.account_status, 'active') <> 'active'
+  ) THEN
+    RAISE EXCEPTION 'Your account is suspended. Please contact ActDrive support.';
+  END IF;
+
+  IF public.booking_pickup_at(v_booking.date, v_booking.time, v_booking.start_datetime) <= now() THEN
+    RAISE EXCEPTION 'This ride has already expired as the scheduled pickup time has passed.';
+  END IF;
+
   UPDATE public.bookings
   SET
     status = 'booked',
@@ -322,6 +397,35 @@ BEGIN
     'status', 'booked'
   );
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.actdrive_call_function(p_function text, p_body jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+declare
+  v_url text;
+  v_secret text;
+begin
+  select decrypted_secret into v_url from vault.decrypted_secrets where name = 'actdrive_functions_url';
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'actdrive_push_secret';
+  if v_url is null or v_secret is null then
+    raise warning 'actdrive_call_function: Vault secrets missing, % not called', p_function;
+    return;
+  end if;
+
+  perform net.http_post(
+    url := v_url || '/' || p_function,
+    body := p_body,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-actdrive-secret', v_secret),
+    timeout_milliseconds := 10000
+  );
+exception when others then
+  raise warning 'actdrive_call_function(%) failed: %', p_function, sqlerrm;
+end;
 $function$
 ;
 
@@ -369,9 +473,8 @@ BEGIN
   v_wallet := public.recompute_driver_wallet(p_driver_id);
 
   INSERT INTO public.audit_logs (
-    id, admin_uid, admin_name_or_email, action, target_uid, details, created_at
+    admin_uid, admin_name_or_email, action, target_uid, details, "timestamp"
   ) VALUES (
-    'audit_' || replace(gen_random_uuid()::TEXT, '-', ''),
     COALESCE(NULLIF(trim(p_admin_uid), ''), 'admin'),
     COALESCE(NULLIF(trim(p_admin_name), ''), 'Admin'),
     'WALLET_' || upper(p_action),
@@ -411,7 +514,7 @@ BEGIN
     )
   LOOP
     INSERT INTO public.notifications (
-      id, user_id, title, body, type, read, created_at
+      id, user_id, title, message, type, read, created_at
     ) VALUES (
       'notif_bc_' || replace(gen_random_uuid()::TEXT, '-', ''),
       v_user.id,
@@ -425,9 +528,8 @@ BEGIN
   END LOOP;
 
   INSERT INTO public.audit_logs (
-    id, admin_uid, admin_name_or_email, action, target_uid, details, created_at
+    admin_uid, admin_name_or_email, action, target_uid, details, "timestamp"
   ) VALUES (
-    'audit_' || replace(gen_random_uuid()::TEXT, '-', ''),
     COALESCE(NULLIF(trim(p_admin_uid), ''), 'admin'),
     COALESCE(NULLIF(trim(p_admin_name), ''), 'Admin'),
     'ADMIN_BROADCAST',
@@ -471,7 +573,7 @@ BEGIN
 
   IF v_booking.owner_id IS NOT NULL THEN
     INSERT INTO public.notifications (
-      id, user_id, title, body, type, booking_id, read, created_at
+      id, user_id, title, message, type, booking_id, read, created_at
     ) VALUES (
       'notif_adm_cxl_o_' || replace(gen_random_uuid()::TEXT, '-', ''),
       v_booking.owner_id,
@@ -487,7 +589,7 @@ BEGIN
 
   IF v_booking.driver_id IS NOT NULL THEN
     INSERT INTO public.notifications (
-      id, user_id, title, body, type, booking_id, read, created_at
+      id, user_id, title, message, type, booking_id, read, created_at
     ) VALUES (
       'notif_adm_cxl_d_' || replace(gen_random_uuid()::TEXT, '-', ''),
       v_booking.driver_id,
@@ -501,9 +603,8 @@ BEGIN
   END IF;
 
   INSERT INTO public.audit_logs (
-    id, admin_uid, admin_name_or_email, action, target_uid, details, created_at
+    admin_uid, admin_name_or_email, action, target_uid, details, "timestamp"
   ) VALUES (
-    'audit_' || replace(gen_random_uuid()::TEXT, '-', ''),
     COALESCE(NULLIF(trim(p_admin_uid), ''), 'admin'),
     COALESCE(NULLIF(trim(p_admin_name), ''), 'Admin'),
     'BOOKING_FORCE_CANCELLED',
@@ -549,7 +650,7 @@ BEGIN
   END IF;
 
   INSERT INTO public.notifications (
-    id, user_id, title, body, type, read, created_at
+    id, user_id, title, message, type, read, created_at
   ) VALUES (
     'notif_susp_' || replace(gen_random_uuid()::TEXT, '-', ''),
     p_target_uid,
@@ -564,9 +665,8 @@ BEGIN
   );
 
   INSERT INTO public.audit_logs (
-    id, admin_uid, admin_name_or_email, action, target_uid, details, created_at
+    admin_uid, admin_name_or_email, action, target_uid, details, "timestamp"
   ) VALUES (
-    'audit_' || replace(gen_random_uuid()::TEXT, '-', ''),
     COALESCE(NULLIF(trim(p_admin_uid), ''), 'admin'),
     COALESCE(NULLIF(trim(p_admin_name), ''), 'Admin'),
     CASE WHEN p_suspended THEN 'USER_SUSPENDED' ELSE 'USER_REACTIVATED' END,
@@ -577,6 +677,52 @@ BEGIN
 
   RETURN jsonb_build_object('success', true, 'suspended', p_suspended);
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.booking_alert_drivers(p_booking bookings)
+ RETURNS SETOF text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select d.id
+  from public.drivers d
+  left join public.users u on u.id = d.id
+  where d.approved is true
+    and d.status = 'approved'
+    and coalesce(u.account_status, 'active') = 'active'
+    and d.id <> all (coalesce(p_booking.excluded_driver_ids, '{}'::text[]))
+    and d.id is distinct from p_booking.reopened_from_driver
+    and d.id is distinct from p_booking.owner_id
+    and lower(trim(p_booking.city)) = lower(trim(
+      case
+        when coalesce(d.current_city, u.current_city) is not null
+         and coalesce(d.current_city_updated_at, u.current_city_updated_at) > now() - interval '12 hours'
+          then coalesce(d.current_city, u.current_city)
+        else coalesce(nullif(trim(d.city), ''), u.city)
+      end
+    ));
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.booking_pickup_at(p_date text, p_time text, p_start text)
+ RETURNS timestamp with time zone
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+begin
+  begin
+    return (p_date || ' ' || p_time)::timestamp at time zone 'Asia/Kolkata';
+  exception when others then
+    begin
+      return p_start::timestamp at time zone 'Asia/Kolkata';
+    exception when others then
+      return null;
+    end;
+  end;
+end;
 $function$
 ;
 
@@ -1031,6 +1177,26 @@ END;
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.expire_open_bookings()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_count integer;
+begin
+  perform set_config('actdrive.in_rpc', 'true', true);
+  update public.bookings
+  set status = 'expired', updated_at = now()
+  where status = 'open'
+    and public.booking_pickup_at(date, time, start_datetime) <= now();
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.fn_block_driver_direct_cancel()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1070,6 +1236,129 @@ BEGIN
 
   RETURN NEW;
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.fn_booking_lifecycle_notify()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_old text := case when tg_op = 'UPDATE' then old.status else null end;
+  v_urgent boolean := coalesce(new.is_urgent, false) or new.priority = 'urgent';
+  v_pickup timestamptz;
+  v_when text;
+  v_route text;
+  v_city text;
+  v_key text;
+  v_driver text;
+  v_count integer;
+  v_title text;
+  v_type text;
+  v_retract text[];
+  v_retract_msg text;
+begin
+  begin
+    v_pickup := public.booking_pickup_at(new.date, new.time, new.start_datetime);
+    v_when := coalesce(to_char(v_pickup at time zone 'Asia/Kolkata', 'DD Mon, HH12:MI AM'), new.date || ' ' || new.time);
+    v_route := coalesce(nullif(new.pickup_area, ''), 'Pickup') || ' → ' || coalesce(nullif(new.dropoff_area, ''), 'Drop');
+    v_city := initcap(coalesce(nullif(new.city, ''), 'your city'));
+
+    if new.status = 'open' and v_old is distinct from 'open' then
+      -- New or re-opened booking: alert every eligible driver once.
+      -- created_at makes the key unique per booking even if an id is ever reused.
+      v_key := 'available:' || coalesce(new.created_at::text, '') || ':' || coalesce(new.date, '') || ' '
+        || coalesce(new.time, '') || ':' || coalesce(new.reopened_at::text, '');
+      v_type := case when v_urgent then 'urgent_booking' when tg_op = 'UPDATE' then 'ride_reopened' else 'booking_created' end;
+      v_title := case
+        when v_urgent then '🚨 Urgent ride in ' || v_city
+        when tg_op = 'UPDATE' then 'Ride available again in ' || v_city
+        else 'New ride in ' || v_city
+      end;
+
+      for v_driver in select public.booking_alert_drivers(new) loop
+        insert into public.notification_dispatches (booking_id, user_id, event_key)
+        values (new.id, v_driver, v_key)
+        on conflict do nothing;
+        get diagnostics v_count = row_count;
+
+        if v_count > 0 then
+          insert into public.notifications (user_id, title, message, type, booking_id, data)
+          values (
+            v_driver, v_title,
+            '#' || new.id || ' · ' || v_route || ' · ' || v_when || ' · Earn ₹' || coalesce(new.driver_pay::text, '—') || '. Tap to view and accept.',
+            v_type, new.id,
+            jsonb_build_object(
+              'bookingId', new.id, 'city', new.city, 'pickupArea', new.pickup_area,
+              'dropoffArea', new.dropoff_area, 'date', new.date, 'time', new.time,
+              'driverPay', new.driver_pay, 'isUrgent', v_urgent, 'url', '/'
+            )
+          );
+        end if;
+      end loop;
+
+    elsif v_old = 'open' and new.status <> 'open' then
+      -- Booking left the open pool: replace the alert on every other alerted driver's phone.
+      select array_agg(distinct nd.user_id) into v_retract
+      from public.notification_dispatches nd
+      where nd.booking_id = new.id
+        and nd.event_key like 'available:%'
+        and nd.user_id is distinct from new.driver_id;
+
+      if new.status in ('booked', 'confirmed') and new.driver_id is not null then
+        v_retract_msg := 'Ride #' || new.id || ' was taken by another driver.';
+
+        insert into public.notifications (user_id, title, message, type, booking_id, data)
+        values (
+          new.owner_id, 'Driver accepted your ride ✅',
+          coalesce(nullif(new.driver_name, ''), 'A driver') || ' accepted booking #' || new.id || ' (' || v_route || ', ' || v_when || ').'
+            || case when coalesce(new.driver_phone, '') <> '' then ' Contact: ' || new.driver_phone || '.' else '' end,
+          'driver_accepted', new.id,
+          jsonb_build_object('bookingId', new.id, 'driverId', new.driver_id, 'driverName', new.driver_name,
+                             'driverPhone', new.driver_phone, 'url', '/booking/' || new.id)
+        );
+
+        insert into public.notifications (user_id, title, message, type, booking_id, data)
+        values (
+          new.driver_id, 'Ride confirmed ✅',
+          'Booking #' || new.id || ' is yours. Pickup ' || v_when || ' at ' || coalesce(nullif(new.pickup_area, ''), 'the pickup point')
+            || ' for ' || coalesce(nullif(new.owner_name, ''), 'the owner') || '.',
+          'driver_accepted', new.id,
+          jsonb_build_object('bookingId', new.id, 'ownerName', new.owner_name, 'url', '/ride/' || new.id)
+        );
+
+      elsif new.status = 'expired' then
+        v_retract_msg := 'Ride #' || new.id || ' has expired.';
+
+        insert into public.notifications (user_id, title, message, type, booking_id, data)
+        values (
+          new.owner_id, 'Booking expired ⏰',
+          'No driver accepted booking #' || new.id || ' (' || v_route || ') before the pickup time (' || v_when
+            || '). Open it to reschedule or cancel.',
+          'booking_expired', new.id,
+          jsonb_build_object('bookingId', new.id, 'url', '/booking/' || new.id)
+        );
+
+      elsif new.status = 'cancelled' then
+        v_retract_msg := 'Ride #' || new.id || ' was cancelled.';
+      else
+        v_retract_msg := 'Ride #' || new.id || ' is no longer available.';
+      end if;
+
+      if v_retract is not null and array_length(v_retract, 1) > 0 then
+        perform public.actdrive_call_function('send-push', jsonb_build_object(
+          'mode', 'replace', 'bookingId', new.id, 'userIds', to_jsonb(v_retract),
+          'title', 'Ride no longer available', 'body', v_retract_msg
+        ));
+      end if;
+    end if;
+  exception when others then
+    raise warning 'fn_booking_lifecycle_notify(%): %', new.id, sqlerrm;
+  end;
+  return new;
+end;
 $function$
 ;
 
@@ -1116,6 +1405,22 @@ END;
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.fn_push_on_notification()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  -- Shared broadcast rows ('all_drivers', ...) are in-app only; drivers get personal rows.
+  if new.user_id is not null and new.user_id not like 'all\_%' then
+    perform public.actdrive_call_function('send-push', jsonb_build_object('type', 'INSERT', 'record', to_jsonb(new)));
+  end if;
+  return new;
+end;
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.fn_set_booking_priority()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1128,6 +1433,16 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.has_push_subscription()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select exists (select 1 from public.push_subscriptions where user_id = auth.uid()::text);
 $function$
 ;
 
@@ -1263,7 +1578,7 @@ BEGIN
     );
 
     INSERT INTO public.notifications (
-      id, user_id, title, body, type, booking_id, read, created_at
+      id, user_id, title, message, type, booking_id, read, created_at
     ) VALUES (
       'notif_pfee_' || replace(gen_random_uuid()::TEXT, '-', ''),
       p_driver_id,
@@ -1286,6 +1601,20 @@ BEGIN
     'wallet', v_wallet
   );
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.remove_push_subscription(p_endpoint text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  delete from public.push_subscriptions
+  where endpoint = p_endpoint and user_id = auth.uid()::text;
+  return jsonb_build_object('success', true);
+end;
 $function$
 ;
 
@@ -1455,6 +1784,38 @@ END;
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text, p_user_agent text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_uid text := auth.uid()::text;
+begin
+  if v_uid is null then
+    raise exception 'Sign in to enable ride alerts.';
+  end if;
+  if coalesce(p_endpoint, '') = '' or coalesce(p_p256dh, '') = '' or coalesce(p_auth, '') = '' then
+    raise exception 'Invalid push subscription.';
+  end if;
+
+  -- An endpoint belongs to one browser; if another account used this device, it moves here.
+  insert into public.push_subscriptions (endpoint, user_id, p256dh, auth, user_agent)
+  values (p_endpoint, v_uid, p_p256dh, p_auth, left(p_user_agent, 300))
+  on conflict (endpoint) do update set
+    user_id = excluded.user_id,
+    p256dh = excluded.p256dh,
+    auth = excluded.auth,
+    user_agent = excluded.user_agent,
+    updated_at = now(),
+    failure_count = 0;
+
+  return jsonb_build_object('success', true);
+end;
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.verify_and_settle_platform_fee(p_driver_id text, p_payment_ids text[], p_gateway text, p_gateway_payment_id text, p_gateway_order_id text, p_idempotency_key text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1475,7 +1836,7 @@ BEGIN
   IF COALESCE(trim(p_idempotency_key), '') <> '' THEN
     SELECT COUNT(*) INTO v_already_settled
     FROM public.platform_fee_payments
-    WHERE idempotency_key = p_idempotency_key AND status = 'paid';
+    WHERE left(idempotency_key, length(p_idempotency_key) + 1) = p_idempotency_key || '_' AND status = 'paid';
 
     IF v_already_settled > 0 THEN
       v_wallet := public.recompute_driver_wallet(p_driver_id);
@@ -1508,7 +1869,7 @@ BEGIN
       payment_gateway = p_gateway,
       gateway_payment_id = p_gateway_payment_id,
       gateway_order_id = p_gateway_order_id,
-      idempotency_key = COALESCE(NULLIF(trim(p_idempotency_key), ''), p_gateway_payment_id || '_' || v_rec.id),
+      idempotency_key = COALESCE(NULLIF(trim(p_idempotency_key), ''), p_gateway_payment_id) || '_' || v_rec.id,
       failure_reason = NULL,
       paid_at = now(),
       updated_at = now()
@@ -1552,9 +1913,11 @@ $function$
 
 CREATE TRIGGER trg_block_driver_direct_cancel BEFORE UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION fn_block_driver_direct_cancel();
 
+CREATE TRIGGER trg_booking_lifecycle_notify AFTER INSERT OR UPDATE OF status ON public.bookings FOR EACH ROW EXECUTE FUNCTION fn_booking_lifecycle_notify();
+
 CREATE TRIGGER trg_booking_priority BEFORE INSERT ON public.bookings FOR EACH ROW EXECUTE FUNCTION fn_set_booking_priority();
 
-CREATE TRIGGER trg_notify_urgent_booking AFTER INSERT ON public.bookings FOR EACH ROW EXECUTE FUNCTION fn_notify_urgent_booking();
+CREATE TRIGGER trg_push_on_notification AFTER INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION fn_push_on_notification();
 
 alter table public.audit_logs enable row level security;
 
@@ -1570,9 +1933,13 @@ alter table public.driver_wallets enable row level security;
 
 alter table public.drivers enable row level security;
 
+alter table public.notification_dispatches enable row level security;
+
 alter table public.notifications enable row level security;
 
 alter table public.platform_fee_payments enable row level security;
+
+alter table public.push_subscriptions enable row level security;
 
 alter table public.support_tickets enable row level security;
 
@@ -1661,5 +2028,31 @@ alter publication supabase_realtime add table public.users;
 alter publication supabase_realtime add table public.wallet_transactions;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('documents', 'documents', true, null, null) on conflict (id) do nothing;
+
+revoke execute on function public.actdrive_call_function(p_function text, p_body jsonb) from anon;
+
+revoke execute on function public.actdrive_call_function(p_function text, p_body jsonb) from authenticated;
+
+revoke execute on function public.booking_alert_drivers(p_booking bookings) from anon;
+
+revoke execute on function public.booking_alert_drivers(p_booking bookings) from authenticated;
+
+revoke execute on function public.expire_open_bookings() from anon;
+
+revoke execute on function public.expire_open_bookings() from authenticated;
+
+revoke execute on function public.fn_booking_lifecycle_notify() from anon;
+
+revoke execute on function public.fn_booking_lifecycle_notify() from authenticated;
+
+revoke execute on function public.fn_push_on_notification() from anon;
+
+revoke execute on function public.fn_push_on_notification() from authenticated;
+
+revoke execute on function public.has_push_subscription() from anon;
+
+revoke execute on function public.remove_push_subscription(p_endpoint text) from anon;
+
+revoke execute on function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text, p_user_agent text) from anon;
 
 commit;

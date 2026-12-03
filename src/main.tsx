@@ -4,6 +4,9 @@ import { Toaster } from 'react-hot-toast'
 import App from './App'
 import './index.css'
 import { reloadAppForUpdate } from './lib/lazyWithRetry'
+import { registerAppUpdates } from './lib/pwaUpdate'
+
+registerAppUpdates()
 
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()

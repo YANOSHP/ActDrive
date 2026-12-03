@@ -122,11 +122,6 @@ export default function PendingDriversPage() {
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <p className="text-[#142216] font-bold text-sm truncate">{name}</p>
                         <div className="flex items-center gap-1 shrink-0">
-                          {driver.approved && driver.status === 'approved' && driver.online && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              Online
-                            </span>
-                          )}
                           <span
                             className={`badge text-[10px] uppercase font-bold shrink-0 ${
                               driver.approved && driver.status === 'approved'

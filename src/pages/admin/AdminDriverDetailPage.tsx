@@ -265,11 +265,6 @@ export default function AdminDriverDetailPage() {
                   ? 'Rejected'
                   : 'Draft'}
               </span>
-              {isAlreadyApproved && driver.online && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  ● Online Now
-                </span>
-              )}
             </div>
           </div>
 
