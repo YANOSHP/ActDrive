@@ -322,27 +322,9 @@ export default function AllBookingsPage() {
                   className="card !p-4 space-y-3 cursor-pointer transition-all hover:shadow-md"
                   onClick={() => setSelectedBooking(b)}
                 >
-                  {/* Route & Badges */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#142216]">
-                        <MapPin size={14} className="text-[#84cc16] shrink-0" />
-                        <span className="truncate">{b.pickupArea}</span>
-                        <span className="text-[#526353]">→</span>
-                        <span className="truncate text-[#38483a]">
-                          {isRoundTrip
-                            ? isLong && b.dropoffArea && b.dropoffArea !== 'Returns to pickup' && b.dropoffArea !== 'Return to pickup location'
-                              ? b.dropoffArea.includes('Return') ? b.dropoffArea : `${b.dropoffArea} (Return)`
-                              : 'Return to pickup'
-                            : b.dropoffArea}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#526353] mt-0.5 ml-5">
-                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: #{b.id}
-                      </p>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-1 flex-wrap justify-end">
+                  {/* Badges & Route */}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="badge text-[9px] bg-white/90 text-[#142216] border border-white/90 shadow-2xs font-bold">
                         {boardLabel}
                       </span>
@@ -354,6 +336,24 @@ export default function AllBookingsPage() {
                         cancelledBy={b.cancelledBy}
                         viewerRole="admin"
                       />
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#142216]">
+                        <MapPin size={14} className="text-[#84cc16] shrink-0" />
+                        <span className="truncate">{b.pickupArea}</span>
+                        <span className="text-[#526353] shrink-0">→</span>
+                        <span className="truncate text-[#38483a]">
+                          {isRoundTrip
+                            ? isLong && b.dropoffArea && b.dropoffArea !== 'Returns to pickup' && b.dropoffArea !== 'Return to pickup location'
+                              ? b.dropoffArea.includes('Return') ? b.dropoffArea : `${b.dropoffArea} (Return)`
+                              : 'Return to pickup'
+                            : b.dropoffArea}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#526353] mt-0.5 ml-5 truncate">
+                        📍 {b.city} {b.state ? `(${b.state})` : ''} · ID: #{b.id}
+                      </p>
                     </div>
                   </div>
 
@@ -413,10 +413,10 @@ export default function AllBookingsPage() {
                   </div>
 
                   {/* Price & View Details button */}
-                  <div className="flex items-center justify-between pt-1">
-                    <div>
-                      <span className="text-[10px] text-[#6e806f] block">Total Fare</span>
-                      <span className="text-base font-extrabold text-[#142216]">
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <div className="shrink-0">
+                      <span className="text-[10px] text-[#6e806f] block whitespace-nowrap">Total Fare</span>
+                      <span className="text-base font-extrabold text-[#142216] whitespace-nowrap">
                         {PRICING.currency}{b.price}
                       </span>
                     </div>
@@ -427,7 +427,7 @@ export default function AllBookingsPage() {
                         e.stopPropagation()
                         setSelectedBooking(b)
                       }}
-                      className="btn-liquid-glass !py-1.5 !px-3 text-xs font-bold flex items-center gap-1"
+                      className="btn-liquid-glass !w-auto !py-2 !px-4 text-xs font-bold flex items-center gap-1.5 shrink-0"
                     >
                       <Eye size={13} className="text-[#84cc16]" />
                       <span>View Full Details</span>
