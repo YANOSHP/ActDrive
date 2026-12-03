@@ -142,51 +142,53 @@ export default function AllBookingsPage() {
       <Header title={T.allBookings} showBack />
 
       <div className="page-content px-4 py-3">
-        {/* Search - Liquid Capsule */}
-        <div className="liquid-capsule-input mb-4">
-          <div className="liquid-icon-bubble">
-            <Search size={17} />
+        {/* Search & Filter Pills */}
+        <div className="glass !p-3 mb-4 space-y-2.5">
+          <div className="liquid-capsule-input">
+            <div className="liquid-icon-bubble">
+              <Search size={17} />
+            </div>
+            <input
+              id="admin-search-bookings"
+              className="liquid-inner-input"
+              placeholder="Search area, city, owner, driver, or ID…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
-          <input
-            id="admin-search-bookings"
-            className="liquid-inner-input"
-            placeholder="Search area, city, owner, driver, or ID…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
 
-        {/* Filter Pills */}
-        <div className="flex gap-2 overflow-x-auto pb-3 mb-4 scrollbar-none">
-          <button
-            type="button"
-            id="filter-at-risk"
-            onClick={() => setAtRiskOnly(!atRiskOnly)}
-            className={`shrink-0 py-1.5 px-3 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
-              atRiskOnly
-                ? 'bg-rose-700 text-white border-rose-800 shadow-sm animate-pulse'
-                : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
-            }`}
-          >
-            <AlertTriangle size={12} className={atRiskOnly ? 'text-white' : 'text-rose-600'} />
-            <span>At-Risk & Expired ({atRiskCount})</span>
-          </button>
-
-          {STATUS_FILTERS.map((s) => (
+          {/* Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={s}
-              id={`filter-${s}`}
-              onClick={() => {
-                setAtRiskOnly(false)
-                setFilter(s)
-              }}
-              className={`shrink-0 liquid-pill-opt capitalize ${
-                !atRiskOnly && filter === s ? 'active' : 'inactive'
+              type="button"
+              id="filter-at-risk"
+              onClick={() => setAtRiskOnly(!atRiskOnly)}
+              className={`shrink-0 py-1.5 px-3 rounded-full text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                atRiskOnly
+                  ? 'bg-rose-700 text-white border-rose-800 shadow-sm animate-pulse'
+                  : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
               }`}
             >
-              {s === 'all' ? `All (${bookings.length})` : s}
+              <AlertTriangle size={12} className={atRiskOnly ? 'text-white' : 'text-rose-600'} />
+              <span>At-Risk & Expired ({atRiskCount})</span>
             </button>
-          ))}
+
+            {STATUS_FILTERS.map((s) => (
+              <button
+                key={s}
+                id={`filter-${s}`}
+                onClick={() => {
+                  setAtRiskOnly(false)
+                  setFilter(s)
+                }}
+                className={`shrink-0 liquid-pill-opt capitalize ${
+                  !atRiskOnly && filter === s ? 'active' : 'inactive'
+                }`}
+              >
+                {s === 'all' ? `All (${bookings.length})` : s.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
         </div>
 
         {loading ? (

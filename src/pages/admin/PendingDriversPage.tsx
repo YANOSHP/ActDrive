@@ -51,7 +51,7 @@ export default function PendingDriversPage() {
           </div>
 
           {/* Status Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <div className="flex flex-wrap items-center gap-1.5">
             {STATUS_FILTERS.map((f) => {
               const active = statusFilter === f.id
               return (

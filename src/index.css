@@ -379,9 +379,12 @@
   /* 3D Liquid Segmented Capsule Option Pill */
   .liquid-pill-opt {
     border-radius: 9999px;
-    padding: 0.55rem 1.15rem;
-    font-size: 0.85rem;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.78rem;
     font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     display: inline-flex;
@@ -419,6 +422,8 @@
      ───────────────────────────────────────────────────────────── */
   .glass,
   .card {
+    min-width: 0;
+    max-width: 100%;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 250, 244, 0.52) 100%);
     backdrop-filter: blur(32px) saturate(190%) contrast(98%);
     -webkit-backdrop-filter: blur(32px) saturate(190%) contrast(98%);

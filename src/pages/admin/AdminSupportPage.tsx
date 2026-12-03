@@ -66,7 +66,7 @@ export default function AdminSupportPage() {
       <Header title="Support & Complaints" showBack />
 
       <div className="page-content px-4 py-3 space-y-4">
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
+        <div className="glass !p-3 flex flex-wrap items-center gap-1.5">
           {(['all', 'open', 'in_progress', 'resolved'] as const).map((st) => (
             <button
               key={st}

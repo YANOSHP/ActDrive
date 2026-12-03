@@ -273,14 +273,14 @@ export default function AdminDriverDetailPage() {
           </div>
 
           {/* Action Bar */}
-          <div className="flex items-center gap-2 mt-4 pt-3 border-t border-white/60">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 mt-4 pt-3 border-t border-white/60">
             {isAlreadyApproved ? (
               <button
                 id="btn-approve-driver"
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm opacity-95 cursor-default"
+                className="col-span-2 sm:flex-1 py-2.5 px-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm opacity-95 cursor-default"
               >
                 <ShieldCheck size={16} />
                 <span>Approved & Active</span>
@@ -291,7 +291,7 @@ export default function AdminDriverDetailPage() {
                 type="button"
                 onClick={handleApproveDriver}
                 disabled={processing}
-                className="flex-1 py-2.5 px-3 rounded-2xl bg-[#84cc16] hover:bg-[#65a30d] disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
+                className="col-span-2 sm:flex-1 py-2.5 px-3 rounded-2xl bg-[#84cc16] hover:bg-[#65a30d] disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
               >
                 <CheckCircle2 size={16} />
                 <span>{processing ? 'Approving...' : 'Approve All & Activate'}</span>
@@ -337,11 +337,11 @@ export default function AdminDriverDetailPage() {
             </div>
           </div>
 
-          <form onSubmit={handleWalletAdjust} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+          <form onSubmit={handleWalletAdjust} className="flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
             <select
               value={walletAction}
               onChange={(e) => setWalletAction(e.target.value as any)}
-              className="p-2 rounded-xl border border-white bg-white/80 font-bold text-xs outline-none"
+              className="p-2 rounded-xl border border-white bg-white/80 font-bold text-xs outline-none sm:w-36 shrink-0"
             >
               <option value="credit">Credit (+₹)</option>
               <option value="debit">Debit (-₹)</option>
@@ -355,7 +355,7 @@ export default function AdminDriverDetailPage() {
                 placeholder="Amount (₹)"
                 value={walletAmount}
                 onChange={(e) => setWalletAmount(e.target.value)}
-                className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none"
+                className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none sm:w-28 shrink-0"
               />
             )}
             <input
@@ -363,12 +363,12 @@ export default function AdminDriverDetailPage() {
               placeholder="Reason / Note"
               value={walletReason}
               onChange={(e) => setWalletReason(e.target.value)}
-              className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none sm:col-span-1"
+              className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none flex-1 min-w-0"
             />
             <button
               type="submit"
               disabled={adjustingWallet}
-              className="btn-brand !py-2 !px-3 text-xs font-bold"
+              className="btn-brand !w-full sm:!w-auto !py-2 !px-4 text-xs font-bold shrink-0"
             >
               {adjustingWallet ? 'Applying...' : 'Apply'}
             </button>
@@ -550,44 +550,48 @@ export default function AdminDriverDetailPage() {
                 )}
 
                 {/* Document Actions */}
-                <div className="flex items-center gap-2 pt-1 border-t border-white/60">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/60">
                   {d.downloadUrl ? (
                     <a
                       href={d.downloadUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="py-1 px-2.5 rounded-xl bg-white border border-white/90 text-[11px] font-bold text-[#142216] flex items-center gap-1 hover:bg-slate-50"
+                      className="py-1.5 px-2.5 rounded-xl bg-white border border-white/90 text-[11px] font-bold text-[#142216] flex items-center gap-1 hover:bg-slate-50 shrink-0"
                     >
                       <ExternalLink size={12} />
                       <span>View Full Doc</span>
                     </a>
                   ) : (
-                    <span className="text-[10px] text-[#6e806f]">Path: {d.storagePath}</span>
+                    <span className="text-[10px] text-[#6e806f] truncate min-w-0 max-w-full">
+                      Path: {d.storagePath}
+                    </span>
                   )}
 
-                  <div className="flex-1" />
+                  <div className="flex-1 min-w-[8px]" />
 
                   {/* Individual Approve / Reject buttons */}
-                  <button
-                    type="button"
-                    onClick={() => handleApproveDoc(d.docType)}
-                    className="py-1 px-2 rounded-xl bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-[11px] font-bold flex items-center gap-1"
-                  >
-                    <CheckCircle2 size={12} />
-                    <span>Approve</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleApproveDoc(d.docType)}
+                      className="py-1.5 px-2.5 rounded-xl bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <CheckCircle2 size={12} />
+                      <span>Approve</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectModalDoc(d.docType)
-                      setRejectComment(d.reviewerComment || '')
-                    }}
-                    className="py-1 px-2 rounded-xl bg-red-100 text-red-800 hover:bg-red-200 text-[11px] font-bold flex items-center gap-1"
-                  >
-                    <XCircle size={12} />
-                    <span>Reject</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectModalDoc(d.docType)
+                        setRejectComment(d.reviewerComment || '')
+                      }}
+                      className="py-1.5 px-2.5 rounded-xl bg-red-100 text-red-800 hover:bg-red-200 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <XCircle size={12} />
+                      <span>Reject</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

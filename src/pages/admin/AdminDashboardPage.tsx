@@ -37,7 +37,7 @@ export default function AdminDashboardPage() {
   ]
 
   return (
-    <div className="page">
+    <div className="page pb-24">
       <Header title={T.adminDashboard} showLogout />
 
       <div className="page-content px-4 py-3">

@@ -464,7 +464,7 @@ export default function FeesAndTaxesPage() {
               </div>
 
               {/* Filter Pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(['all', 'paid', 'pending', 'failed'] as const).map((st) => (
                   <button
                     key={st}
