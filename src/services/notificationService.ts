@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '@/config/supabase'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { AppNotification, Booking } from '@/types'
 
 const LOCAL_STORAGE_KEY_PREFIX = 'actdrive_notifications_'
@@ -241,7 +242,7 @@ export async function sendDriverAcceptedNotifications(
   await createNotification({
     userId: booking.ownerId,
     title: 'Driver Accepted Your Ride! 🚘',
-    message: `${driver.name} has accepted your booking #${booking.id} (${booking.pickupArea} → ${booking.dropoffArea}). Contact driver: ${driver.phone}. Check Accepted Rides section.`,
+    message: `${driver.name} has accepted your booking #${booking.id} (${booking.pickupArea} → ${booking.dropoffArea}). Contact driver: ${formatPhoneDisplay(driver.phone) || driver.phone}. Check Assigned Rides section.`,
     type: 'driver_accepted',
     bookingId: booking.id,
     data: {

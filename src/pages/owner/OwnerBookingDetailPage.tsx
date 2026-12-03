@@ -24,7 +24,7 @@ import { InvoiceModal } from '@/components/booking/InvoiceModal'
 import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
 import { useDriverProfile, useDriverDocuments } from '@/hooks/useDrivers'
 import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseService'
-import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired } from '@/lib/rideScheduling'
@@ -689,19 +689,55 @@ export default function OwnerBookingDetailPage() {
           </div>
         </div>
 
-        {/* Live Driver Tracking Map for Owner */}
+        {/* Live Driver Tracking Map for Owner (active trips or within 2h of pickup) */}
         {booking.driverId &&
-          ['booked', 'driver_arrived', 'start_pending', 'started', 'complete_pending'].includes(booking.status) &&
-          booking.pickup && (
-            <OwnerDriverMap
-              bookingId={booking.id}
-              driverId={booking.driverId}
-              pickup={booking.pickup}
-              drop={booking.drop}
-              status={booking.status}
-              className="w-full mb-3"
-            />
-          )}
+          ['booked', 'driver_arrived', 'start_pending', 'started', 'complete_pending'].includes(
+            booking.status
+          ) &&
+          booking.pickup &&
+          (() => {
+            const hoursToPickup = getRemainingHours(
+              booking.date,
+              booking.time,
+              booking.startDatetime
+            )
+            const isTrackingWindowOpen =
+              booking.status !== 'booked' ||
+              hoursToPickup === null ||
+              hoursToPickup <= 2
+
+            if (!isTrackingWindowOpen) {
+              return (
+                <div
+                  id="card-tracking-scheduled"
+                  className="glass !p-3.5 mb-3 flex items-center gap-3 border-emerald-200/80"
+                >
+                  <div className="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Clock size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#142216]">
+                      Driver Assigned · Tracking Scheduled
+                    </p>
+                    <p className="text-[11px] text-[#526353] mt-0.5">
+                      Live GPS location and arrival ETA will appear automatically 2 hours before pickup.
+                    </p>
+                  </div>
+                </div>
+              )
+            }
+
+            return (
+              <OwnerDriverMap
+                bookingId={booking.id}
+                driverId={booking.driverId}
+                pickup={booking.pickup}
+                drop={booking.drop}
+                status={booking.status}
+                className="w-full mb-3"
+              />
+            )
+          })()}
 
         {/* Dynamic Start Ride OTP Handshake Card (Only visible AFTER driver taps Start Ride) */}
         {['booked', 'driver_arrived', 'start_pending'].includes(booking.status) && booking.startOtpRequested && (

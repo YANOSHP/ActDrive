@@ -58,7 +58,7 @@ export function NotificationToast({ notif, targetUrl, onDismiss }: NotificationT
             }}
             className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[#2b3e02] bg-[#daf83c]/60 hover:bg-[#daf83c] px-2.5 py-1 rounded-full transition-all cursor-pointer"
           >
-            <span>View Details →</span>
+            <span>{notif.type === 'driver_accepted' ? 'View Driver →' : 'View Details →'}</span>
           </button>
         )}
       </div>
