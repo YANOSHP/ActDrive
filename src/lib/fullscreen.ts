@@ -8,14 +8,16 @@ export function isInstalledApp(): boolean {
 }
 
 /**
- * In a mobile browser tab (not the installed app, which is already fullscreen via the
- * manifest), enter fullscreen on the first user tap so the status bar and the
- * navigation strip are hidden. Browsers only allow fullscreen from a user gesture.
+ * On touch devices, enter fullscreen on the first user tap so the status bar and the
+ * Android navigation strip are hidden. This also covers installed apps that the OS
+ * launched in standalone mode despite the manifest's `display: fullscreen`.
+ * Browsers only allow fullscreen from a user gesture.
  */
 export function enableMobileFullscreen(): void {
   const isTouch = window.matchMedia('(pointer: coarse)').matches
   const el = document.documentElement
-  if (!isTouch || isInstalledApp() || typeof el.requestFullscreen !== 'function') return
+  if (!isTouch || typeof el.requestFullscreen !== 'function') return
+  if (window.matchMedia('(display-mode: fullscreen)').matches) return
 
   const enter = () => {
     if (document.fullscreenElement) return
