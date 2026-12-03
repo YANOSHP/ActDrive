@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Download, X } from 'lucide-react'
+import { isInstalledApp } from '@/lib/fullscreen'
 import { useAuth } from '@/hooks/useAuth'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -19,9 +20,7 @@ export function InstallPrompt() {
       return
     }
 
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
-      ('standalone' in navigator && (navigator as { standalone?: boolean }).standalone)
-    if (isStandalone) {
+    if (isInstalledApp()) {
       return
     }
 
