@@ -1,8 +1,6 @@
-// Follow this setup guide to integrate the Deno language server with your editor:
-// https://deno.land/manual/getting_started/setup_your_environment
-// This code runs in Supabase Edge Functions environment
-
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import webpush from 'npm:web-push@3.6.7'
 
 interface PushPayload {
   userId?: string
@@ -26,14 +24,12 @@ serve(async (req: Request) => {
   try {
     const raw = await req.json()
 
-    // Handle both direct invocation and Supabase database webhook payloads
     let payload: PushPayload
     if (raw.record && raw.type === 'INSERT') {
-      // Database Webhook from public.notifications table
       payload = {
         userId: raw.record.user_id,
         title: raw.record.title,
-        body: raw.record.message,
+        body: raw.record.body || raw.record.message,
         bookingId: raw.record.booking_id,
         data: raw.record.data,
       }
@@ -41,55 +37,86 @@ serve(async (req: Request) => {
       payload = raw
     }
 
-    const fcmServerKey = Deno.env.get('FCM_SERVER_KEY')
-    if (!fcmServerKey) {
-      console.warn('FCM_SERVER_KEY not set. Push notification logged only:', payload.title)
+    const vapidPublicKey = Deno.env.get('VAPID_PUBLIC_KEY') || ''
+    const vapidPrivateKey = Deno.env.get('VAPID_PRIVATE_KEY') || ''
+    const vapidSubject = Deno.env.get('VAPID_SUBJECT') || 'mailto:support@actdrive.in'
+
+    if (!vapidPublicKey || !vapidPrivateKey) {
       return new Response(
         JSON.stringify({
           success: true,
-          delivered: false,
-          reason: 'FCM_SERVER_KEY not configured',
-          payload,
+          delivered: 0,
+          reason: 'VAPID keys not configured in Edge Function secrets',
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
-    // Determine FCM topic or token target
-    let targetTopic = ''
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || ''
+    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+
+    let query = supabase
+      .from('users')
+      .select('id, role, fcm_token')
+      .not('fcm_token', 'is', null)
+
     if (payload.userId === 'all_drivers') {
-      targetTopic = '/topics/all_drivers'
+      query = query.eq('role', 'driver')
     } else if (payload.userId === 'all_owners') {
-      targetTopic = '/topics/all_owners'
-    } else if (payload.userId) {
-      targetTopic = `/topics/user_${payload.userId}`
+      query = query.eq('role', 'owner')
+    } else if (payload.userId && payload.userId !== 'all_users') {
+      query = query.eq('id', payload.userId)
     }
 
-    const fcmResponse = await fetch('https://fcm.googleapis.com/fcm/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `key=${fcmServerKey}`,
-      },
-      body: JSON.stringify({
-        to: targetTopic,
-        notification: {
-          title: payload.title,
-          body: payload.body,
-          icon: '/favicon.ico',
-        },
-        data: {
-          bookingId: payload.bookingId || '',
-          url: payload.url || `/owner/booking/${payload.bookingId || ''}`,
-          ...payload.data,
-        },
-      }),
-    })
+    const { data: users, error } = await query
+    if (error) throw error
 
-    const fcmResult = await fcmResponse.json()
+    let delivered = 0
+    let skipped = 0
+
+    for (const u of users || []) {
+      const rawToken = String(u.fcm_token || '').trim()
+      if (!rawToken.startsWith('{')) {
+        skipped++
+        continue
+      }
+
+      try {
+        const subscription = JSON.parse(rawToken)
+        if (!subscription?.endpoint) {
+          skipped++
+          continue
+        }
+
+        const defaultUrl = payload.bookingId
+          ? u.role === 'driver'
+            ? `/ride/${payload.bookingId}`
+            : `/booking/${payload.bookingId}`
+          : '/'
+
+        const pushBody = JSON.stringify({
+          title: payload.title || 'ActDrive',
+          body: payload.body || '',
+          bookingId: payload.bookingId || '',
+          url: payload.url || defaultUrl,
+        })
+
+        await webpush.sendNotification(subscription, pushBody)
+        delivered++
+      } catch (pushErr: any) {
+        const statusCode = pushErr?.statusCode
+        if (statusCode === 404 || statusCode === 410) {
+          await supabase.from('users').update({ fcm_token: null }).eq('id', u.id)
+        }
+        skipped++
+      }
+    }
 
     return new Response(
-      JSON.stringify({ success: true, delivered: true, fcmResult }),
+      JSON.stringify({ success: true, delivered, skipped }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   } catch (error) {
@@ -99,4 +126,3 @@ serve(async (req: Request) => {
     )
   }
 })
-

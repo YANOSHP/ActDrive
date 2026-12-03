@@ -11,7 +11,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['images/actdrive-logo.jpg'],
+      includeAssets: ['images/actdrive-logo.jpg', 'push-sw.js'],
       manifest: {
         name: 'ActDrive — Book Your Driver',
         short_name: 'ActDrive',
@@ -28,6 +28,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['/push-sw.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         navigateFallback: '/index.html',

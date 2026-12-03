@@ -173,6 +173,20 @@ export async function createNotification(
     window.dispatchEvent(new CustomEvent('actdrive_notification', { detail: newNotif }))
   }
 
+  // 6. Dispatch Web Push for closed-app / background delivery via Supabase Edge Function
+  if (isSupabaseConfigured) {
+    supabase.functions
+      .invoke('send-push', {
+        body: {
+          userId: newNotif.userId,
+          title: newNotif.title,
+          body: newNotif.message,
+          bookingId: newNotif.bookingId,
+        },
+      })
+      .catch(() => {})
+  }
+
   return newNotif
 }
 

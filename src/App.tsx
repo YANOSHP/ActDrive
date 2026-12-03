@@ -280,7 +280,7 @@ export default function App() {
     if (
       user?.uid &&
       userDoc &&
-      !userDoc.fcmToken &&
+      !userDoc.fcmToken?.startsWith('{') &&
       'Notification' in window &&
       Notification.permission === 'granted'
     ) {

@@ -30,7 +30,10 @@ export async function requestNotificationPermission(userId?: string): Promise<st
     }
 
     let token = 'browser-notifications-granted'
-    const vapidKey = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim()
+    const vapidKey = (
+      import.meta.env.VITE_VAPID_PUBLIC_KEY ||
+      'BFWX5NUvJoYbuBQ7_IKeBUSHzd1tHbwoPHshgdCxcuwyopeEeBCqC3pX8RhiDzrE4iAFDnSXs07hOszAZNJGnkY'
+    ).trim()
 
     if (vapidKey && 'serviceWorker' in navigator && 'PushManager' in window) {
       try {
