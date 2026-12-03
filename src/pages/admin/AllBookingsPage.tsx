@@ -1,15 +1,21 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useAllBookings, adminAssignDriver } from '@/hooks/useBookings'
 import { useAllDrivers } from '@/hooks/useDrivers'
 import { useAuth } from '@/hooks/useAuth'
-import { adminForceCancelBooking } from '@/services/supabaseService'
+import {
+  adminForceCancelBooking,
+  fetchSupabaseUser,
+  fetchSupabaseDriver,
+  updateSupabaseBookingStatus,
+  logSupabaseAdminAction,
+} from '@/services/supabaseService'
 import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
 import toast from 'react-hot-toast'
 import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
-import { Booking, BookingStatus } from '@/types'
+import { Booking, BookingStatus, UserDoc, DriverDoc } from '@/types'
 import { PRICING } from '@/config/pricing'
 import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import {
@@ -52,11 +58,89 @@ export default function AllBookingsPage() {
   const [atRiskOnly, setAtRiskOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
+  const [ownerProfile, setOwnerProfile] = useState<UserDoc | null>(null)
+  const [driverUserProfile, setDriverUserProfile] = useState<UserDoc | null>(null)
+  const [driverRecord, setDriverRecord] = useState<DriverDoc | null>(null)
   const [assignDriverId, setAssignDriverId] = useState('')
   const [isAssigning, setIsAssigning] = useState(false)
+  const [nextStatus, setNextStatus] = useState<'open' | 'booked' | 'started' | 'completed' | 'cancelled' | 'cancel_requested' | 'expired'>('open')
+  const [updatingStatus, setUpdatingStatus] = useState(false)
   const [forceCancelReason, setForceCancelReason] = useState('')
   const [forceRefundAmount, setForceRefundAmount] = useState('0')
   const [isForceCancelling, setIsForceCancelling] = useState(false)
+
+  const liveSelectedBooking = selectedBooking
+    ? bookings.find((b) => b.id === selectedBooking.id) || selectedBooking
+    : null
+
+  useEffect(() => {
+    if (!liveSelectedBooking) {
+      setOwnerProfile(null)
+      setDriverUserProfile(null)
+      setDriverRecord(null)
+      return
+    }
+    setNextStatus(
+      (['open', 'booked', 'started', 'completed', 'cancelled', 'cancel_requested', 'expired'].includes(
+        liveSelectedBooking.status
+      )
+        ? liveSelectedBooking.status
+        : 'booked') as 'open' | 'booked' | 'started' | 'completed' | 'cancelled' | 'cancel_requested' | 'expired'
+    )
+    setAssignDriverId(liveSelectedBooking.driverId || '')
+
+    let active = true
+    if (liveSelectedBooking.ownerId) {
+      fetchSupabaseUser(liveSelectedBooking.ownerId)
+        .then((u) => {
+          if (active) setOwnerProfile(u)
+        })
+        .catch(() => {})
+    }
+    if (liveSelectedBooking.driverId) {
+      Promise.all([
+        fetchSupabaseUser(liveSelectedBooking.driverId),
+        fetchSupabaseDriver(liveSelectedBooking.driverId),
+      ])
+        .then(([du, dr]) => {
+          if (active) {
+            setDriverUserProfile(du)
+            setDriverRecord(dr)
+          }
+        })
+        .catch(() => {})
+    } else {
+      setDriverUserProfile(null)
+      setDriverRecord(null)
+    }
+
+    return () => {
+      active = false
+    }
+  }, [liveSelectedBooking?.id, liveSelectedBooking?.driverId, liveSelectedBooking?.ownerId, liveSelectedBooking?.status])
+
+  const handleAdminUpdateStatus = async () => {
+    if (!liveSelectedBooking || nextStatus === liveSelectedBooking.status) return
+    setUpdatingStatus(true)
+    try {
+      await updateSupabaseBookingStatus(liveSelectedBooking.id, nextStatus)
+      await logSupabaseAdminAction(
+        user?.uid || 'admin',
+        userDoc?.name || 'Admin',
+        'BOOKING_STATUS_UPDATED',
+        liveSelectedBooking.id,
+        { from: liveSelectedBooking.status, to: nextStatus }
+      ).catch(() => {})
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
+      }
+      toast.success(`Booking status updated to ${nextStatus.replace('_', ' ')}!`)
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update booking status')
+    } finally {
+      setUpdatingStatus(false)
+    }
+  }
 
   const handleAdminAssignDriver = async () => {
     if (!selectedBooking || !assignDriverId) return
@@ -506,7 +590,7 @@ export default function AllBookingsPage() {
                 <div className="flex items-center justify-between border-b border-white/60 pb-2">
                   <span className="font-bold text-[#142216] flex items-center gap-1.5">
                     <User size={13} className="text-[#84cc16]" />
-                    <span>Car Owner Details</span>
+                    <span>Owner / Customer Details</span>
                   </span>
                   <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
                     <Star size={9} className="fill-amber-500 text-amber-500" />
@@ -515,92 +599,156 @@ export default function AllBookingsPage() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-[#526353]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#526353]">
                   <div>
                     <span>Name: </span>
-                    <strong className="text-[#142216]">{selectedBooking.ownerName}</strong>
+                    <strong className="text-[#142216]">
+                      {ownerProfile?.name || selectedBooking.ownerName}
+                    </strong>
                   </div>
                   <div>
-                    <span>Owner UID: </span>
-                    <strong className="text-[#142216] font-mono text-[10px]">
-                      {selectedBooking.ownerId}
+                    <span>Phone: </span>
+                    <strong className="text-[#142216]">
+                      {ownerProfile?.phone || selectedBooking.ownerPhone || 'Not provided'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Email: </span>
+                    <strong className="text-[#142216] break-all">
+                      {ownerProfile?.email || 'Not provided'}
                     </strong>
                   </div>
                   <div>
                     <span>City: </span>
-                    <strong className="text-[#142216]">{selectedBooking.city}</strong>
+                    <strong className="text-[#142216] capitalize">
+                      {ownerProfile?.city || selectedBooking.city}
+                    </strong>
                   </div>
-                  <div>
-                    <span>Contact Phone: </span>
+                  <div className="sm:col-span-2">
+                    <span>Pickup Location: </span>
                     <strong className="text-[#142216]">
-                      {selectedBooking.ownerPhone || 'Stored in bookings_private'}
+                      {selectedBooking.pickup?.address || selectedBooking.pickupArea}
+                    </strong>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span>Owner UID: </span>
+                    <strong className="text-[#142216] font-mono text-[10px] break-all">
+                      {selectedBooking.ownerId}
                     </strong>
                   </div>
                 </div>
               </div>
 
-              {/* Driver Details Card */}
+              {/* Driver Details & Assignment Status Card */}
               <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
-                <div className="flex items-center justify-between border-b border-white/60 pb-2">
+                <div className="flex items-center justify-between border-b border-white/60 pb-2 gap-2 flex-wrap">
                   <span className="font-bold text-[#142216] flex items-center gap-1.5">
                     <ShieldCheck size={13} className="text-emerald-700" />
-                    <span>Assigned Driver Details</span>
+                    <span>Driver & Assignment Status</span>
                   </span>
-                  {selectedBooking.driverName ? (
-                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-900 border border-amber-400/40 text-[10px] font-bold">
-                      <Star size={9} className="fill-amber-500 text-amber-500" />
-                      <span>4.9</span>
-                      <span className="font-normal text-[9px] opacity-75">• Verified Driver</span>
+                  {selectedBooking.driverId || selectedBooking.driverName ? (
+                    <span className="badge badge-completed text-[10px] font-bold">
+                      Assigned
+                    </span>
+                  ) : selectedBooking.status === 'open' ? (
+                    <span className="badge badge-open text-[10px] font-bold">
+                      Pending Assignment
                     </span>
                   ) : (
-                    <span className="badge badge-open text-[10px]">Not yet assigned</span>
+                    <span className="badge bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                      Not Yet Assigned
+                    </span>
                   )}
                 </div>
 
-                {selectedBooking.driverName ? (
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-[#526353]">
+                {selectedBooking.driverId || selectedBooking.driverName ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#526353]">
                     <div>
                       <span>Driver Name: </span>
-                      <strong className="text-[#142216]">{selectedBooking.driverName}</strong>
-                    </div>
-                    <div>
-                      <span>Driver Phone: </span>
-                      <strong className="text-[#142216]">{selectedBooking.driverPhone}</strong>
-                    </div>
-                    <div>
-                      <span>Driver UID: </span>
-                      <strong className="text-[#142216] font-mono text-[10px]">
-                        {selectedBooking.driverId}
+                      <strong className="text-[#142216]">
+                        {selectedBooking.driverName ||
+                          driverRecord?.personal?.fullName ||
+                          driverUserProfile?.name ||
+                          'Assigned Driver'}
                       </strong>
                     </div>
                     <div>
-                      <span>Assignment: </span>
-                      <strong className="text-emerald-800">Confirmed</strong>
+                      <span>Contact Number: </span>
+                      <strong className="text-[#142216]">
+                        {selectedBooking.driverPhone || driverUserProfile?.phone || 'N/A'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Driver Status: </span>
+                      <strong className="text-emerald-800">
+                        {driverRecord
+                          ? `${driverRecord.approved ? 'Approved' : driverRecord.status} · ${
+                              driverRecord.online ? 'Online' : 'Offline'
+                            }`
+                          : 'Confirmed'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>DL Number: </span>
+                      <strong className="text-[#142216] font-mono">
+                        {driverRecord?.licence?.dlNumber || driverRecord?.licenceNumber || 'N/A'}
+                      </strong>
+                    </div>
+                    {driverRecord?.hasVehicle && driverRecord?.vehicle && (
+                      <>
+                        <div>
+                          <span>Driver Vehicle: </span>
+                          <strong className="text-[#142216]">
+                            {driverRecord.vehicle.vehicleType || 'Registered Vehicle'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Reg. Number: </span>
+                          <strong className="text-[#142216] font-mono">
+                            {driverRecord.vehicle.vehicleNumber || 'N/A'}
+                          </strong>
+                        </div>
+                      </>
+                    )}
+                    <div className="sm:col-span-2">
+                      <span>Driver UID: </span>
+                      <strong className="text-[#142216] font-mono text-[10px] break-all">
+                        {selectedBooking.driverId || 'N/A'}
+                      </strong>
                     </div>
                   </div>
                 ) : (
                   <p className="text-xs text-[#526353] italic">
-                    This booking is currently open and visible to all approved drivers in {selectedBooking.city}.
+                    No driver has been assigned yet. This booking is visible to approved drivers in{' '}
+                    {selectedBooking.city}.
                   </p>
                 )}
               </div>
 
-              {/* Admin Driver Assignment Action */}
-              {(selectedBooking.status === 'open' || selectedBooking.status === 'expired') && (
+              {/* Admin Driver Assignment / Reassignment Action */}
+              {['open', 'expired', 'booked', 'driver_arrived', 'start_pending'].includes(
+                selectedBooking.status
+              ) && (
                 <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-300 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[#142216] flex items-center gap-1.5">
                       <UserCheck size={14} className="text-amber-700" />
-                      <span>Admin Driver Assignment</span>
+                      <span>
+                        {selectedBooking.driverId
+                          ? 'Change / Reassign Driver'
+                          : 'Admin Driver Assignment'}
+                      </span>
                     </span>
                     <span className="badge bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[9px]">
                       Admin Only
                     </span>
                   </div>
                   <p className="text-[11px] text-[#526353]">
-                    Manually assign an approved driver to this unfulfilled or expired booking.
+                    {selectedBooking.driverId
+                      ? 'Reassign this booking to a different approved driver.'
+                      : 'Manually assign an approved driver to this unfulfilled or expired booking.'}
                   </p>
-                  <div className="flex gap-2 items-center pt-1">
+                  <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-1">
                     <select
                       id="select-admin-assign-driver"
                       value={assignDriverId}
@@ -700,6 +848,33 @@ export default function AllBookingsPage() {
                     />
                   </div>
                 )}
+
+              {/* Admin Update Booking Status */}
+              <div className="p-3.5 rounded-2xl bg-white/75 border border-white space-y-2 text-xs">
+                <p className="font-bold text-[#142216]">Update Booking Status</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={nextStatus}
+                    onChange={(e) => setNextStatus(e.target.value as any)}
+                    className="input-field text-xs flex-1 !min-h-0 !py-2 bg-white"
+                  >
+                    <option value="open">Open</option>
+                    <option value="booked">Booked</option>
+                    <option value="started">Started</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                    <option value="expired">Expired</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={updatingStatus || nextStatus === selectedBooking.status}
+                    onClick={handleAdminUpdateStatus}
+                    className="btn-brand !w-full sm:!w-auto !py-2 !px-4 text-xs font-bold shrink-0"
+                  >
+                    {updatingStatus ? 'Updating...' : 'Update Status'}
+                  </button>
+                </div>
+              </div>
 
               {/* Admin Force Cancel & Refund Control */}
               {!['completed', 'cancelled', 'expired'].includes(selectedBooking.status) && (
