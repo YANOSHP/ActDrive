@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   ArrowRight,
 } from 'lucide-react'
+import { StoredImage } from '@/components/common/StoredMedia'
 
 export default function OwnerProfileSetupPage() {
   const navigate = useNavigate()
@@ -157,7 +158,7 @@ export default function OwnerProfileSetupPage() {
           <div className="flex items-center gap-3 pb-2 border-b border-white/60">
             <div className="relative shrink-0">
               {avatarUrl ? (
-                <img
+                <StoredImage
                   src={avatarUrl}
                   alt="Owner profile"
                   className="w-16 h-16 rounded-2xl object-cover border-2 border-white shadow-sm"

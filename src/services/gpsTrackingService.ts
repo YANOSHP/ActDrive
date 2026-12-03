@@ -141,23 +141,7 @@ class GpsTrackingService {
       })
 
       if (error) {
-        // Fallback to direct upsert if RPC has an issue
-        const {
-          data: { user },
-        } = await supabase.auth.getUser()
-        if (user) {
-          await supabase.from('driver_locations').upsert({
-            driver_id: user.id,
-            booking_id: this.activeBookingId,
-            lat: this.latestCoords.lat,
-            lng: this.latestCoords.lng,
-            accuracy: this.latestCoords.accuracy || null,
-            heading: this.latestCoords.heading || null,
-            speed: this.latestCoords.speed || null,
-            timestamp: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-        }
+        console.warn('GPS location upload rejected:', error.message)
       }
     } catch (err) {
       console.warn('GPS location upload failed:', err)

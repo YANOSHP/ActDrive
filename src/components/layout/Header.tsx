@@ -14,6 +14,7 @@ import {
   Bell,
   HelpCircle,
 } from 'lucide-react'
+import { StoredImage } from '@/components/common/StoredMedia'
 
 interface HeaderProps {
   title: string
@@ -119,7 +120,7 @@ export function Header({ title, showBack, showLogout = true, left, right }: Head
                 aria-label="User Menu"
               >
                 {userDoc?.avatarUrl ? (
-                  <img
+                  <StoredImage
                     src={userDoc.avatarUrl}
                     alt={userDoc.name || 'User'}
                     className="w-full h-full object-cover rounded-full"

@@ -52,7 +52,6 @@ import { isBookingNightPickup } from '@/lib/fareEngine'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { useRideCountdown } from '@/hooks/useRideCountdown'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
-import { recordTripPlatformFee, settleDriverPayout } from '@/services/walletService'
 import toast from 'react-hot-toast'
 import {
   Phone,
@@ -91,6 +90,7 @@ import {
   requestCompleteRideOtp,
   verifyCompleteRideOtp,
 } from '@/hooks/useBookings'
+import { StoredImage } from '@/components/common/StoredMedia'
 
 function ConfirmModal({
   message,
@@ -457,7 +457,7 @@ function CompleteRidePaymentModal({
                   Show this QR to Customer to Scan & Pay:
                 </p>
                 <div className="flex justify-center py-1">
-                  <img
+                  <StoredImage
                     src={initialQrUrl}
                     alt="Driver Personal UPI QR Code"
                     className="w-44 h-44 object-contain rounded-2xl border-2 border-emerald-500/30 p-1 shadow-sm bg-white"
@@ -975,30 +975,14 @@ export default function DriverBookingDetailPage() {
         return
       }
 
-      // Record platform fee due after trip completion & notify driver
-      if (user?.uid) {
-        const driverFee =
-          (booking.fareSummary as any)?.driverFee ??
-          Math.round(((booking.fareSummary as any)?.driverBase || booking.driverPay) * 0.03)
-        const feePercent = Number((booking.fareSummary as any)?.driverFeePercent ?? 3)
-
-        if (driverFee > 0) {
-          await recordTripPlatformFee(user.uid, id, driverFee, feePercent)
-        }
-
-        if (booking.paymentMode !== 'mode_b_cash' && booking.driverPay > 0) {
-          await settleDriverPayout(user.uid, id, booking.driverPay)
-        }
-
-        if (driverFee > 0) {
-          toast.success(
-            `Trip completed! Please pay ₹${driverFee} platform fee in Earnings & Wallet before accepting your next ride.`
-          )
-        } else {
-          toast.success('End OTP verified! Ride completed.')
-        }
+      // The server recorded the platform fee and any wallet payout when it completed the ride.
+      const driverFee = Number(res.platformFee ?? 0)
+      if (driverFee > 0) {
+        toast.success(
+          `Trip completed! Please pay ₹${driverFee} platform fee in Earnings & Wallet before accepting your next ride.`
+        )
       } else {
-        toast.success('End OTP verified! Payment recorded & ride completed.')
+        toast.success('End OTP verified! Ride completed.')
       }
 
       setShowCompletePaymentModal(false)
@@ -1442,7 +1426,7 @@ export default function DriverBookingDetailPage() {
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">
               {ownerUser?.avatarUrl ? (
-                <img
+                <StoredImage
                   src={ownerUser.avatarUrl}
                   alt={booking.ownerName}
                   className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"

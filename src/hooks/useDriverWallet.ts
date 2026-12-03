@@ -81,12 +81,15 @@ export function useDriverWallet(driverId?: string | null) {
   const pendingFees = platformFees.filter(
     (f) => f.status === 'pending' || f.status === 'failed'
   )
+  // Paid by the driver, waiting for an admin to match the reference to the bank statement.
+  const submittedFees = platformFees.filter((f) => f.status === 'submitted')
 
   return {
     wallet,
     transactions,
     platformFees,
     pendingFees,
+    submittedFees,
     loading,
     refresh,
   }

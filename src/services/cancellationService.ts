@@ -49,105 +49,24 @@ export function mapDbRowToCancelRequest(row: any): CancelRequest {
 /**
  * Direct cancellation by driver when more than 5 hours remain before pickup.
  * Unassigns driver and immediately reopens booking for normal reassignment.
- * Enforces the 5-hour rule: if <= 5 hours remain, rejects direct cancel.
+ * The server enforces the 5-hour rule and that the caller is the assigned driver.
  */
 export async function cancelDriverBookingDirect(
   bookingId: string,
   reason: string = 'Driver direct cancellation (>5h notice)',
-  actorId?: string
+  _actorId?: string
 ): Promise<{ success: boolean; status: string; cancelledBy: string }> {
-  // 1. Fetch booking to check remaining time
-  let currentBooking: Booking | null = null
   if (isSupabaseConfigured) {
-    const { data: bRow } = await supabase.from('bookings').select('*').eq('id', bookingId).maybeSingle()
-    if (bRow) currentBooking = mapDbRowToBooking(bRow)
-  }
-
-  if (currentBooking) {
-    const remHours = getRemainingHours(currentBooking.date, currentBooking.time, currentBooking.startDatetime)
-    if (remHours !== null && remHours <= 5) {
-      throw new Error(
-        'Direct cancellation is only allowed more than 5 hours before pickup. Since 5 hours or less remain, please submit a cancellation request for owner approval.'
-      )
-    }
-  }
-
-  const driverUid = actorId || currentBooking?.driverId || 'demo-driver-uid'
-  const nowIso = new Date().toISOString()
-
-  if (isSupabaseConfigured) {
-    // 2. Try calling RPC driver_direct_cancel
-    let rpcRes = await supabase.rpc('driver_direct_cancel', {
+    const { error } = await supabase.rpc('driver_direct_cancel', {
       p_booking_id: bookingId,
       p_reason: reason,
-      p_actor_id: driverUid,
     })
-
-    if (rpcRes.data && !rpcRes.error) {
-      return { success: true, status: 'open', cancelledBy: 'driver' }
+    if (error) {
+      throw new Error(error.message || 'Could not cancel this ride.')
     }
-
-    // Fallback: direct update in Supabase
-    const currentExcluded = Array.isArray(currentBooking?.excludedDriverIds) ? currentBooking.excludedDriverIds : []
-    const newExcluded = Array.from(new Set([...currentExcluded, driverUid]))
-
-    const { error: updErr } = await supabase
-      .from('bookings')
-      .update({
-        status: 'open',
-        driver_id: null,
-        driver_name: null,
-        driver_phone: null,
-        priority: 'normal',
-        is_urgent: false,
-        reopened_at: nowIso,
-        reopened_from_driver: driverUid,
-        excluded_driver_ids: newExcluded,
-        cancelled_by: 'driver',
-        cancel_reason: reason,
-        cancelled_at: nowIso,
-        updated_at: nowIso,
-      })
-      .eq('id', bookingId)
-
-    if (updErr && updErr.message.includes('column')) {
-      await supabase
-        .from('bookings')
-        .update({
-          status: 'open',
-          driver_id: null,
-          driver_name: null,
-          driver_phone: null,
-          priority: 'normal',
-          is_urgent: false,
-          reopened_at: nowIso,
-          reopened_from_driver: driverUid,
-          updated_at: nowIso,
-        })
-        .eq('id', bookingId)
-    }
-
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
     }
-
-    // Notify Car Owner
-    if (currentBooking?.ownerId) {
-      try {
-        await supabase.from('notifications').insert({
-          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          user_id: currentBooking.ownerId,
-          title: 'Driver Cancelled Ride (>5h Notice) ℹ️',
-          message: `The assigned driver cancelled booking #${bookingId} with more than 5 hours notice. The trip has been automatically re-opened for other drivers.`,
-          type: 'ride_cancelled',
-          booking_id: bookingId,
-          read: false,
-          data: { bookingId, cancelledBy: 'driver', reason },
-          created_at: nowIso,
-        })
-      } catch {}
-    }
-
     return { success: true, status: 'open', cancelledBy: 'driver' }
   }
 
@@ -158,87 +77,24 @@ export async function cancelDriverBookingDirect(
  * Reassigns an upcoming next trip when the driver's current trip is running late / delayed.
  * Unassigns driver and immediately reopens next booking for other nearby drivers with High Priority.
  * Does NOT require owner approval since delay must be resolved urgently to prevent passenger wait time.
+ * The server only allows this while the driver has another ride in progress.
  */
 export async function reassignDelayedNextTrip(
   nextBookingId: string,
   currentBookingId?: string,
   delayReason: string = 'Current trip running late',
-  actorId?: string
+  _actorId?: string
 ): Promise<{ success: boolean; status: string; cancelledBy: string }> {
-  let currentBooking: Booking | null = null
   if (isSupabaseConfigured) {
-    const { data: bRow } = await supabase.from('bookings').select('*').eq('id', nextBookingId).maybeSingle()
-    if (bRow) currentBooking = mapDbRowToBooking(bRow)
+    const { error } = await supabase.rpc('driver_reassign_delayed_trip', {
+      p_booking_id: nextBookingId,
+      p_current_booking_id: currentBookingId || null,
+      p_reason: delayReason,
+    })
+    if (error) {
+      throw new Error(error.message || 'Could not hand this ride back.')
+    }
   }
-
-  const driverUid = actorId || currentBooking?.driverId || 'demo-driver-uid'
-  const nowIso = new Date().toISOString()
-  const reason = delayReason || `Reassigned by driver due to previous trip ${currentBookingId ? `#${currentBookingId} ` : ''}delay`
-
-  if (isSupabaseConfigured) {
-    const currentExcluded = Array.isArray(currentBooking?.excludedDriverIds) ? currentBooking.excludedDriverIds : []
-    const newExcluded = Array.from(new Set([...currentExcluded, driverUid]))
-
-    const { error: updErr } = await supabase
-      .from('bookings')
-      .update({
-        status: 'open',
-        driver_id: null,
-        driver_name: null,
-        driver_phone: null,
-        priority: 'high',
-        is_urgent: false,
-        reopened_at: nowIso,
-        reopened_from_driver: driverUid,
-        excluded_driver_ids: newExcluded,
-        cancelled_by: 'driver',
-        cancel_reason: reason,
-        cancelled_at: nowIso,
-        updated_at: nowIso,
-      })
-      .eq('id', nextBookingId)
-
-    if (updErr && updErr.message.includes('column')) {
-      await supabase
-        .from('bookings')
-        .update({
-          status: 'open',
-          driver_id: null,
-          driver_name: null,
-          driver_phone: null,
-          priority: 'high',
-          is_urgent: false,
-          reopened_at: nowIso,
-          reopened_from_driver: driverUid,
-          updated_at: nowIso,
-        })
-        .eq('id', nextBookingId)
-    }
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
-    }
-
-    // Notify Car Owner of next trip
-    if (currentBooking?.ownerId) {
-      try {
-        await supabase.from('notifications').insert({
-          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          user_id: currentBooking.ownerId,
-          title: 'Ride Reassigned Due to Driver Delay ⚠️',
-          message: `Your driver's previous trip is running late. To prevent delays for your trip #${nextBookingId}, ActDrive has reopened your ride with High Priority for nearby drivers.`,
-          type: 'ride_reopened',
-          booking_id: nextBookingId,
-          read: false,
-          data: { bookingId: nextBookingId, cancelledBy: 'driver', reason },
-          created_at: nowIso,
-        })
-      } catch {}
-    }
-
-    return { success: true, status: 'open', cancelledBy: 'driver' }
-  }
-
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('actdrive:bookings-changed'))
   }

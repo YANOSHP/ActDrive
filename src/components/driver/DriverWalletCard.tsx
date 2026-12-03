@@ -33,7 +33,7 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
   driverId,
   onBalanceUpdated,
 }) => {
-  const { wallet, transactions, pendingFees, loading, refresh } = useDriverWallet(driverId)
+  const { wallet, transactions, pendingFees, submittedFees, loading, refresh } = useDriverWallet(driverId)
   const [showPayModal, setShowPayModal] = useState(false)
   const [selectedGateway, setSelectedGateway] = useState<'upi' | 'razorpay'>('upi')
   const [paymentRefInput, setPaymentRefInput] = useState('')
@@ -57,7 +57,12 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
     if (!wallet || pendingFees.length === 0 || paying) return
 
     const paymentIds = pendingFees.map((f) => f.id)
-    const cleanRef = paymentRefInput.trim() || `GW_${selectedGateway.toUpperCase()}_${Date.now()}`
+    // The reference is what an admin matches against the bank statement, so it is required.
+    const cleanRef = paymentRefInput.replace(/\s/g, '')
+    if (!/^\d{12}$/.test(cleanRef) && !/^pay_[A-Za-z0-9]{14}$/i.test(cleanRef)) {
+      toast.error('Enter the 12-digit UPI reference number (UTR) from your payment app.')
+      return
+    }
 
     setPaying(true)
     try {
@@ -71,19 +76,14 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
       })
 
       if (!res.success) {
-        await recordFailedPlatformFeePayment({
-          driverId,
-          paymentIds,
-          gateway: selectedGateway,
-          reason: res.error || 'Payment verification failed',
-        })
-        toast.error(res.error || 'Platform fee payment verification failed. Please retry.')
+        // A wrong or reused reference is not a failed payment; let the driver correct it.
+        toast.error(res.error || 'Platform fee payment could not be submitted. Please retry.')
         await refresh()
         return
       }
 
       toast.success(
-        `₹${res.totalPaid ?? wallet.outstandingFees} platform fee paid! You can now accept new rides.`
+        `₹${res.totalPaid ?? wallet.outstandingFees} payment submitted. You can accept rides again while ActDrive verifies it.`
       )
       setShowPayModal(false)
       await refresh()
@@ -276,6 +276,29 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
         </div>
       )}
 
+      {submittedFees.length > 0 && (
+        <div className="glass !p-3.5 space-y-2 border border-amber-200/80">
+          <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
+            <Clock size={12} />
+            <span>Payments being verified ({submittedFees.length})</span>
+          </p>
+          <div className="space-y-1.5">
+            {submittedFees.map((fee) => (
+              <div
+                key={fee.id}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/80 border border-amber-100 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-[#142216] truncate">Booking #{fee.bookingId}</p>
+                  <p className="text-[10px] text-[#526353] truncate">UPI ref {fee.gatewayPaymentId}</p>
+                </div>
+                <span className="font-black text-amber-700 shrink-0">₹{fee.amount}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Transaction History */}
       <div className="glass !p-3.5 space-y-2.5">
         <div className="flex items-center justify-between">
@@ -374,7 +397,7 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
                   Pay Platform Fee
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Settle ₹{activeWallet.outstandingFees} to immediately unlock ride acceptance.
+                  Pay ₹{activeWallet.outstandingFees}, then enter the payment's UPI reference number. Rides unlock right away; ActDrive checks the payment against its bank statement.
                 </p>
               </div>
               <button
@@ -419,13 +442,15 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
 
             <div className="space-y-1">
               <label className="block text-[11px] font-bold text-stone-600 uppercase">
-                UPI / Gateway Transaction Reference (Optional)
+                UPI reference number (UTR)
               </label>
               <input
                 type="text"
                 value={paymentRefInput}
                 onChange={(e) => setPaymentRefInput(e.target.value)}
-                placeholder="e.g. UTR / Razorpay Payment ID"
+                placeholder="12-digit UTR from your payment app"
+                inputMode="numeric"
+                required
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-lime-500"
               />
             </div>
@@ -444,7 +469,7 @@ export const DriverWalletCard: React.FC<DriverWalletCardProps> = ({
                 disabled={paying}
                 className="btn-brand flex-1 !py-2.5 text-xs font-bold"
               >
-                {paying ? 'Verifying...' : `Verify & Pay ₹${activeWallet.outstandingFees}`}
+                {paying ? 'Submitting...' : `Submit ₹${activeWallet.outstandingFees} payment`}
               </button>
             </div>
           </form>

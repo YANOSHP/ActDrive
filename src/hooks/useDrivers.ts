@@ -9,7 +9,6 @@ import {
   saveSupabaseDriverDocument,
   fetchSupabaseDriverDocuments,
   subscribeToSupabaseDriverDocuments,
-  notifyAdminsOfDriverSubmission,
 } from '@/services/supabaseService'
 import { useAuthStore } from '@/store/authStore'
 import { DriverDoc, UserDoc, DriverDocumentItem, DocumentStatus, DriverStatus } from '@/types'
@@ -259,7 +258,7 @@ export async function submitDriverApplication(uid: string, overallData?: Partial
       }
     }
 
-    await notifyAdminsOfDriverSubmission(uid, overallData?.personal?.fullName || 'New Driver')
+    // Admins are notified by the database when the status becomes 'submitted'.
     return
   }
 

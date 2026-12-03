@@ -126,7 +126,7 @@ export interface PlatformFeePayment {
   bookingId: string
   amount: number
   feePercent: number
-  status: 'pending' | 'paid' | 'failed'
+  status: 'pending' | 'submitted' | 'paid' | 'failed'
   paymentGateway?: string
   gatewayOrderId?: string
   gatewayPaymentId?: string

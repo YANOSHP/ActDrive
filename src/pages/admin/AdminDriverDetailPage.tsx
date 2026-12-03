@@ -32,6 +32,7 @@ import {
   ArrowLeft,
   FileText,
 } from 'lucide-react'
+import { StoredFileLink } from '@/components/common/StoredMedia'
 
 export default function AdminDriverDetailPage() {
   const { uid } = useParams<{ uid: string }>()
@@ -548,7 +549,7 @@ export default function AdminDriverDetailPage() {
                 {/* Document Actions */}
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/60">
                   {d.downloadUrl ? (
-                    <a
+                    <StoredFileLink
                       href={d.downloadUrl}
                       target="_blank"
                       rel="noreferrer"
@@ -556,7 +557,7 @@ export default function AdminDriverDetailPage() {
                     >
                       <ExternalLink size={12} />
                       <span>View Full Doc</span>
-                    </a>
+                    </StoredFileLink>
                   ) : (
                     <span className="text-[10px] text-[#6e806f] truncate min-w-0 max-w-full">
                       Path: {d.storagePath}

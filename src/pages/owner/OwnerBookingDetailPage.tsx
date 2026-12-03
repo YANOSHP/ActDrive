@@ -67,6 +67,7 @@ import {
   Moon,
   KeyRound,
 } from 'lucide-react'
+import { StoredImage } from '@/components/common/StoredMedia'
 
 // ─── Confirm Cancel Modal ────────────────────────────────────────────────────
 function ConfirmModal({
@@ -1174,7 +1175,6 @@ export default function OwnerBookingDetailPage() {
           const assignedDriverAvatar =
             driverUser?.avatarUrl ||
             driverDocs?.selfie?.downloadUrl ||
-            driverProfile?.idPhotoUrl ||
             ''
           const assignedDriverDl =
             driverProfile?.licence?.dlNumber || driverProfile?.licenceNumber || ''
@@ -1200,7 +1200,7 @@ export default function OwnerBookingDetailPage() {
               <div className="flex items-center gap-3">
                 <div className="relative shrink-0">
                   {assignedDriverAvatar ? (
-                    <img
+                    <StoredImage
                       src={assignedDriverAvatar}
                       alt={assignedDriverName}
                       className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-xs"

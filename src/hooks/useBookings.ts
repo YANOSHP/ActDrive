@@ -8,7 +8,6 @@ import {
   fetchSupabaseAllBookings,
   subscribeToSupabaseBookings,
   createSupabaseBooking,
-  fetchNextSupabaseBookingId,
   acceptSupabaseBooking,
   updateSupabaseBookingStatus,
   driverCancelSupabaseBooking,
@@ -672,7 +671,7 @@ export async function verifyCompleteOtp(
     notes?: string
     driverUpiId?: string
   }
-): Promise<{ success: boolean; message?: string }> {
+): Promise<{ success: boolean; message?: string; platformFee?: number }> {
   if (isSupabaseConfigured && lat !== undefined && lng !== undefined) {
     return await verifyCompleteOtpGps(bookingId, enteredOtp, lat, lng, settlement)
   }
@@ -709,7 +708,7 @@ export async function verifyCompleteRideOtp(
     notes?: string
     driverUpiId?: string
   }
-): Promise<{ success: boolean; message?: string }> {
+): Promise<{ success: boolean; message?: string; platformFee?: number }> {
   if (isSupabaseConfigured) {
     return await verifySupabaseCompleteRideOtp(bookingId, enteredOtp, settlement)
   }
@@ -814,10 +813,8 @@ export async function getBookingPrivate(bookingId: string): Promise<BookingPriva
 
 // ─── Create booking ───────────────────────────────────────────────────────────
 
-export async function getNextBookingId(): Promise<string> {
-  if (isSupabaseConfigured) {
-    return await fetchNextSupabaseBookingId()
-  }
+/** Next booking number for the offline demo store (the database assigns real ones). */
+function getNextMockBookingId(): string {
   const numericIds = (mockBookings || [])
     .map((b) => parseInt(b.id, 10))
     .filter((n) => !isNaN(n) && n >= 1000)
@@ -829,8 +826,6 @@ export async function createBooking(
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
-  const bookingId = await getNextBookingId()
-
   const evaluatedPriority = computeBookingPriority(data)
   const preparedData = {
     ...data,
@@ -839,9 +834,10 @@ export async function createBooking(
 
   if (isSupabaseConfigured) {
     // Eligible drivers are alerted by the database trigger (trg_booking_lifecycle_notify).
-    return await createSupabaseBooking(bookingId, preparedData, privateDetails)
+    return await createSupabaseBooking(preparedData, privateDetails)
   }
 
+  const bookingId = getNextMockBookingId()
   const newBooking: Booking = {
     ...preparedData,
     id: bookingId,

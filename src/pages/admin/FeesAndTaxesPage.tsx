@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useFeeSettings, DEFAULT_FEE_SETTINGS } from '@/hooks/useFeeSettings'
 import { useAdminPlatformFeePayments } from '@/hooks/useDriverWallet'
+import { reviewPlatformFeePayments } from '@/services/walletService'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { formatPhoneDisplay } from '@/lib/phone'
@@ -28,8 +29,31 @@ export default function FeesAndTaxesPage() {
   const navigate = useNavigate()
   const { user, userDoc } = useAuth()
   const { feeSettings, loading, updateFeeSettings } = useFeeSettings()
-  const { payments: feePayments, loading: feePaymentsLoading } = useAdminPlatformFeePayments()
-  const [feeStatusFilter, setFeeStatusFilter] = useState<'all' | 'paid' | 'pending' | 'failed'>('all')
+  const { payments: feePayments, loading: feePaymentsLoading, refresh: refreshFeePayments } = useAdminPlatformFeePayments()
+  const [feeStatusFilter, setFeeStatusFilter] = useState<'all' | 'submitted' | 'paid' | 'pending' | 'failed'>('all')
+  const [reviewingId, setReviewingId] = useState<string | null>(null)
+
+  // Drivers submit a UPI reference; an admin matches it to the bank statement and confirms it.
+  const handleReviewFee = async (paymentId: string, approve: boolean) => {
+    let reason: string | undefined
+    if (!approve) {
+      const input = window.prompt('Why could this payment not be verified? The driver will see this.')
+      if (input === null) return
+      reason = input.trim() || 'Reference not found in the bank statement'
+    }
+    setReviewingId(paymentId)
+    try {
+      const res = await reviewPlatformFeePayments([paymentId], approve, reason)
+      if (!res.success || res.count === 0) {
+        toast.error(res.error || 'This payment was already reviewed.')
+      } else {
+        toast.success(approve ? 'Payment confirmed.' : 'Payment rejected. The driver must pay again.')
+      }
+      await refreshFeePayments()
+    } finally {
+      setReviewingId(null)
+    }
+  }
 
   const [form, setForm] = useState<FeeSettingsConfig>(DEFAULT_FEE_SETTINGS)
   const [saving, setSaving] = useState(false)
@@ -466,7 +490,7 @@ export default function FeesAndTaxesPage() {
 
               {/* Filter Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {(['all', 'paid', 'pending', 'failed'] as const).map((st) => (
+                {(['all', 'submitted', 'paid', 'pending', 'failed'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
@@ -514,13 +538,35 @@ export default function FeesAndTaxesPage() {
                           className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
                             p.status === 'paid'
                               ? 'bg-emerald-100 text-emerald-800'
+                              : p.status === 'submitted'
+                              ? 'bg-sky-100 text-sky-800'
                               : p.status === 'failed'
                               ? 'bg-rose-100 text-rose-800'
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {p.status}
+                          {p.status === 'submitted' ? 'to verify' : p.status}
                         </span>
+                        {p.status === 'submitted' && (
+                          <div className="flex gap-1 mt-1.5 justify-end">
+                            <button
+                              type="button"
+                              disabled={reviewingId === p.id}
+                              onClick={() => handleReviewFee(p.id, true)}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold disabled:opacity-50"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewingId === p.id}
+                              onClick={() => handleReviewFee(p.id, false)}
+                              className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}

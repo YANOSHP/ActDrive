@@ -34,6 +34,7 @@ import {
   Activity,
   ArrowRight,
 } from 'lucide-react'
+import { StoredImage } from '@/components/common/StoredMedia'
 
 export default function ProfilePage() {
   const { user, userDoc } = useAuth()
@@ -264,7 +265,7 @@ export default function ProfilePage() {
               {uploadingPhoto ? (
                 <div className="w-8 h-8 border-2 border-slate-700 border-t-transparent rounded-full animate-spin" />
               ) : userDoc?.avatarUrl ? (
-                <img
+                <StoredImage
                   src={userDoc.avatarUrl}
                   alt={userDoc.name || 'Profile'}
                   className="w-full h-full object-cover"

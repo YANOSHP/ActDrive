@@ -3,6 +3,9 @@ import { isSupabaseConfigured } from '@/config/supabase'
 import {
   fetchSupabaseUser,
   fetchSupabaseDriver,
+  signInWithSupabasePhone,
+  verifySupabasePhoneOtp,
+  signOutSupabase,
 } from '@/services/supabaseService'
 import { useAuthStore } from '@/store/authStore'
 import { T } from '@/constants/text'
@@ -19,6 +22,9 @@ import { UserRole, UserDoc, DriverDoc } from '@/types'
 
 const isDemoLoginEnabled =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
+
+/** Fixed OTP of the dev project's Supabase test phone numbers (no SMS is sent). */
+const DEMO_TEST_OTP = '123456'
 
 const DEMO_ACCOUNTS = [
   {
@@ -71,9 +77,27 @@ const DEMO_ACCOUNTS = [
 export default function LoginPage() {
   const navigate = useNavigate()
 
-  // 1-Click Instant Role Login for Testing (DEV / explicit demo mode only)
+  // 1-Click login for the dev database's test accounts (DEV / explicit demo mode only).
+  // Signs in for real with the account's Supabase test number and fixed OTP, so the session
+  // has the same permissions as any user; nothing is faked on the client.
   const handleQuickLogin = async (acc: (typeof DEMO_ACCOUNTS)[0]) => {
-    const roleUid = acc.uid || ('demo-' + acc.role + '-uid')
+    if (!isSupabaseConfigured) {
+      toast.error('Quick login needs the dev Supabase project.')
+      return
+    }
+    const sent = await signInWithSupabasePhone(acc.phone)
+    if (sent.error) {
+      toast.error(`Could not start the test login: ${sent.error.message}`)
+      return
+    }
+    const { data, error } = await verifySupabasePhoneOtp(acc.phone, DEMO_TEST_OTP)
+    const sbUser = data?.user
+    if (error || !sbUser) {
+      toast.error(`Test login failed: ${error?.message || 'no session'}. Is ${acc.phone} a test number on this project?`)
+      return
+    }
+
+    const roleUid: string = sbUser.id
     const appUser: any = {
       id: roleUid,
       uid: roleUid,
@@ -82,61 +106,14 @@ export default function LoginPage() {
       displayName: acc.name,
     }
 
-    let realUserDoc: UserDoc | null = null
-    let realDriverDoc: DriverDoc | null = null
-
-    if (isSupabaseConfigured) {
-      try {
-        const [uDoc, dDoc] = await Promise.all([
-          fetchSupabaseUser(roleUid),
-          acc.role === 'driver' ? fetchSupabaseDriver(roleUid) : Promise.resolve(null),
-        ])
-        realUserDoc = uDoc
-        realDriverDoc = dDoc
-      } catch (err) {
-        console.warn('Error fetching Supabase user/driver profile for test role:', err)
-      }
-    }
-
+    const realUserDoc: UserDoc | null = await fetchSupabaseUser(roleUid)
     if (!realUserDoc) {
-      realUserDoc = {
-        uid: roleUid,
-        name: acc.name,
-        phone: acc.phone,
-        role: acc.role,
-        roles: [acc.role],
-        city: 'coimbatore',
-        createdAt: {
-          toDate: () => new Date(),
-          toMillis: () => Date.now(),
-          seconds: Math.floor(Date.now() / 1000),
-          nanoseconds: 0,
-        },
-      }
+      await signOutSupabase()
+      toast.error(`${acc.title} has no profile in this database yet. Register it with ${acc.phone} first.`)
+      return
     }
-
-    if (!realDriverDoc && acc.role === 'driver') {
-      realDriverDoc = {
-        uid: roleUid,
-        status: 'approved',
-        approved: true,
-        online: true,
-        rating: 4.9,
-        totalRides: 14,
-        personal: {
-          fullName: acc.name,
-          dob: '1990-01-01',
-          city: 'coimbatore',
-          state: 'Tamil Nadu',
-          pincode: '641018',
-          address: 'Race Course Road, Coimbatore',
-          emergencyName: 'Ramesh Verma',
-          emergencyPhone: '+919876500000',
-        },
-        createdAt: realUserDoc.createdAt,
-        updatedAt: realUserDoc.createdAt,
-      }
-    }
+    const realDriverDoc: DriverDoc | null =
+      realUserDoc.role === 'driver' ? await fetchSupabaseDriver(roleUid) : null
 
     localStorage.setItem(
       'actdrive_mock_session',
@@ -154,7 +131,7 @@ export default function LoginPage() {
     store.setLoading(false)
 
     toast.success(`Logged in as ${acc.title}!`)
-    navigate(acc.targetRoute)
+    navigate(realUserDoc.role === 'admin' ? '/admin' : acc.targetRoute)
   }
 
   return (

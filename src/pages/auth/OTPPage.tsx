@@ -132,35 +132,20 @@ export default function OTPPage() {
       let uid = ''
       let userPhone = phone
 
-      const isDemoLoginEnabled =
-        import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
-
-      const knownDemoUid = isDemoLoginEnabled ? resolveDemoUidForPhone(phone) : null
-
+      // Always a real verification: the signed-in Supabase user is the account. (Dev test
+      // numbers have a fixed OTP, but they still get a real session.)
       if (isSupabaseConfigured) {
         const { data, error } = await verifySupabasePhoneOtp(phone, code)
-        if (knownDemoUid) {
-          uid = knownDemoUid
-        } else if (error) {
-          if (!isDemoLoginEnabled) {
-            throw error
-          }
-          console.warn('Supabase OTP verification message:', error.message)
-          uid = 'user-' + phone.slice(-6)
-        } else if (data?.user) {
-          uid = data.user.id
-          userPhone = data.user.phone || phone
-        } else {
-          if (!isDemoLoginEnabled) {
-            throw new Error('Invalid or expired OTP code.')
-          }
-          uid = 'user-' + phone.slice(-6)
+        if (error || !data?.user) {
+          throw error || new Error('Invalid or expired OTP code.')
         }
+        uid = data.user.id
+        userPhone = data.user.phone ? `+${String(data.user.phone).replace(/^\+/, '')}` : phone
       } else {
-        if (!isDemoLoginEnabled) {
+        if (!(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true')) {
           throw new Error('Authentication service is not configured.')
         }
-        uid = knownDemoUid || ('demo-user-' + phone.slice(-4))
+        uid = resolveDemoUidForPhone(phone) || ('demo-user-' + phone.slice(-4))
       }
 
       setVerifiedUid(uid)
@@ -180,7 +165,7 @@ export default function OTPPage() {
 
       // Enforce Login vs Registration rules:
       // - Unregistered users cannot sign in via /signin (unless demo mode)
-      if (authMode === 'login' && !existingUserDoc && isSupabaseConfigured && !knownDemoUid) {
+      if (authMode === 'login' && !existingUserDoc && isSupabaseConfigured) {
         await signOutSupabase()
         reset()
         toast.error('This mobile number is not registered. Please register as an Owner or Driver first.')

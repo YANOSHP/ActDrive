@@ -292,8 +292,10 @@ export async function recordTripPlatformFee(
 }
 
 /**
- * Verifies and settles outstanding platform fee payments on the backend.
- * Prevents duplicate payments via idempotencyKey and unlocks ride acceptance.
+ * Submits the payment reference (UPI UTR) for outstanding platform fees.
+ * There is no payment-gateway account yet, so the server cannot confirm the money arrived:
+ * it checks the reference format and that it hasn't been used before, marks the fees
+ * 'submitted' (which lets the driver keep accepting rides), and asks an admin to verify it.
  */
 export async function verifyAndSettlePlatformFee(params: {
   driverId: string
@@ -308,6 +310,8 @@ export async function verifyAndSettlePlatformFee(params: {
   totalPaid?: number
   wallet?: DriverWallet
   error?: string
+  /** True when the payment awaits admin verification. */
+  submitted?: boolean
 }> {
   const {
     driverId,
@@ -360,6 +364,7 @@ export async function verifyAndSettlePlatformFee(params: {
       settledCount: Number(data.settledCount ?? 0),
       totalPaid: Number(data.totalPaid ?? 0),
       wallet,
+      submitted: Boolean(data.submitted),
     }
   }
 
@@ -399,6 +404,24 @@ export async function verifyAndSettlePlatformFee(params: {
   await addPlatformRevenue(totalPaid)
   const wallet = syncMemoryWalletFromLocal(driverId)
   return { success: true, settledCount: targets.length, totalPaid, wallet }
+}
+
+/**
+ * Admin confirms (or rejects) submitted platform-fee payments after checking the bank statement.
+ * A rejected payment becomes due again and blocks new rides until it is paid.
+ */
+export async function reviewPlatformFeePayments(
+  paymentIds: string[],
+  approve: boolean,
+  reason?: string
+): Promise<{ success: boolean; count: number; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_review_platform_fee', {
+    p_payment_ids: paymentIds,
+    p_approve: approve,
+    p_reason: reason || null,
+  })
+  if (error) return { success: false, count: 0, error: error.message }
+  return { success: Boolean(data?.success), count: Number(data?.count ?? 0) }
 }
 
 /**

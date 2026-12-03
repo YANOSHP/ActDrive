@@ -22,6 +22,7 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react'
+import { StoredFileLink } from '@/components/common/StoredMedia'
 
 export default function DriverPendingPage() {
   const { user, driverDoc: authDriverDoc } = useAuth()
@@ -452,7 +453,7 @@ export default function DriverPendingPage() {
                           </p>
                         </div>
                         {doc.downloadUrl && (
-                          <a
+                          <StoredFileLink
                             href={doc.downloadUrl}
                             target="_blank"
                             rel="noreferrer"
@@ -460,7 +461,7 @@ export default function DriverPendingPage() {
                           >
                             <span>Open</span>
                             <ExternalLink size={11} />
-                          </a>
+                          </StoredFileLink>
                         )}
                       </div>
                     ))}
