@@ -5,6 +5,7 @@ import { useFeeSettings, DEFAULT_FEE_SETTINGS } from '@/hooks/useFeeSettings'
 import { useAdminPlatformFeePayments } from '@/hooks/useDriverWallet'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { FeeSettingsConfig, FeeItem, FeeCalculationType, FeeAppliesTo } from '@/types'
 import toast from 'react-hot-toast'
 import {
@@ -501,7 +502,7 @@ export default function FeesAndTaxesPage() {
                           {p.driverName || p.driverId} · Booking #{p.bookingId}
                         </p>
                         <p className="text-[10px] text-[#526353] mt-0.5">
-                          {p.driverPhone ? `${p.driverPhone} · ` : ''}
+                          {p.driverPhone ? `${formatPhoneDisplay(p.driverPhone)} · ` : ''}
                           {p.feePercent}% fee
                           {p.gatewayPaymentId ? ` · Ref: ${p.gatewayPaymentId}` : ''}
                           {p.failureReason ? ` · ${p.failureReason}` : ''}

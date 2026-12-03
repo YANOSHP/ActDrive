@@ -7,6 +7,7 @@ import { useOwnerBookings } from '@/hooks/useBookings'
 import { uploadPrivateDoc, deleteFileFromStorage } from '@/lib/storage'
 import { compressImageFile, validateDocumentFile } from '@/lib/imageCompressor'
 import { getRecentAuditLogs } from '@/lib/audit'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { AdminAuditLog, UserDoc } from '@/types'
@@ -475,7 +476,7 @@ export default function ProfilePage() {
                 <div className="flex justify-between py-1 border-b border-white/60">
                   <span className="text-[#526353]">Registered Mobile:</span>
                   <span className="font-mono font-bold text-[#142216]">
-                    {userDoc?.phone} (Verified)
+                    {formatPhoneDisplay(userDoc?.phone)} (Verified)
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/60">
@@ -484,12 +485,28 @@ export default function ProfilePage() {
                     {userDoc?.email || 'Not added'}
                   </span>
                 </div>
-                <div className="flex justify-between py-1">
+                <div className="flex justify-between py-1 border-b border-white/60">
                   <span className="text-[#526353]">City:</span>
-                  <span className="font-medium text-[#142216]">
+                  <span className="font-medium text-[#142216] capitalize">
                     {userDoc?.city || 'Not specified'}
                   </span>
                 </div>
+                {userDoc?.address && (
+                  <div className="flex justify-between gap-4 py-1 border-b border-white/60">
+                    <span className="text-[#526353] shrink-0">Address:</span>
+                    <span className="font-medium text-[#142216] text-right">
+                      {userDoc.address}
+                    </span>
+                  </div>
+                )}
+                {userDoc?.emergencyPhone && (
+                  <div className="flex justify-between py-1">
+                    <span className="text-[#526353]">Emergency Contact:</span>
+                    <span className="font-mono font-medium text-[#142216]">
+                      {formatPhoneDisplay(userDoc.emergencyPhone)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

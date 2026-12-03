@@ -62,15 +62,28 @@ export function validatePreOtpPhoneStatus(
   return { allowed: true }
 }
 
+export function isOwnerProfileComplete(
+  userDoc?: Pick<UserDoc, 'name' | 'city' | 'address' | 'profileCompleted'> | null
+): boolean {
+  if (!userDoc) return false
+  if (userDoc.profileCompleted) return true
+  return (
+    Boolean((userDoc.name || '').trim()) &&
+    Boolean((userDoc.city || '').trim()) &&
+    Boolean((userDoc.address || '').trim())
+  )
+}
+
 /**
  * Determines the post-login destination route based on user role and driver approval status.
- * Ensures pending/rejected/draft drivers never access the driver dashboard.
+ * Ensures pending/rejected/draft drivers never access the driver dashboard,
+ * and incomplete owners complete their profile before booking.
  */
 export function resolveAuthenticatedDestination(
-  userDoc: Pick<UserDoc, 'role' | 'name'>,
+  userDoc: Pick<UserDoc, 'role' | 'name' | 'city' | 'address' | 'profileCompleted'>,
   driverDoc?: Pick<DriverDoc, 'status' | 'approved'> | null,
 ): {
-  route: '/' | '/onboarding' | '/pending' | '/admin'
+  route: '/' | '/onboarding' | '/pending' | '/admin' | '/owner/setup'
   needsOwnerName?: boolean
   role: UserRole
 } {
@@ -90,9 +103,10 @@ export function resolveAuthenticatedDestination(
   }
 
   // Owner
+  const complete = isOwnerProfileComplete(userDoc)
   return {
-    route: '/',
+    route: complete ? '/' : '/owner/setup',
     role: 'owner',
-    needsOwnerName: !(userDoc.name || '').trim(),
+    needsOwnerName: !complete,
   }
 }

@@ -8,6 +8,8 @@ import {
 } from '@/services/supabaseService'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { isOwnerProfileComplete } from '@/lib/authFlow'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { UserDoc } from '@/types'
 import toast from 'react-hot-toast'
 import { Search, User, Phone, MapPin, ShieldAlert, CheckCircle2 } from 'lucide-react'
@@ -108,9 +110,9 @@ export default function AdminOwnersPage() {
                         <p className="text-sm font-bold text-[#142216] truncate">
                           {o.name || 'Unnamed Owner'}
                         </p>
-                        <p className="text-xs text-[#526353] flex items-center gap-1.5 mt-0.5">
+                        <p className="text-xs text-[#526353] flex items-center gap-1.5 mt-0.5 flex-wrap">
                           <Phone size={11} />
-                          <span>{o.phone}</span>
+                          <span className="font-mono">{formatPhoneDisplay(o.phone)}</span>
                           {o.city && (
                             <>
                               <span>•</span>
@@ -119,18 +121,36 @@ export default function AdminOwnersPage() {
                             </>
                           )}
                         </p>
+                        {(o.email || o.address) && (
+                          <p className="text-[11px] text-[#526353] mt-0.5 truncate">
+                            {o.email ? `${o.email}` : ''}
+                            {o.email && o.address ? ' · ' : ''}
+                            {o.address ? o.address : ''}
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    <span
-                      className={`badge text-[10px] font-bold uppercase ${
-                        isSuspended
-                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                          : 'badge-completed'
-                      }`}
-                    >
-                      {isSuspended ? 'Suspended' : 'Active'}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`badge text-[10px] font-bold uppercase ${
+                          isSuspended
+                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                            : 'badge-completed'
+                        }`}
+                      >
+                        {isSuspended ? 'Suspended' : 'Active'}
+                      </span>
+                      <span
+                        className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                          isOwnerProfileComplete(o)
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {isOwnerProfileComplete(o) ? 'Profile Complete' : 'Setup Pending'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-white/60 text-xs">

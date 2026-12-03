@@ -4,6 +4,7 @@ import { useAuthInit, useAuth } from '@/hooks/useAuth'
 import { T } from '@/constants/text'
 import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
+import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
 import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
 import DriverPendingPage from '@/pages/driver/DriverPendingPage'
@@ -20,6 +21,7 @@ const TripTypePage = lazy(() => import('@/pages/owner/TripTypePage'))
 const CreateBookingPage = lazy(() => import('@/pages/owner/CreateBookingPage'))
 const OwnerMyBookingsPage = lazy(() => import('@/pages/owner/OwnerMyBookingsPage'))
 const OwnerBookingDetailPage = lazy(() => import('@/pages/owner/OwnerBookingDetailPage'))
+const OwnerProfileSetupPage = lazy(() => import('@/pages/owner/OwnerProfileSetupPage'))
 
 // Driver pages (OpenBookingsPage & others lazy-loaded; Onboarding & Pending eager for instant transition)
 const OpenBookingsPage = lazy(() => import('@/pages/driver/OpenBookingsPage'))
@@ -227,8 +229,20 @@ function AppRoutes() {
   }
 
   // Owner Role Guard
+  const ownerComplete = isOwnerProfileComplete(userDoc)
+  if (!ownerComplete) {
+    return (
+      <Routes>
+        <Route path="/owner/setup" element={<OwnerProfileSetupPage />} />
+        {publicInfoRoutes}
+        <Route path="*" element={<Navigate to="/owner/setup" replace />} />
+      </Routes>
+    )
+  }
+
   return (
     <Routes>
+      <Route path="/owner/setup" element={<OwnerProfileSetupPage />} />
       {/* Book page is visible first right after login */}
       <Route path="/" element={<TripTypePage />} />
       <Route path="/trip-type" element={<TripTypePage />} />

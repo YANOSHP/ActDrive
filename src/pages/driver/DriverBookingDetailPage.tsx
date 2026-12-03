@@ -4,6 +4,7 @@ import { SlideToConfirm } from '@/components/driver/SlideToConfirm'
 import { LocationRequiredAlert } from '@/components/driver/LocationRequiredAlert'
 import { DriverTripMap } from '@/components/driver/DriverTripMap'
 import { haversineDistanceM, getProximityMessage } from '@/lib/haversine'
+import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import {
   confirmArrival,
   requestStartOtp,
@@ -199,10 +200,10 @@ function StartRideModal({
             <div className="pt-2 border-t border-white/60 flex items-center justify-between">
               <div>
                 <p className="text-[10px] text-[#526353]">Owner Contact</p>
-                <p className="text-xs font-bold text-[#142216]">{ownerPhone}</p>
+                <p className="text-xs font-bold text-[#142216]">{formatPhoneDisplay(ownerPhone)}</p>
               </div>
               <a
-                href={`tel:${ownerPhone}`}
+                href={toTelHref(ownerPhone)}
                 className="btn-liquid-glass !w-auto !py-1 !px-2.5 text-[11px] font-bold flex items-center gap-1 border-emerald-600/30 text-emerald-800"
               >
                 <Phone size={11} />
@@ -1456,7 +1457,7 @@ export default function DriverBookingDetailPage() {
 
             <div className="flex-1 min-w-0">
               <h3 className="text-sm font-bold text-[#142216] truncate">
-                {booking.ownerName}
+                {ownerUser?.name || booking.ownerName}
               </h3>
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                 {/* Essential Rating */}
@@ -1484,13 +1485,13 @@ export default function DriverBookingDetailPage() {
                 <div>
                   <p className="text-[10px] text-[#526353]">Owner Contact Phone</p>
                   <p className="text-xs font-bold text-[#142216]">
-                    {privateDetails?.ownerPhone || booking.ownerPhone}
+                    {formatPhoneDisplay(privateDetails?.ownerPhone || booking.ownerPhone)}
                   </p>
                 </div>
               </div>
 
               <a
-                href={`tel:${privateDetails?.ownerPhone || booking.ownerPhone}`}
+                href={toTelHref(privateDetails?.ownerPhone || booking.ownerPhone)}
                 className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
               >
                 <Phone size={12} />

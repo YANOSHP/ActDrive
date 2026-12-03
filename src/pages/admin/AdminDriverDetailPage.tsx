@@ -15,6 +15,7 @@ import {
   adminSetDriverStatus,
 } from '@/hooks/useDrivers'
 import { Header } from '@/components/layout/Header'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { DriverDoc, UserDoc, DocumentType } from '@/types'
 import toast from 'react-hot-toast'
 import {
@@ -237,7 +238,7 @@ export default function AdminDriverDetailPage() {
               </h2>
               <p className="text-xs text-[#526353] flex items-center gap-1.5 mt-0.5">
                 <Phone size={13} />
-                <span>{driverUser?.phone}</span>
+                <span className="font-mono">{formatPhoneDisplay(driverUser?.phone)}</span>
                 <span>•</span>
                 <span>{driver.personal?.city || driverUser?.city || 'No City'}</span>
               </p>

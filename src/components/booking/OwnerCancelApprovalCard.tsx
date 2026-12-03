@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { CancelRequest } from '@/types'
 import { decideCancellation } from '@/services/cancellationService'
 import { getRemainingHours } from '@/lib/timeUtils'
+import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import toast from 'react-hot-toast'
 import {
   AlertTriangle,
@@ -121,11 +122,11 @@ export function OwnerCancelApprovalCard({
           </span>
           {request.driverPhone && (
             <a
-              href={`tel:${request.driverPhone}`}
+              href={toTelHref(request.driverPhone)}
               className="text-[#2b3e02] font-semibold text-[11px] flex items-center gap-1 hover:underline shrink-0"
             >
               <Phone size={11} />
-              <span>{request.driverPhone}</span>
+              <span>{formatPhoneDisplay(request.driverPhone)}</span>
             </a>
           )}
         </div>

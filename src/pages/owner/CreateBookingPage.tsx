@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { updateSupabaseUserProfile } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
+import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { createBooking, saveUserCar, getUserSavedCars } from '@/hooks/useBookings'
 import { T } from '@/constants/text'
 import { useRates } from '@/hooks/useRates'
@@ -440,10 +441,15 @@ export default function CreateBookingPage() {
             ? dropLoc
             : pickupLoc
           : dropLoc
+      if (!isOwnerProfileComplete(userDoc)) {
+        toast.error('Please complete your Owner profile before booking a driver.')
+        navigate('/owner/setup')
+        return
+      }
       await createBooking(
         {
           ownerId: user.uid,
-          ownerName: userDoc.name || 'Owner',
+          ownerName: userDoc.name.trim(),
           driverId: null,
           driverName: null,
           driverPhone: null,

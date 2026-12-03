@@ -5,6 +5,7 @@ import { BottomNav } from '@/components/layout/BottomNav'
 import { useEscalatedCancelRequests } from '@/hooks/useCancelRequests'
 import { decideCancellation, triggerEscalateStaleRequests } from '@/services/cancellationService'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import toast from 'react-hot-toast'
 import {
   AlertTriangle,
@@ -180,11 +181,11 @@ export default function EscalatedCancellationsPage() {
                       </span>
                       {req.driverPhone && (
                         <a
-                          href={`tel:${req.driverPhone}`}
+                          href={toTelHref(req.driverPhone)}
                           className="text-[#2b3e02] font-semibold text-[11px] flex items-center gap-1 hover:underline"
                         >
                           <Phone size={11} />
-                          <span>{req.driverPhone}</span>
+                          <span>{formatPhoneDisplay(req.driverPhone)}</span>
                         </a>
                       )}
                     </div>

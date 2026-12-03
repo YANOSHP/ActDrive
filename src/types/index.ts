@@ -373,6 +373,10 @@ export interface UserDoc {
   roles?: UserRole[]
   city: string
   state?: string
+  address?: string
+  gender?: string
+  emergencyPhone?: string
+  profileCompleted?: boolean
   alsoServesCities?: string[]
   currentCity?: string
   currentCityUpdatedAt?: string

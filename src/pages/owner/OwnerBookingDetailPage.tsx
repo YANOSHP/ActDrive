@@ -25,6 +25,7 @@ import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
 import { useDriverProfile, useDriverDocuments } from '@/hooks/useDrivers'
 import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseService'
 import { formatDate, formatTime12h, formatDateTime12h } from '@/lib/timeUtils'
+import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import { isRidePickupExpired } from '@/lib/rideScheduling'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
@@ -1235,14 +1236,14 @@ export default function OwnerBookingDetailPage() {
                   <div>
                     <p className="text-[10px] text-[#526353]">Driver Mobile Number</p>
                     <p className="text-xs font-bold text-[#142216]">
-                      {assignedDriverPhone || 'Contact unavailable'}
+                      {assignedDriverPhone ? formatPhoneDisplay(assignedDriverPhone) : 'Contact unavailable'}
                     </p>
                   </div>
                 </div>
 
                 {assignedDriverPhone && (
                   <a
-                    href={`tel:${assignedDriverPhone}`}
+                    href={toTelHref(assignedDriverPhone)}
                     className="btn-brand !w-auto !py-1.5 !px-3 text-xs font-bold flex items-center gap-1 shadow-xs"
                   >
                     <Phone size={12} />

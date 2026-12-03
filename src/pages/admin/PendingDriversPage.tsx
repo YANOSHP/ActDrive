@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAllDrivers } from '@/hooks/useDrivers'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { DriverDoc, UserDoc } from '@/types'
 import {
   CheckCircle2,
@@ -150,7 +151,7 @@ export default function PendingDriversPage() {
 
                       <p className="text-xs text-[#526353] flex items-center gap-1.5">
                         <Phone size={12} />
-                        <span>{phone}</span>
+                        <span className="font-mono">{formatPhoneDisplay(phone) || 'No phone'}</span>
                         <span>•</span>
                         <span>{city}</span>
                       </p>

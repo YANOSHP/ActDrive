@@ -1467,6 +1467,10 @@ export function mapDbRowToUser(data: any): UserDoc {
     roles: Array.isArray(data.roles) ? data.roles : [data.role || 'owner'],
     city: data.city || '',
     state: data.state || undefined,
+    address: data.address || undefined,
+    gender: data.gender || undefined,
+    emergencyPhone: data.emergency_phone || undefined,
+    profileCompleted: Boolean(data.profile_completed),
     alsoServesCities: Array.isArray(data.also_serves_cities) ? data.also_serves_cities : [],
     currentCity: data.current_city || undefined,
     currentCityUpdatedAt: data.current_city_updated_at || undefined,
@@ -1510,6 +1514,10 @@ export async function saveSupabaseUser(userDoc: Partial<UserDoc> & { uid: string
   if (userDoc.roles !== undefined) row.roles = userDoc.roles
   if (userDoc.city !== undefined) row.city = userDoc.city ? userDoc.city.toLowerCase().trim() : ''
   if (userDoc.state !== undefined) row.state = userDoc.state
+  if (userDoc.address !== undefined) row.address = userDoc.address
+  if (userDoc.gender !== undefined) row.gender = userDoc.gender
+  if (userDoc.emergencyPhone !== undefined) row.emergency_phone = userDoc.emergencyPhone
+  if (userDoc.profileCompleted !== undefined) row.profile_completed = userDoc.profileCompleted
   if (userDoc.alsoServesCities !== undefined) row.also_serves_cities = userDoc.alsoServesCities.map((c) => c.toLowerCase().trim())
   if (userDoc.currentCity !== undefined) row.current_city = userDoc.currentCity ? userDoc.currentCity.toLowerCase().trim() : null
   if (userDoc.currentCityUpdatedAt !== undefined) row.current_city_updated_at = userDoc.currentCityUpdatedAt
@@ -1542,6 +1550,10 @@ export async function updateSupabaseUserProfile(uid: string, updates: Record<str
   if (updates.roles !== undefined) row.roles = updates.roles
   if (updates.city !== undefined) row.city = updates.city
   if (updates.state !== undefined) row.state = updates.state
+  if (updates.address !== undefined) row.address = updates.address
+  if (updates.gender !== undefined) row.gender = updates.gender
+  if (updates.emergencyPhone !== undefined) row.emergency_phone = updates.emergencyPhone
+  if (updates.profileCompleted !== undefined) row.profile_completed = updates.profileCompleted
   if (updates.savedCars !== undefined) row.saved_cars = updates.savedCars
   if (updates.businessDetails !== undefined) row.business_details = updates.businessDetails
 

@@ -39,12 +39,17 @@ describe('Separate Owner & Driver Auth Flow Rules', () => {
   })
 
   it('routes Owners, Drivers (by verification status), and Admins automatically', () => {
-    // New owner without name needs name prompt on /
+    // New owner without completed profile is routed to /owner/setup
     const newOwner = resolveAuthenticatedDestination({ role: 'owner', name: '' })
-    assert.deepEqual(newOwner, { route: '/', role: 'owner', needsOwnerName: true })
+    assert.deepEqual(newOwner, { route: '/owner/setup', role: 'owner', needsOwnerName: true })
 
-    // Existing owner goes straight to Owner Dashboard
-    const existingOwner = resolveAuthenticatedDestination({ role: 'owner', name: 'Priya' })
+    // Existing owner with completed profile goes straight to Owner Dashboard
+    const existingOwner = resolveAuthenticatedDestination({
+      role: 'owner',
+      name: 'Priya',
+      city: 'Coimbatore',
+      address: '123 Race Course Road',
+    })
     assert.deepEqual(existingOwner, { route: '/', role: 'owner', needsOwnerName: false })
 
     // Draft or missing driver profile goes to onboarding

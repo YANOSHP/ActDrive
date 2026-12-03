@@ -15,6 +15,7 @@ import {
   resolveAuthenticatedDestination,
   resolveDemoUidForPhone,
 } from '@/lib/authFlow'
+import { formatPhoneDisplay } from '@/lib/phone'
 import { useAuthStore, AuthUser } from '@/store/authStore'
 import { T } from '@/constants/text'
 import toast from 'react-hot-toast'
@@ -233,15 +234,11 @@ export default function OTPPage() {
         })
       )
 
-      // 2. Route automatically based on verified role & driver approval status
+      // 2. Route automatically based on verified role & profile/approval status
       const dest = resolveAuthenticatedDestination(activeUserDoc, driverDoc)
-      if (dest.role === 'owner' && dest.needsOwnerName) {
-        setOwnerNamePrompt(true)
-        setLoading(false)
-        return
-      }
-
-      if (dest.role === 'driver') {
+      if (dest.role === 'owner' && dest.route === '/owner/setup') {
+        toast.success('Mobile verified! Please complete your Owner profile to continue.')
+      } else if (dest.role === 'driver') {
         if (dest.route === '/onboarding') {
           toast.success('Please complete your driver verification details & documents.')
         } else if (dest.route === '/pending') {
@@ -390,7 +387,7 @@ export default function OTPPage() {
 
             <p className="text-xs text-[#526353] mb-6">
               Enter the 6-digit code sent to{' '}
-              <span className="text-[#203417] font-bold font-mono">{phone}</span>
+              <span className="text-[#203417] font-bold font-mono">{formatPhoneDisplay(phone)}</span>
             </p>
 
             <form onSubmit={handleVerify} id="form-otp">

@@ -18,6 +18,7 @@ import { StatusBadge } from '@/components/booking/StatusBadge'
 import { Booking, BookingStatus, UserDoc, DriverDoc } from '@/types'
 import { PRICING } from '@/config/pricing'
 import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
+import { formatPhoneDisplay } from '@/lib/phone'
 import {
   Search,
   MapPin,
@@ -610,8 +611,8 @@ export default function AllBookingsPage() {
                   </div>
                   <div>
                     <span>Phone: </span>
-                    <strong className="text-[#142216]">
-                      {ownerProfile?.phone || selectedBooking.ownerPhone || 'Not provided'}
+                    <strong className="text-[#142216] font-mono">
+                      {formatPhoneDisplay(ownerProfile?.phone || selectedBooking.ownerPhone) || 'Not provided'}
                     </strong>
                   </div>
                   <div>
@@ -676,8 +677,8 @@ export default function AllBookingsPage() {
                     </div>
                     <div>
                       <span>Contact Number: </span>
-                      <strong className="text-[#142216]">
-                        {selectedBooking.driverPhone || driverUserProfile?.phone || 'N/A'}
+                      <strong className="text-[#142216] font-mono">
+                        {formatPhoneDisplay(selectedBooking.driverPhone || driverUserProfile?.phone) || 'N/A'}
                       </strong>
                     </div>
                     <div>
@@ -764,7 +765,7 @@ export default function AllBookingsPage() {
                         const city = d.personal?.city || d.user?.city || 'Tamil Nadu'
                         return (
                           <option key={d.uid} value={d.uid}>
-                            {name} ({phone}) - {city}
+                            {name} ({formatPhoneDisplay(phone) || 'No phone'}) - {city}
                           </option>
                         )
                       })}

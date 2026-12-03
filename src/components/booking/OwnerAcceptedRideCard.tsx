@@ -2,6 +2,7 @@ import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Booking } from '@/types'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
+import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import toast from 'react-hot-toast'
 import {
@@ -198,14 +199,14 @@ export function OwnerAcceptedRideCard({ booking }: OwnerAcceptedRideCardProps) {
           {booking.driverPhone && (
             <a
               id={`btn-call-driver-${booking.id}`}
-              href={`tel:${booking.driverPhone}`}
+              href={toTelHref(booking.driverPhone)}
               onClick={(e) => e.stopPropagation()}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer border border-emerald-300 active:scale-95 hover:bg-emerald-50"
               style={{
                 background: 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)',
                 color: '#15220f',
               }}
-              title={`Call ${booking.driverName || 'Driver'}`}
+              title={`Call ${booking.driverName || 'Driver'} (${formatPhoneDisplay(booking.driverPhone)})`}
             >
               <Phone size={13} className="fill-[#15220f]" />
               <span>Call</span>
