@@ -1,4 +1,4 @@
-import { Component, ErrorInfo, lazy, ReactNode, Suspense, useEffect, useState } from 'react'
+import { Component, ErrorInfo, ReactNode, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthInit, useAuth } from '@/hooks/useAuth'
 import { T } from '@/constants/text'
@@ -6,60 +6,68 @@ import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { setupForegroundNotifications, requestNotificationPermission } from '@/lib/fcm'
+import { isChunkLoadError, lazyWithRetry, reloadAppForUpdate } from '@/lib/lazyWithRetry'
 import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
 import DriverPendingPage from '@/pages/driver/DriverPendingPage'
 
 // Auth pages
-const LoginPage = lazy(() => import('@/pages/auth/LoginPage'))
-const RegisterOwnerPage = lazy(() => import('@/pages/auth/RegisterOwnerPage'))
-const RegisterDriverPage = lazy(() => import('@/pages/auth/RegisterDriverPage'))
-const SignInPage = lazy(() => import('@/pages/auth/SignInPage'))
-const OTPPage = lazy(() => import('@/pages/auth/OTPPage'))
+const LoginPage = lazyWithRetry(() => import('@/pages/auth/LoginPage'))
+const RegisterOwnerPage = lazyWithRetry(() => import('@/pages/auth/RegisterOwnerPage'))
+const RegisterDriverPage = lazyWithRetry(() => import('@/pages/auth/RegisterDriverPage'))
+const SignInPage = lazyWithRetry(() => import('@/pages/auth/SignInPage'))
+const OTPPage = lazyWithRetry(() => import('@/pages/auth/OTPPage'))
 
 // Owner pages
-const TripTypePage = lazy(() => import('@/pages/owner/TripTypePage'))
-const CreateBookingPage = lazy(() => import('@/pages/owner/CreateBookingPage'))
-const OwnerMyBookingsPage = lazy(() => import('@/pages/owner/OwnerMyBookingsPage'))
-const OwnerBookingDetailPage = lazy(() => import('@/pages/owner/OwnerBookingDetailPage'))
-const OwnerProfileSetupPage = lazy(() => import('@/pages/owner/OwnerProfileSetupPage'))
+const TripTypePage = lazyWithRetry(() => import('@/pages/owner/TripTypePage'))
+const CreateBookingPage = lazyWithRetry(() => import('@/pages/owner/CreateBookingPage'))
+const OwnerMyBookingsPage = lazyWithRetry(() => import('@/pages/owner/OwnerMyBookingsPage'))
+const OwnerBookingDetailPage = lazyWithRetry(() => import('@/pages/owner/OwnerBookingDetailPage'))
+const OwnerProfileSetupPage = lazyWithRetry(() => import('@/pages/owner/OwnerProfileSetupPage'))
 
 // Driver pages (OpenBookingsPage & others lazy-loaded; Onboarding & Pending eager for instant transition)
-const OpenBookingsPage = lazy(() => import('@/pages/driver/OpenBookingsPage'))
-const DriverMyBookingsPage = lazy(() => import('@/pages/driver/DriverMyBookingsPage'))
-const DriverBookingDetailPage = lazy(() => import('@/pages/driver/DriverBookingDetailPage'))
-const EarningsPage = lazy(() => import('@/pages/driver/EarningsPage'))
+const OpenBookingsPage = lazyWithRetry(() => import('@/pages/driver/OpenBookingsPage'))
+const DriverMyBookingsPage = lazyWithRetry(() => import('@/pages/driver/DriverMyBookingsPage'))
+const DriverBookingDetailPage = lazyWithRetry(() => import('@/pages/driver/DriverBookingDetailPage'))
+const EarningsPage = lazyWithRetry(() => import('@/pages/driver/EarningsPage'))
 
 // Admin pages
-const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboardPage'))
-const PendingDriversPage = lazy(() => import('@/pages/admin/PendingDriversPage'))
-const AdminDriverDetailPage = lazy(() => import('@/pages/admin/AdminDriverDetailPage'))
-const AllBookingsPage = lazy(() => import('@/pages/admin/AllBookingsPage'))
-const FeesAndTaxesPage = lazy(() => import('@/pages/admin/FeesAndTaxesPage'))
-const EscalatedCancellationsPage = lazy(() => import('@/pages/admin/EscalatedCancellationsPage'))
-const AdminOwnersPage = lazy(() => import('@/pages/admin/AdminOwnersPage'))
-const AdminAnnouncementsPage = lazy(() => import('@/pages/admin/AdminAnnouncementsPage'))
-const AdminSupportPage = lazy(() => import('@/pages/admin/AdminSupportPage'))
-const AdminAuditAnalyticsPage = lazy(() => import('@/pages/admin/AdminAuditAnalyticsPage'))
+const AdminDashboardPage = lazyWithRetry(() => import('@/pages/admin/AdminDashboardPage'))
+const PendingDriversPage = lazyWithRetry(() => import('@/pages/admin/PendingDriversPage'))
+const AdminDriverDetailPage = lazyWithRetry(() => import('@/pages/admin/AdminDriverDetailPage'))
+const AllBookingsPage = lazyWithRetry(() => import('@/pages/admin/AllBookingsPage'))
+const FeesAndTaxesPage = lazyWithRetry(() => import('@/pages/admin/FeesAndTaxesPage'))
+const EscalatedCancellationsPage = lazyWithRetry(() => import('@/pages/admin/EscalatedCancellationsPage'))
+const AdminOwnersPage = lazyWithRetry(() => import('@/pages/admin/AdminOwnersPage'))
+const AdminAnnouncementsPage = lazyWithRetry(() => import('@/pages/admin/AdminAnnouncementsPage'))
+const AdminSupportPage = lazyWithRetry(() => import('@/pages/admin/AdminSupportPage'))
+const AdminAuditAnalyticsPage = lazyWithRetry(() => import('@/pages/admin/AdminAuditAnalyticsPage'))
 
 // Shared pages
-const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'))
-const SettingsPage = lazy(() => import('@/pages/shared/SettingsPage'))
-const RatesAndTermsPage = lazy(() => import('@/pages/shared/RatesAndTermsPage'))
-const PrivacyPolicyPage = lazy(() => import('@/pages/shared/PrivacyPolicyPage'))
-const TermsOfServicePage = lazy(() => import('@/pages/shared/TermsOfServicePage'))
-const SupportPage = lazy(() => import('@/pages/shared/SupportPage'))
+const ProfilePage = lazyWithRetry(() => import('@/pages/shared/ProfilePage'))
+const SettingsPage = lazyWithRetry(() => import('@/pages/shared/SettingsPage'))
+const RatesAndTermsPage = lazyWithRetry(() => import('@/pages/shared/RatesAndTermsPage'))
+const PrivacyPolicyPage = lazyWithRetry(() => import('@/pages/shared/PrivacyPolicyPage'))
+const TermsOfServicePage = lazyWithRetry(() => import('@/pages/shared/TermsOfServicePage'))
+const SupportPage = lazyWithRetry(() => import('@/pages/shared/SupportPage'))
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
-  { hasError: boolean; message: string }
+  { hasError: boolean; message: string; isUpdateError: boolean }
 > {
   constructor(props: { children: ReactNode }) {
     super(props)
-    this.state = { hasError: false, message: '' }
+    this.state = { hasError: false, message: '', isUpdateError: false }
   }
 
   static getDerivedStateFromError(error: Error) {
-    return { hasError: true, message: error?.message || 'Unexpected application error' }
+    const isUpdateError = isChunkLoadError(error)
+    return {
+      hasError: true,
+      isUpdateError,
+      message: isUpdateError
+        ? 'A new version of ActDrive is available. Please reload to load the latest update.'
+        : error?.message || 'Unexpected application error',
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -71,11 +79,13 @@ class AppErrorBoundary extends Component<
       return (
         <div className="min-h-svh flex items-center justify-center px-4">
           <div className="glass p-6 w-full max-w-sm text-center space-y-3">
-            <h2 className="text-lg font-bold text-[#142216]">Something went wrong</h2>
+            <h2 className="text-lg font-bold text-[#142216]">
+              {this.state.isUpdateError ? 'Update Available' : 'Something went wrong'}
+            </h2>
             <p className="text-xs text-[#526353] break-words">{this.state.message}</p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void reloadAppForUpdate(true)}
               className="btn-brand"
             >
               Reload Page

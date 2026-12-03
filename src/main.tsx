@@ -3,6 +3,12 @@ import ReactDOM from 'react-dom/client'
 import { Toaster } from 'react-hot-toast'
 import App from './App'
 import './index.css'
+import { reloadAppForUpdate } from './lib/lazyWithRetry'
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  void reloadAppForUpdate(false)
+})
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
