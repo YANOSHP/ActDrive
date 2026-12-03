@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Download, X } from 'lucide-react'
-import { isInstalledApp } from '@/lib/fullscreen'
+import { isInstalledApp } from '@/lib/displayMode'
 import { useAuth } from '@/hooks/useAuth'
 
 interface BeforeInstallPromptEvent extends Event {
