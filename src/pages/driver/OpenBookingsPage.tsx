@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/hooks/useAuth'
 import { useOpenBookings, useDriverBookings, acceptBooking } from '@/hooks/useBookings'
+import { useDriverLocationAccess } from '@/hooks/useDriverLocationAccess'
+import { DriverLocationGate, DriverLocationBanner } from '@/components/driver/DriverLocationGate'
 import { RideAlertsBanner, RideAlertsChip, useRideAlerts } from '@/components/driver/RideAlerts'
 import { T } from '@/constants/text'
 import { PRICING } from '@/config/pricing'
@@ -104,6 +106,20 @@ export default function OpenBookingsPage() {
   const [showFiltersModal, setShowFiltersModal] = useState(false)
 
   const [accepting, setAccepting] = useState<string | null>(null)
+
+  // Location: checked when the driver opens the app; required to accept rides.
+  const driverLoc = useDriverLocationAccess()
+  const [showLocationGate, setShowLocationGate] = useState(false)
+  const locationPromptedRef = useRef(false)
+  useEffect(() => {
+    const blocked = ['needs_permission', 'denied', 'off', 'unsupported'].includes(driverLoc.status)
+    if (blocked && !locationPromptedRef.current) {
+      // Prompt once per app session; the banner stays visible afterwards.
+      locationPromptedRef.current = true
+      setShowLocationGate(true)
+    }
+    if (driverLoc.status === 'ready') setShowLocationGate(false)
+  }, [driverLoc.status])
   const [previewBooking, setPreviewBooking] = useState<Booking | null>(null)
   const [suggestedCity, setSuggestedCity] = useState<string | null>(null)
   const [suggestionSource, setSuggestionSource] = useState<'geo' | 'drop'>('geo')
@@ -197,7 +213,14 @@ export default function OpenBookingsPage() {
     return 'none'
   }, [canScrollLeft, canScrollRight])
 
-  // Suggestion detection: drop city from completed trip or browser geolocation
+  const nearestGpsCityId = useMemo(() => {
+    if (driverLoc.lat == null || driverLoc.lng == null) return null
+    return resolveNearestCity(driverLoc.lat, driverLoc.lng, DEFAULT_CITIES, 40)?.id.toLowerCase() || null
+    // Round so small GPS drift doesn't recompute every update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driverLoc.lat == null ? null : driverLoc.lat.toFixed(2), driverLoc.lng == null ? null : driverLoc.lng.toFixed(2)])
+
+  // Suggestion detection: drop city from completed trip or current GPS position
   useEffect(() => {
     // 1. Check last completed trip drop city
     const lastCompleted = driverAcceptedBookings.find((b) => b.status === 'completed')
@@ -210,25 +233,14 @@ export default function OpenBookingsPage() {
       }
     }
 
-    // 2. Browser Geolocation (silent, optional)
-    if ('geolocation' in navigator && !suggestedCity) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const nearest = resolveNearestCity(pos.coords.latitude, pos.coords.longitude, DEFAULT_CITIES, 40)
-          if (
-            nearest &&
-            nearest.id.toLowerCase() !== activeDriverCity &&
-            nearest.id.toLowerCase() !== dismissedSuggestionCity
-          ) {
-            setSuggestedCity(nearest.id.toLowerCase())
-            setSuggestionSource('geo')
-          }
-        },
-        () => { },
-        { timeout: 6000 }
-      )
+    // 2. Current GPS position from the shared driver location monitor
+    if (nearestGpsCityId && !suggestedCity) {
+      if (nearestGpsCityId !== activeDriverCity && nearestGpsCityId !== dismissedSuggestionCity) {
+        setSuggestedCity(nearestGpsCityId)
+        setSuggestionSource('geo')
+      }
     }
-  }, [activeDriverCity, dismissedSuggestionCity, driverAcceptedBookings, suggestedCity])
+  }, [activeDriverCity, dismissedSuggestionCity, driverAcceptedBookings, suggestedCity, nearestGpsCityId])
 
   // Next Trips (Back-to-Back Rides) matching (trips ending within next 48 hours)
   const nextTripsData = useMemo(() => {
@@ -484,6 +496,18 @@ export default function OpenBookingsPage() {
   const handleAccept = async (bookingId: string) => {
     if (!userDoc || !user) return
 
+    // 0. Location must be on: drivers are tracked from acceptance to drop-off.
+    if (!driverLoc.canAccept) {
+      setAccepting(bookingId)
+      const ok = await driverLoc.ensureLocation(12000)
+      setAccepting(null)
+      if (!ok) {
+        setShowLocationGate(true)
+        toast.error('Turn on location to accept rides.')
+        return
+      }
+    }
+
     // 1. Block ride acceptance if driver has unpaid platform fees
     const walletCheck = await checkDriverCanAccept(user.uid)
     if (!walletCheck.ok) {
@@ -564,6 +588,14 @@ export default function OpenBookingsPage() {
 
       <div className="page-content px-4 py-3 pb-24">
         <RideAlertsBanner {...rideAlerts} />
+        <div className="mb-2.5">
+          <DriverLocationBanner onOpenHelp={() => setShowLocationGate(true)} />
+        </div>
+        <DriverLocationGate
+          open={showLocationGate}
+          context="accept"
+          onClose={() => setShowLocationGate(false)}
+        />
         {/* Today's Location Chip & Home City Header */}
         <div className="flex items-center justify-between mb-2.5 px-1">
           <button

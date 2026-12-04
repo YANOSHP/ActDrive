@@ -1372,7 +1372,9 @@ export async function deleteSupabaseUser(uid: string): Promise<void> {
 export function subscribeToSupabaseUser(uid: string, onChange: (user: UserDoc | null) => void) {
   const refresh = async () => {
     const u = await fetchSupabaseUser(uid)
-    onChange(u)
+    // A failed refresh (offline, token mid-refresh after returning from Settings) returns null.
+    // Keep the profile already loaded instead of signing the user out of the app.
+    if (u) onChange(u)
   }
   return createResilientRealtimeSubscription({
     channelPrefix: `user-${uid}`,

@@ -5,6 +5,7 @@ import { T } from '@/constants/text'
 import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
+import { DriverLocationProvider } from '@/hooks/useDriverLocationAccess'
 import { setupForegroundNotifications, syncPushSubscription } from '@/lib/fcm'
 import { isChunkLoadError, lazyWithRetry, reloadAppForUpdate } from '@/lib/lazyWithRetry'
 import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
@@ -225,16 +226,18 @@ function AppRoutes() {
       )
     }
 
-    // Approved Driver Dashboard & Rides
+    // Approved Driver Dashboard & Rides (one shared location monitor for every driver screen)
     return (
-      <Routes>
-        <Route path="/" element={<OpenBookingsPage />} />
-        <Route path="/my-rides" element={<DriverMyBookingsPage />} />
-        <Route path="/ride/:id" element={<DriverBookingDetailPage />} />
-        <Route path="/earnings" element={<EarningsPage />} />
-        {sharedRoutes}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <DriverLocationProvider>
+        <Routes>
+          <Route path="/" element={<OpenBookingsPage />} />
+          <Route path="/my-rides" element={<DriverMyBookingsPage />} />
+          <Route path="/ride/:id" element={<DriverBookingDetailPage />} />
+          <Route path="/earnings" element={<EarningsPage />} />
+          {sharedRoutes}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </DriverLocationProvider>
     )
   }
 

@@ -1,7 +1,8 @@
-import { useDriverGps } from '@/hooks/useDriverGps'
+import { useDriverLocationAccess } from '@/hooks/useDriverLocationAccess'
+import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { gpsTrackingService } from '@/services/gpsTrackingService'
 import { SlideToConfirm } from '@/components/driver/SlideToConfirm'
-import { LocationRequiredAlert } from '@/components/driver/LocationRequiredAlert'
+import { DriverLocationGate } from '@/components/driver/DriverLocationGate'
 import { DriverTripMap } from '@/components/driver/DriverTripMap'
 import { haversineDistanceM, getProximityMessage } from '@/lib/haversine'
 import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
@@ -682,7 +683,12 @@ export default function DriverBookingDetailPage() {
     !isCancelledByThisDriver
   )
 
-  const gpsState = useDriverGps(isActiveRide)
+  const gpsState = useDriverLocationAccess()
+  // Location is lost/blocked (not merely still searching) during an active ride.
+  const rideLocationProblem =
+    isActiveRide && !['ready', 'checking'].includes(gpsState.status)
+  // Keep the screen on during a ride: web apps stop getting GPS when the screen locks.
+  useScreenWakeLock(isActiveRide)
 
   useEffect(() => {
     if (isActiveRide && id) {
@@ -709,10 +715,10 @@ export default function DriverBookingDetailPage() {
   }, [gpsState.lat, gpsState.lng, gpsState.accuracy, gpsState.heading, gpsState.speed, gpsState.timestamp])
 
   useEffect(() => {
-    if (isActiveRide && (gpsState.error || gpsState.isStale)) {
+    if (rideLocationProblem) {
       gpsTrackingService.playLocationRequiredAlert()
     }
-  }, [isActiveRide, gpsState.error, gpsState.isStale])
+  }, [rideLocationProblem, gpsState.status])
 
   const distanceToPickup =
     gpsState.lat != null && gpsState.lng != null && booking?.pickup?.lat != null && booking?.pickup?.lng != null
@@ -2002,12 +2008,7 @@ export default function DriverBookingDetailPage() {
       )}
 
       {/* Location Required Alert Modal when GPS unavailable during active ride */}
-      <LocationRequiredAlert
-        isVisible={isActiveRide && Boolean(gpsState.error || gpsState.isStale)}
-        errorReason={gpsState.error}
-        accuracy={gpsState.accuracy}
-        onRetry={() => window.location.reload()}
-      />
+      <DriverLocationGate open={rideLocationProblem} context="ride" />
 
       {/* Start Ride Guidance Modal with Owner Pickup Details & Live Maps Navigation */}
       {showStartModal && (

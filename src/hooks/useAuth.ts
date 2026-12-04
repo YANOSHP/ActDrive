@@ -140,6 +140,9 @@ export function useAuthInit() {
       userRole === 'driver'
         ? subscribeToSupabaseDriver(user.id, async () => {
             const d = await fetchSupabaseDriver(user.id)
+            // Ignore a failed refresh: clearing the driver profile would send an approved
+            // driver to the onboarding screen.
+            if (!d) return
             setDriverDoc(d)
             syncLocalSession({ driverDoc: d })
           })

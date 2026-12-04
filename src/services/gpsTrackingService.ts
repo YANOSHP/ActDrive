@@ -11,6 +11,7 @@ class GpsTrackingService {
   private isTracking = false
   private audioContext: AudioContext | null = null
   private lastAlertTime = 0
+  private lastUploadAt = 0
   private latestCoords: {
     lat: number
     lng: number
@@ -64,7 +65,8 @@ class GpsTrackingService {
   }
 
   /**
-   * Update the current coordinates received from useDriverGps or Geolocation.
+   * Update the current coordinates received from the driver location monitor.
+   * The first position after a gap (app resumed from background, GPS back on) is sent at once.
    */
   public updateCoordinates(coords: {
     lat: number
@@ -75,6 +77,9 @@ class GpsTrackingService {
     timestamp: number
   }) {
     this.latestCoords = coords
+    if (this.isTracking && Date.now() - this.lastUploadAt > GPS_UPLOAD_INTERVAL_MS * 2) {
+      void this.uploadLatestLocation()
+    }
   }
 
   /**
@@ -130,6 +135,7 @@ class GpsTrackingService {
       return
     }
 
+    this.lastUploadAt = Date.now()
     try {
       const { error } = await supabase.rpc('upsert_driver_location', {
         p_booking_id: this.activeBookingId,
