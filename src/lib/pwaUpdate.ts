@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register'
+import { isNativeApp } from './native'
 
 /**
  * Keeps every open copy of ActDrive on the latest deploy.
@@ -8,7 +9,8 @@ import { registerSW } from 'virtual:pwa-register'
  * is how an owner on an old build saved a booking to the retired database.
  */
 export function registerAppUpdates(): void {
-  if (!('serviceWorker' in navigator)) return
+  // The store app ships its code inside the package and is updated through the store.
+  if (isNativeApp || !('serviceWorker' in navigator)) return
 
   registerSW({
     immediate: true,

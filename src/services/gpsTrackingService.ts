@@ -1,4 +1,6 @@
+import { BackgroundGeolocation } from '@capgo/background-geolocation'
 import { supabase } from '@/config/supabase'
+import { isNativeApp } from '@/lib/native'
 import {
   GPS_UPLOAD_INTERVAL_MS,
   GPS_ALERT_INTERVAL_MS,
@@ -12,6 +14,7 @@ class GpsTrackingService {
   private audioContext: AudioContext | null = null
   private lastAlertTime = 0
   private lastUploadAt = 0
+  private nativeBackgroundOn = false
   private latestCoords: {
     lat: number
     lng: number
@@ -36,6 +39,55 @@ class GpsTrackingService {
     this.uploadIntervalId = setInterval(() => {
       this.uploadLatestLocation()
     }, GPS_UPLOAD_INTERVAL_MS)
+
+    this.startNativeBackground()
+  }
+
+  /**
+   * Store app only: keep sharing location while the ride is active even when the driver switches
+   * apps or locks the screen. Android runs a foreground service with a visible notification
+   * (started from this in-app action, so no "all the time" background permission is needed);
+   * iOS shows the blue location indicator.
+   */
+  private startNativeBackground() {
+    if (!isNativeApp || this.nativeBackgroundOn) return
+    this.nativeBackgroundOn = true
+    BackgroundGeolocation.start(
+      {
+        backgroundTitle: 'ActDrive ride in progress',
+        backgroundMessage: 'Sharing your location with the car owner until the ride ends.',
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 20,
+      },
+      (location, error) => {
+        if (error || !location) {
+          if (error) console.warn('Background location:', error.code || error.message)
+          return
+        }
+        this.updateCoordinates({
+          lat: location.latitude,
+          lng: location.longitude,
+          accuracy: location.accuracy,
+          heading: location.bearing,
+          speed: location.speed,
+          timestamp: location.time || Date.now(),
+        })
+        // Timers can be paused while the app is in the background; upload from here when due.
+        if (this.isTracking && Date.now() - this.lastUploadAt >= GPS_UPLOAD_INTERVAL_MS) {
+          void this.uploadLatestLocation()
+        }
+      }
+    ).catch((err) => {
+      this.nativeBackgroundOn = false
+      console.warn('Could not start background location:', err)
+    })
+  }
+
+  private stopNativeBackground() {
+    if (!this.nativeBackgroundOn) return
+    this.nativeBackgroundOn = false
+    BackgroundGeolocation.stop().catch(() => {})
   }
 
   /**
@@ -45,6 +97,7 @@ class GpsTrackingService {
     this.isTracking = false
     this.activeBookingId = null
     this.latestCoords = null
+    this.stopNativeBackground()
 
     if (this.uploadIntervalId) {
       clearInterval(this.uploadIntervalId)

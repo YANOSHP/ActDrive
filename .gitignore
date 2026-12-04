@@ -50,3 +50,7 @@ coverage/
 *.lcov
 .vercel
 .env*
+
+# Templates are safe to commit
+!.env.example
+!.env.native.example

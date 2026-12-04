@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ActDrive</string>
+    <string name="title_activity_main">ActDrive</string>
+    <string name="package_name">in.actdrive.app</string>
+    <string name="custom_url_scheme">in.actdrive.app</string>
+</resources>

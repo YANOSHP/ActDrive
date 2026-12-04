@@ -1,0 +1,55 @@
+# Builds the signed Android App Bundle (.aab) for Google Play.
+# Run it from GitHub → Actions → "Android release bundle" → Run workflow, then download the
+# artifact and upload it in Play Console. (It can also be built on the dev PC: see docs/store-launch.)
+#
+# Repository secrets needed:
+#   ANDROID_KEYSTORE_BASE64    base64 of D:\ActDriveKeys\actdrive-upload.jks
+#   ANDROID_KEYSTORE_PASSWORD  storePassword / keyPassword from D:\ActDriveKeys\keystore.properties
+#   PROD_SUPABASE_URL, PROD_SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY   as for iOS
+#   GOOGLE_SERVICES_JSON       contents of android/app/google-services.json (Firebase)
+name: Android release bundle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Production settings for the app bundle
+        run: |
+          cat > .env.native.local <<ENV
+          VITE_SUPABASE_URL=${{ secrets.PROD_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY=${{ secrets.PROD_SUPABASE_ANON_KEY }}
+          VITE_VAPID_PUBLIC_KEY=${{ secrets.VAPID_PUBLIC_KEY }}
+          ENV
+      - run: npm run build:native
+      - run: npx cap sync android
+      - name: Signing key and Firebase config
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=actdrive-upload\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/upload.jks" "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+            > android/keystore.properties
+          printf '%s' '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+      - name: Build bundle
+        working-directory: android
+        run: ./gradlew bundleRelease -PversionCode=${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: actdrive-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+      - name: Remove secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" android/keystore.properties .env.native.local

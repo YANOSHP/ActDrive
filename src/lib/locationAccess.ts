@@ -66,7 +66,17 @@ export interface LocationHelp {
 const WHY =
   'ActDrive uses your location to confirm pickup and drop-off, share your live position with the car owner, and keep both of you safe.'
 
-export function locationHelp(status: LocationStatus, platform: DevicePlatform, standalone: boolean): LocationHelp {
+export function locationHelp(
+  status: LocationStatus,
+  platform: DevicePlatform,
+  standalone: boolean,
+  /** Inside the Google Play / App Store app: the permission belongs to the app itself. */
+  nativeApp = false
+): LocationHelp {
+  if (nativeApp) {
+    const native = nativeLocationHelp(status, platform)
+    if (native) return native
+  }
   switch (status) {
     case 'needs_permission':
       return {
@@ -177,6 +187,61 @@ export function locationHelp(status: LocationStatus, platform: DevicePlatform, s
         action: 'Check again',
       }
   }
+}
+
+function nativeLocationHelp(status: LocationStatus, platform: DevicePlatform): LocationHelp | null {
+  if (status === 'denied') {
+    return {
+      title: 'Location is blocked for ActDrive',
+      why: WHY,
+      steps:
+        platform === 'ios'
+          ? [
+              'Tap “Open settings” below.',
+              'Tap Location and choose “While Using the App” (or “Always”), and turn on Precise Location.',
+              'Come back to ActDrive — it continues automatically.',
+            ]
+          : [
+              'Tap “Open settings” below.',
+              'Open Permissions → Location, choose “Allow only while using the app” and turn on “Use precise location”.',
+              'Come back to ActDrive — it continues automatically.',
+            ],
+      action: 'Open settings',
+    }
+  }
+  if (status === 'off') {
+    return platform === 'ios'
+      ? {
+          title: 'Turn on Location Services',
+          why: WHY,
+          steps: [
+            'Open the Settings app → Privacy & Security → Location Services and switch it On.',
+            'Come back to ActDrive and tap “Check again”.',
+          ],
+          action: 'Check again',
+        }
+      : {
+          title: 'Turn on device location',
+          why: WHY,
+          steps: [
+            'Tap “Turn on location” below and choose “OK” when your phone asks.',
+            'If nothing appears: swipe down from the top of the screen and tap the “Location” tile.',
+          ],
+          action: 'Turn on location',
+        }
+  }
+  if (status === 'stale') {
+    return {
+      title: 'Waiting for GPS signal',
+      why: WHY,
+      steps: [
+        'Move to an open area away from tall buildings if the signal is weak.',
+        'Check that device location is still switched on.',
+      ],
+      action: 'Check again',
+    }
+  }
+  return null
 }
 
 // ─── Browser helpers (guarded: never throw) ─────────────────────────────────────────────────

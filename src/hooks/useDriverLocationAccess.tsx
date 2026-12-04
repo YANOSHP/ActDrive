@@ -5,9 +5,8 @@ import {
   LocationStatus,
   canAcceptRides,
   classifyPositionError,
-  geolocationSupported,
-  watchLocationPermission,
 } from '@/lib/locationAccess'
+import { geo, watchPermission } from '@/lib/geo'
 
 interface Fix {
   lat: number
@@ -65,7 +64,7 @@ function errorMessage(status: LocationStatus): string | null {
  * permission changes, and never reloads the page.
  */
 export function DriverLocationProvider({ children }: { children: ReactNode }) {
-  const supported = geolocationSupported()
+  const supported = geo.supported()
   const [permission, setPermission] = useState<LocationPermission>('unknown')
   const [permissionKnown, setPermissionKnown] = useState(false)
   const [userAsked, setUserAsked] = useState(false)
@@ -102,7 +101,7 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let stop = () => {}
     let cancelled = false
-    watchLocationPermission((p) => {
+    watchPermission((p) => {
       setPermission(p)
       setPosError(null)
       setRestartKey((k) => k + 1)
@@ -125,7 +124,7 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Some browsers don't fire permission "change"; re-read it on return from Settings.
     const rereadPermission = () => {
-      watchLocationPermission(() => {}).then(({ initial, stop }) => {
+      watchPermission(() => {}).then(({ initial, stop }) => {
         stop()
         if (initial !== 'unknown' && initial !== permissionRef.current) {
           setPermission(initial)
@@ -171,14 +170,14 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
     if (!shouldWatch) return
     let id: number | null = null
     try {
-      id = navigator.geolocation.watchPosition(onPosition, onPositionError, WATCH_OPTIONS)
+      id = geo.watchPosition(onPosition, onPositionError, WATCH_OPTIONS)
     } catch {
       setPosError({ code: 2, at: Date.now() })
     }
     return () => {
       if (id !== null) {
         try {
-          navigator.geolocation.clearWatch(id)
+          geo.clearWatch(id)
         } catch {
           // ignore
         }
@@ -199,13 +198,13 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
   }, [supported, permission, permissionKnown, userAsked, fix, posError, now, visible, visibleSince])
 
   const retry = useCallback(() => {
-    if (!geolocationSupported()) return
+    if (!geo.supported()) return
     setUserAsked(true)
     setVisibleSince(Date.now())
     try {
       // Called from a tap: lets the browser show its prompt, and Android Chrome its
       // "Turn on device location" dialog when GPS is off.
-      navigator.geolocation.getCurrentPosition(onPosition, onPositionError, {
+      geo.getCurrentPosition(onPosition, onPositionError, {
         enableHighAccuracy: true,
         maximumAge: 0,
         timeout: 20000,
@@ -213,7 +212,7 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
     } catch {
       setPosError({ code: 2, at: Date.now() })
     }
-    watchLocationPermission(() => {}).then(({ initial, stop }) => {
+    watchPermission(() => {}).then(({ initial, stop }) => {
       stop()
       if (initial !== 'unknown') setPermission(initial)
     })
@@ -233,13 +232,13 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
           resolve(true)
           return
         }
-        if (!geolocationSupported()) {
+        if (!geo.supported()) {
           resolve(false)
           return
         }
         setUserAsked(true)
         try {
-          navigator.geolocation.getCurrentPosition(
+          geo.getCurrentPosition(
             (pos) => {
               onPosition(pos)
               resolve(true)

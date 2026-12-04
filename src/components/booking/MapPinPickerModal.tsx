@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { geo } from '@/lib/geo'
 import { createPortal } from 'react-dom'
 import * as maplibregl from 'maplibre-gl'
 import { X, Check, Navigation, Search, MapPin, Loader2 } from 'lucide-react'
@@ -249,12 +250,12 @@ export function MapPinPickerModal({
   }
 
   const handleLocateMe = () => {
-    if (!navigator.geolocation) {
+    if (!geo.supported()) {
       toast.error('Location is not supported on this device')
       return
     }
     setIsLocating(true)
-    navigator.geolocation.getCurrentPosition(
+    geo.getCurrentPosition(
       (pos) => {
         setIsLocating(false)
         flyTo(pos.coords.latitude, pos.coords.longitude, 17)

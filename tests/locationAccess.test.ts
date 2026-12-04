@@ -73,3 +73,16 @@ describe('help text', () => {
     assert.match(steps, /Safari Websites/)
   })
 })
+
+describe('store app help text', () => {
+  test('blocked location in the app opens the app settings, never Chrome site settings', () => {
+    for (const platform of ['android', 'ios'] as const) {
+      const h = locationHelp('denied', platform, true, true)
+      assert.equal(h.action, 'Open settings')
+      assert.doesNotMatch(h.steps.join(' '), /Chrome|Safari|Site settings/)
+    }
+  })
+  test('GPS off on Android offers the in-app turn-on dialog', () => {
+    assert.equal(locationHelp('off', 'android', true, true).action, 'Turn on location')
+  })
+})

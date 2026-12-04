@@ -32,6 +32,7 @@ import {
   City,
 } from '@/types'
 import { requestNotificationPermission } from '@/lib/fcm'
+import { isNativeApp } from '@/lib/native'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
 import { computeBookingPriority } from '@/lib/bookingPriority'
 import {
@@ -571,8 +572,7 @@ export default function CreateBookingPage() {
       toast.success(T.bookingCreated)
       if (
         user.uid &&
-        'Notification' in window &&
-        Notification.permission === 'default'
+        (isNativeApp || ('Notification' in window && Notification.permission === 'default'))
       ) {
         requestNotificationPermission(user.uid)
       }

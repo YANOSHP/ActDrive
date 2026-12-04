@@ -5,6 +5,7 @@
 // Requests must carry x-actdrive-secret = PUSH_WEBHOOK_SECRET.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
+import { sendApns, sendFcm } from './native.ts'
 
 interface PushMessage {
   title: string
@@ -178,7 +179,45 @@ Deno.serve(async (req: Request) => {
       })
     )
 
-    return json({ delivered, failed, removed, recipients: recipients.size, devices: subs?.length || 0 })
+    // Store apps (Android FCM / iOS APNs).
+    const { data: tokens, error: tokenError } = await supabase
+      .from('native_push_tokens')
+      .select('token, user_id, platform, failure_count')
+      .in('user_id', Array.from(recipients.keys()))
+    if (tokenError) console.warn('native token lookup failed', tokenError.message)
+    let nativeDelivered = 0
+    await Promise.all(
+      ((tokens || []) as { token: string; user_id: string; platform: string; failure_count: number }[]).map(async (t) => {
+        const message = recipients.get(t.user_id)
+        if (!message) return
+        let result: Awaited<ReturnType<typeof sendFcm>>
+        try {
+          result = t.platform === 'ios'
+            ? await sendApns(t.token, message, ttlSeconds, urgency === 'high')
+            : await sendFcm(t.token, message, ttlSeconds, urgency === 'high')
+        } catch (err) {
+          console.warn('native push failed', (err as Error)?.message)
+          result = 'error'
+        }
+        if (result === 'ok') {
+          nativeDelivered++
+          await supabase.from('native_push_tokens')
+            .update({ last_success_at: new Date().toISOString(), failure_count: 0 }).eq('token', t.token)
+        } else if (result === 'gone' || (result === 'error' && t.failure_count >= 9)) {
+          await supabase.from('native_push_tokens').delete().eq('token', t.token)
+          removed++
+        } else if (result === 'error') {
+          await supabase.from('native_push_tokens').update({ failure_count: t.failure_count + 1 }).eq('token', t.token)
+          failed++
+        }
+      })
+    )
+    delivered += nativeDelivered
+
+    return json({
+      delivered, failed, removed, recipients: recipients.size,
+      devices: (subs?.length || 0) + (tokens?.length || 0), nativeDelivered,
+    })
   } catch (error) {
     console.error('send-push error', error)
     return json({ error: (error as Error).message }, 500)

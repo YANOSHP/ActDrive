@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isNativeApp } from '@/lib/native'
 import toast from 'react-hot-toast'
 import { Bell, BellOff, BellRing } from 'lucide-react'
 import { enableRideAlerts, getRideAlertState, type RideAlertState } from '@/lib/fcm'
@@ -45,8 +46,9 @@ export function useRideAlerts() {
 const STATE_HELP: Record<RideAlertState, string> = {
   enabled: 'Ride alerts are on. New bookings in your city reach this phone even when ActDrive is closed.',
   'needs-permission': 'Allow notifications so new bookings reach you even when ActDrive is closed.',
-  blocked:
-    'Notifications are blocked for ActDrive. Open your browser’s site settings for ActDrive, allow Notifications, then come back.',
+  blocked: isNativeApp
+    ? 'Notifications are turned off for ActDrive. Open your phone’s Settings → Apps → ActDrive → Notifications, turn them on, then come back.'
+    : 'Notifications are blocked for ActDrive. Open your browser’s site settings for ActDrive, allow Notifications, then come back.',
   'install-required':
     'On iPhone, ride alerts work only from the installed app: tap Share → Add to Home Screen, then open ActDrive from your Home Screen.',
   unsupported:

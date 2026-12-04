@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { MapPin, RefreshCw, ShieldAlert, Navigation, X, CheckCircle2 } from 'lucide-react'
 import { useDriverLocationAccess } from '@/hooks/useDriverLocationAccess'
 import { currentPlatform, isStandaloneApp, locationHelp } from '@/lib/locationAccess'
+import { openAppSettings } from '@/lib/geo'
+import { isNativeApp } from '@/lib/native'
 
 interface GateProps {
   /** Show the full-screen gate. */
@@ -29,11 +31,12 @@ export function DriverLocationGate({ open, context, onClose }: GateProps) {
 
   if (!open || loc.status === 'ready') return null
 
-  const help = locationHelp(loc.status, currentPlatform(), isStandaloneApp())
+  const help = locationHelp(loc.status, currentPlatform(), isStandaloneApp(), isNativeApp)
   const isChecking = loc.status === 'checking'
 
   const handleAction = () => {
     setBusy(true)
+    if (help.action === 'Open settings') void openAppSettings()
     loc.retry()
   }
 
@@ -121,7 +124,7 @@ export function DriverLocationBanner({ onOpenHelp }: { onOpenHelp: () => void })
     )
   }
 
-  const help = locationHelp(loc.status, currentPlatform(), isStandaloneApp())
+  const help = locationHelp(loc.status, currentPlatform(), isStandaloneApp(), isNativeApp)
   const isChecking = loc.status === 'checking'
 
   return (
@@ -145,6 +148,7 @@ export function DriverLocationBanner({ onOpenHelp }: { onOpenHelp: () => void })
         <button
           type="button"
           onClick={() => {
+            if (help.action === 'Open settings') void openAppSettings()
             loc.retry()
             onOpenHelp()
           }}

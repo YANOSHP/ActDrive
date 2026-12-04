@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { geo } from '@/lib/geo'
 import { MapPin, Navigation, Search, Check, Map as MapIcon } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { LocationPoint } from '@/types'
@@ -169,12 +170,12 @@ export function MapLocationPicker({
   }
 
   const handleCurrentLocation = () => {
-    if (!navigator.geolocation) {
+    if (!geo.supported()) {
       toast.error('Geolocation is not supported by your browser')
       return
     }
     setIsLocating(true)
-    navigator.geolocation.getCurrentPosition(
+    geo.getCurrentPosition(
       async (pos) => {
         const { latitude: lat, longitude: lng } = pos.coords
         setShowSuggestions(false)

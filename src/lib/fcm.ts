@@ -1,5 +1,7 @@
 import toast from 'react-hot-toast'
+import { PushNotifications, type Token } from '@capacitor/push-notifications'
 import { isSupabaseConfigured, supabase } from '@/config/supabase'
+import { isNativeApp, nativePlatform } from './native'
 
 const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim()
 
@@ -33,9 +35,87 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return reg.pushManager.getSubscription()
 }
 
+// ─── Store apps (Android FCM / iOS APNs) ─────────────────────────────────────────────────────
+const NATIVE_TOKEN_KEY = 'actdrive_native_push_token'
+
+let channelsReady: Promise<void> | null = null
+function ensureAndroidChannels(): Promise<void> {
+  if (nativePlatform !== 'android') return Promise.resolve()
+  channelsReady ||= Promise.all([
+    PushNotifications.createChannel({
+      id: 'ride_alerts',
+      name: 'Ride alerts',
+      description: 'New ride requests and urgent ride updates',
+      importance: 5,
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+    }),
+    PushNotifications.createChannel({
+      id: 'updates',
+      name: 'Booking updates',
+      description: 'Status changes for your bookings',
+      importance: 3,
+      visibility: 1,
+    }),
+  ])
+    .then(() => undefined)
+    .catch(() => undefined)
+  return channelsReady
+}
+
+/** Registers with FCM/APNs and resolves with this install's token. */
+function registerNativeToken(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let done = false
+    const handles: Promise<{ remove: () => Promise<void> }>[] = []
+    const finish = (fn: () => void) => {
+      if (done) return
+      done = true
+      handles.forEach((h) => h.then((x) => x.remove()).catch(() => {}))
+      fn()
+    }
+    handles.push(PushNotifications.addListener('registration', (t: Token) => finish(() => resolve(t.value))))
+    handles.push(
+      PushNotifications.addListener('registrationError', (e) =>
+        finish(() => reject(new Error(e?.error || 'Could not register for notifications.')))
+      )
+    )
+    setTimeout(() => finish(() => reject(new Error('Notification registration timed out.'))), 20000)
+    PushNotifications.register().catch((e) => finish(() => reject(e)))
+  })
+}
+
+async function saveNativeToken(): Promise<void> {
+  await ensureAndroidChannels()
+  const token = await registerNativeToken()
+  if (!isSupabaseConfigured) return
+  const { error } = await supabase.rpc('save_native_push_token', { p_token: token, p_platform: nativePlatform })
+  if (error) throw new Error(error.message)
+  try {
+    localStorage.setItem(NATIVE_TOKEN_KEY, token)
+  } catch {
+    // ignore
+  }
+}
+
+async function nativeAlertState(): Promise<RideAlertState> {
+  const { receive } = await PushNotifications.checkPermissions()
+  if (receive === 'denied') return 'blocked'
+  if (receive !== 'granted') return 'needs-permission'
+  let saved: string | null = null
+  try {
+    saved = localStorage.getItem(NATIVE_TOKEN_KEY)
+  } catch {
+    // ignore
+  }
+  return saved ? 'enabled' : 'needs-permission'
+}
+
 /** Where this device stands for receiving ride alerts while the app is closed. */
 export async function getRideAlertState(): Promise<RideAlertState> {
   if (typeof window === 'undefined') return 'unsupported'
+  if (isNativeApp) return nativeAlertState()
   if (!pushSupported()) return isIosDevice() && !isStandaloneDisplay() ? 'install-required' : 'unsupported'
   if (Notification.permission === 'denied') return 'blocked'
   if (Notification.permission !== 'granted') return 'needs-permission'
@@ -77,6 +157,12 @@ async function subscribeAndSave(): Promise<void> {
  * Returns the resulting state.
  */
 export async function enableRideAlerts(): Promise<RideAlertState> {
+  if (isNativeApp) {
+    const { receive } = await PushNotifications.requestPermissions()
+    if (receive !== 'granted') return receive === 'denied' ? 'blocked' : 'needs-permission'
+    await saveNativeToken()
+    return 'enabled'
+  }
   const state = await getRideAlertState()
   if (state === 'install-required' || state === 'unsupported' || state === 'blocked') return state
 
@@ -93,6 +179,12 @@ export async function enableRideAlerts(): Promise<RideAlertState> {
  */
 export async function syncPushSubscription(): Promise<void> {
   try {
+    if (isNativeApp) {
+      // Tokens rotate; re-save on every start once notifications are allowed.
+      const { receive } = await PushNotifications.checkPermissions()
+      if (receive === 'granted') await saveNativeToken()
+      return
+    }
     if (!pushSupported() || Notification.permission !== 'granted') return
     await subscribeAndSave()
   } catch (err) {
@@ -102,6 +194,16 @@ export async function syncPushSubscription(): Promise<void> {
 
 /** On sign-out: stop this device receiving the previous user's alerts. */
 export async function removePushSubscription(): Promise<void> {
+  if (isNativeApp) {
+    try {
+      const token = localStorage.getItem(NATIVE_TOKEN_KEY)
+      if (token && isSupabaseConfigured) await supabase.rpc('remove_native_push_token', { p_token: token })
+      localStorage.removeItem(NATIVE_TOKEN_KEY)
+    } catch (err) {
+      console.warn('Could not remove app push registration:', err)
+    }
+    return
+  }
   try {
     const sub = await currentSubscription()
     if (!sub) return
@@ -172,6 +274,25 @@ export async function setupForegroundNotifications(): Promise<() => void> {
 
   window.addEventListener('actdrive:push-notification', onCustomNotify)
   navigator.serviceWorker?.addEventListener('message', onSwMessage)
+
+  if (isNativeApp) {
+    // App open: show the alert in-app. Tapped notification: open the ride/booking it is about.
+    const received = PushNotifications.addListener('pushNotificationReceived', (n) =>
+      handleNotificationPayload(n.title, n.body)
+    )
+    const tapped = PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
+      const url = String(a.notification?.data?.url || '')
+      if (url.startsWith('/') && window.location.pathname !== url) {
+        window.history.pushState({}, '', url)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
+    })
+    return () => {
+      window.removeEventListener('actdrive:push-notification', onCustomNotify)
+      received.then((h) => h.remove()).catch(() => {})
+      tapped.then((h) => h.remove()).catch(() => {})
+    }
+  }
 
   return () => {
     window.removeEventListener('actdrive:push-notification', onCustomNotify)
