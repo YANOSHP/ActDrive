@@ -347,7 +347,9 @@ export default function SettingsPage() {
 
     try {
       await deleteSupabaseUser(user.uid)
-      await signOutSupabase()
+      // The sign-in account is gone; clear the local session without calling the server.
+      await signOutSupabase().catch(() => {})
+      localStorage.removeItem('actdrive_mock_session')
       reset()
       toast.success('Your account has been deleted.')
       navigate('/login')
@@ -1108,7 +1110,7 @@ export default function SettingsPage() {
                 <span>Delete Account Permanently?</span>
               </h4>
               <p className="text-xs text-[#526353] mb-3 leading-relaxed">
-                This action is irreversible. All your personal data, rides, and documents will be deleted. (In accordance with tax laws and the DPDP Act, financial transaction invoices may be archived for statutory retention periods).
+                This can’t be undone. Your sign-in, profile, documents, photos, saved addresses, location and notifications are deleted. Past ride and payment records are kept for tax and accounting with your name and phone removed. Complete or cancel any upcoming ride first.
               </p>
 
               <p className="text-xs font-bold text-[#142216] mb-1">

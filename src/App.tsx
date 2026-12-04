@@ -49,6 +49,7 @@ const SettingsPage = lazyWithRetry(() => import('@/pages/shared/SettingsPage'))
 const RatesAndTermsPage = lazyWithRetry(() => import('@/pages/shared/RatesAndTermsPage'))
 const PrivacyPolicyPage = lazyWithRetry(() => import('@/pages/shared/PrivacyPolicyPage'))
 const TermsOfServicePage = lazyWithRetry(() => import('@/pages/shared/TermsOfServicePage'))
+const DeleteAccountInfoPage = lazyWithRetry(() => import('@/pages/shared/DeleteAccountInfoPage'))
 const SupportPage = lazyWithRetry(() => import('@/pages/shared/SupportPage'))
 
 class AppErrorBoundary extends Component<
@@ -114,6 +115,7 @@ const publicInfoRoutes = (
     <Route path="/privacy" element={<PrivacyPolicyPage />} />
     <Route path="/terms" element={<TermsOfServicePage />} />
     <Route path="/support" element={<SupportPage />} />
+    <Route path="/delete-account" element={<DeleteAccountInfoPage />} />
   </>
 )
 
@@ -144,6 +146,7 @@ function AppRoutes() {
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/terms" element={<TermsOfServicePage />} />
         <Route path="/support" element={<SupportPage />} />
+        <Route path="/delete-account" element={<DeleteAccountInfoPage />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     )

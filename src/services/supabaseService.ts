@@ -1364,9 +1364,39 @@ export async function updateSupabaseUserProfile(uid: string, updates: Record<str
   }
 }
 
+/** Lists every file under a storage folder (two levels: driver-docs/{uid}/{docType}/file). */
+async function listOwnFiles(bucket: string, folder: string, depth = 2): Promise<string[]> {
+  const { data, error } = await supabase.storage.from(bucket).list(folder, { limit: 1000 })
+  if (error || !data) return []
+  const paths: string[] = []
+  for (const item of data) {
+    const path = `${folder}/${item.name}`
+    // Folders come back without an id.
+    if (!item.id && depth > 0) paths.push(...(await listOwnFiles(bucket, path, depth - 1)))
+    else if (item.id) paths.push(path)
+  }
+  return paths
+}
+
+/**
+ * Deletes the signed-in user's account: their uploaded files, then their data and sign-in
+ * (server function delete_my_account). Past rides and money records are kept anonymised.
+ * Throws with a readable message if the account can't be deleted yet (e.g. an upcoming ride).
+ */
 export async function deleteSupabaseUser(uid: string): Promise<void> {
-  await supabase.from('users').delete().eq('id', uid)
-  await supabase.from('drivers').delete().eq('id', uid)
+  // Uploaded photos and ID documents (the server can't delete storage files from SQL).
+  const files = (
+    await Promise.all(
+      ['driver-docs', 'profile-photos', 'avatars'].map((root) => listOwnFiles('documents', `${root}/${uid}`))
+    )
+  ).flat()
+  for (let i = 0; i < files.length; i += 100) {
+    await supabase.storage.from('documents').remove(files.slice(i, i + 100))
+  }
+
+  const { data, error } = await supabase.rpc('delete_my_account')
+  if (error) throw new Error(error.message || 'Could not delete your account. Please try again.')
+  if (!data?.success) throw new Error(data?.error || 'Could not delete your account. Please try again.')
 }
 
 export function subscribeToSupabaseUser(uid: string, onChange: (user: UserDoc | null) => void) {

@@ -58,9 +58,11 @@ describe('help text', () => {
       }
     }
   })
-  test('installed Android app explains the App info route for a blocked permission', () => {
-    const h = locationHelp('denied', 'android', true)
-    assert.match(h.steps.join(' '), /App info/)
+  test('installed Android app (Chrome WebAPK) points to Chrome site settings, not the app App info', () => {
+    const steps = locationHelp('denied', 'android', true).steps.join(' ')
+    assert.match(steps, /Site settings → Location/)
+    assert.match(steps, /Apps → Chrome → Permissions/)
+    assert.doesNotMatch(steps, /ActDrive icon/)
   })
   test('Android with GPS off offers the in-app turn-on action', () => {
     assert.equal(locationHelp('off', 'android', true).action, 'Turn on location')

@@ -80,10 +80,13 @@ export function locationHelp(status: LocationStatus, platform: DevicePlatform, s
         return {
           title: 'Location is blocked for ActDrive',
           why: WHY,
+          // The installed app is a Chrome WebAPK: its own App info has no location entry.
+          // Location is held by Chrome, per website.
           steps: standalone
             ? [
-                'Long-press the ActDrive icon on your home screen and tap “App info” (ⓘ).',
-                'Open “Permissions” → “Location” and choose “Allow”.',
+                'Open the Chrome app → ⋮ menu → Settings → Site settings → Location.',
+                'Under “Blocked”, tap the ActDrive site and choose “Allow”.',
+                'Also check Android Settings → Apps → Chrome → Permissions → Location is “Allow”.',
                 'Come back to ActDrive and tap “Check again”.',
               ]
             : [
