@@ -4,6 +4,8 @@ import { parsePickupDateTime } from './timeUtils.ts'
 export const TRIP_BUFFER_MINUTES = 30
 export const SAME_CITY_TRAVEL_MINUTES = 20
 export const MAX_LOCATION_SUGGESTION_DISTANCE_KM = 40
+/** A pickup within this distance of a served city is dispatched to that city's drivers. */
+export const SERVICE_AREA_RADIUS_KM = 50
 
 export const NEXT_TRIP_MIN_GAP_MINUTES = 60 // Minimum 1-hour gap between back-to-back rides
 export const NEXT_TRIP_MAX_DISTANCE_KM_LOCAL = 8 // Within 8 km for local drops

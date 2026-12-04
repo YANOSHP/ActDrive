@@ -7,8 +7,8 @@ import {
   MAP_TILE_URL,
   MAP_TILE_URLS,
   MAP_TILE_ATTRIBUTION,
-  NOMINATIM_URL,
 } from '@/config/maps'
+import { reverseGeocode } from '@/lib/geocoding'
 import {
   fetchRoute,
   formatDuration,
@@ -49,27 +49,9 @@ function isValidPoint(loc: LocationPoint | null | undefined): boolean {
   )
 }
 
-/** Reverse geocodes coordinates to a friendly street address using Nominatim */
+/** Reverse geocodes coordinates to a friendly address (shared, cached geocoder). */
 async function reverseGeocodeCoord(lat: number, lng: number): Promise<string> {
-  try {
-    const resp = await fetch(
-      `${NOMINATIM_URL}/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-      { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(6000) }
-    )
-    if (!resp.ok) return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-    const data = await resp.json()
-    if (data && data.display_name) {
-      const parts = [
-        data.address?.road || data.address?.suburb,
-        data.address?.neighbourhood || data.address?.city_district,
-        data.address?.city || data.address?.town || data.address?.state,
-      ].filter(Boolean)
-      return parts.length > 0 ? parts.join(', ') : data.display_name
-    }
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-  } catch {
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-  }
+  return reverseGeocode(lat, lng).catch(() => `${lat.toFixed(5)}, ${lng.toFixed(5)}`)
 }
 
 /** Creates a styled DOM pin element for pickup (green 'P') or drop-off (rose 'D') */

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { updateSupabaseUserProfile } from '@/services/supabaseService'
+import { updateSupabaseUserProfile, fetchCities } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { createBooking, saveUserCar, getUserSavedCars } from '@/hooks/useBookings'
@@ -10,12 +10,6 @@ import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { MapLocationPicker, calculateDistanceKm } from '@/components/booking/MapLocationPicker'
 import { TripRouteMap } from '@/components/booking/TripRouteMap'
-import { SearchableSelect } from '@/components/common/SearchableSelect'
-import {
-  ALL_STATES,
-  getCitiesForState,
-  findStateForCity,
-} from '@/data/indiaLocations'
 import {
   VEHICLE_BODY_TYPES,
   CAR_MODEL_SUGGESTIONS_BY_TYPE,
@@ -35,11 +29,18 @@ import {
   LocationPoint,
   SavedCar,
   PaymentMode,
+  City,
 } from '@/types'
 import { requestNotificationPermission } from '@/lib/fcm'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
 import { computeBookingPriority } from '@/lib/bookingPriority'
-import { calculateEstimatedEndDatetime } from '@/lib/cityRoutes'
+import {
+  calculateEstimatedEndDatetime,
+  resolveNearestCity,
+  DEFAULT_CITIES,
+  SERVICE_AREA_RADIUS_KM,
+} from '@/lib/cityRoutes'
+import { hasCoordinates } from '@/lib/geocoding'
 import { computeFare, FIXED_PLATFORM_FEES } from '@/lib/fareEngine'
 import {
   Calendar,
@@ -127,29 +128,22 @@ export default function CreateBookingPage() {
   // Board Type applies to all trip types (Own Board vs T Board)
   const shouldShowBoardType = true
 
-  // 8. All-India State and Dependent City Dropdowns (Start with empty placeholders)
-  const [selectedState, setSelectedState] = useState<string>('')
-  const [selectedCity, setSelectedCity] = useState<string>('')
-
-  const cityOptions = useMemo(() => {
-    if (!selectedState) return []
-    return getCitiesForState(selectedState)
-  }, [selectedState])
-
-  const handleStateChange = (newState: string) => {
-    setSelectedState(newState)
-    setSelectedCity('')
-    // Clear pickup and drop locations when state changes so old locations do not persist
-    setPickupLoc({ lat: 0, lng: 0, address: '', landmark: '' })
-    setDropLoc(null)
-  }
-
-  const handleCityChange = (newCity: string) => {
-    setSelectedCity(newCity)
-    // Clear pickup and drop locations when city changes
-    setPickupLoc({ lat: 0, lng: 0, address: '', landmark: '' })
-    setDropLoc(null)
-  }
+  // 8. Served cities (admin-managed, falls back to the built-in list). The booking's
+  //    dispatch city is derived from the pickup pin — drivers are matched on it.
+  const [servedCities, setServedCities] = useState<City[]>(DEFAULT_CITIES)
+  useEffect(() => {
+    let cancelled = false
+    fetchCities()
+      .then((list) => {
+        // Ignore placeholder rows that have no real coordinates.
+        const usable = list.filter((c) => hasCoordinates(c))
+        if (!cancelled && usable.length > 0) setServedCities(usable)
+      })
+      .catch(() => { })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // 9. Locations: dynamic non-mock, starting completely empty until selected
   const [pickupLoc, setPickupLoc] = useState<LocationPoint>({
@@ -160,6 +154,39 @@ export default function CreateBookingPage() {
   })
 
   const [dropLoc, setDropLoc] = useState<LocationPoint | null>(null)
+
+  const pickupPinned = Boolean(pickupLoc.address.trim() && hasCoordinates(pickupLoc))
+  const dropPinned = Boolean(dropLoc && dropLoc.address.trim() && hasCoordinates(dropLoc))
+
+  /** Served city nearest the pickup pin — becomes the booking's city for driver matching. */
+  const serviceCity = useMemo<City | null>(
+    () =>
+      pickupPinned
+        ? resolveNearestCity(pickupLoc.lat, pickupLoc.lng, servedCities, SERVICE_AREA_RADIUS_KM)
+        : null,
+    [pickupPinned, pickupLoc.lat, pickupLoc.lng, servedCities]
+  )
+  /** Served city nearest the drop pin (for outstation timing); falls back to the pickup city. */
+  const dropServiceCity = useMemo<City | null>(
+    () =>
+      dropPinned && dropLoc
+        ? resolveNearestCity(dropLoc.lat, dropLoc.lng, servedCities, SERVICE_AREA_RADIUS_KM)
+        : null,
+    [dropPinned, dropLoc, servedCities]
+  )
+
+  /** Owner's profile city (if served) — used to rank search results before a pin exists. */
+  const homeCity = useMemo<City | null>(() => {
+    const raw = (userDoc?.city || '').toLowerCase().trim()
+    if (!raw) return null
+    return servedCities.find((c) => c.id === raw || c.name.toLowerCase() === raw) || null
+  }, [userDoc?.city, servedCities])
+
+  const searchBias = pickupPinned
+    ? { lat: pickupLoc.lat, lng: pickupLoc.lng }
+    : homeCity
+      ? { lat: homeCity.lat, lng: homeCity.lng }
+      : null
 
   // 10. Dates & Times Schedule
   const today = new Date().toISOString().split('T')[0]
@@ -174,6 +201,9 @@ export default function CreateBookingPage() {
 
   const calculateReturnDate = (start: string, days: number) => {
     const d = new Date(start)
+    // The date input can be emptied (phone date pickers have a "Clear" button) —
+    // keep the current value instead of crashing on an invalid date.
+    if (!start || isNaN(d.getTime())) return start
     // 1-day trips return on the same day (e.g. start Oct 30 -> return Oct 30)
     // Multi-day trips return on (start + days - 1)
     const addDays = Math.max(0, days - 1)
@@ -206,7 +236,8 @@ export default function CreateBookingPage() {
       ? `${returnDate}T${returnTime}`
       : startIso
 
-  const normalizedCity = (selectedCity || 'coimbatore').toLowerCase().trim()
+  const normalizedCity = (serviceCity?.id || 'coimbatore').toLowerCase().trim()
+  const normalizedDropCity = (dropServiceCity?.id || normalizedCity).toLowerCase().trim()
 
   const recordedTripType: TripType =
     subTripMode === 'round_trip'
@@ -222,13 +253,13 @@ export default function CreateBookingPage() {
       tripType: recordedTripType,
       subTripMode,
       city: normalizedCity,
-      dropCity: normalizedCity,
+      dropCity: subTripMode === 'round_trip' && mainTripType !== 'long' ? normalizedCity : normalizedDropCity,
       startDatetime: startIso,
       endDatetime: endIso,
       durationHours: subTripMode === 'round_trip' ? durationDays * 12 : tripHours,
       durationDays,
     })
-  }, [recordedTripType, subTripMode, normalizedCity, startIso, endIso, durationDays, tripHours])
+  }, [recordedTripType, subTripMode, mainTripType, normalizedCity, normalizedDropCity, startIso, endIso, durationDays, tripHours])
 
   const computedFare = useMemo(() => {
     return computeFare({
@@ -335,27 +366,40 @@ export default function CreateBookingPage() {
   const [loading, setLoading] = useState(false)
 
   // Form Validation
-  const isPickupValid = Boolean(pickupLoc && pickupLoc.address.trim().length > 2)
+  const isPickupValid = Boolean(pickupPinned && pickupLoc.address.trim().length > 2)
   const isDropValid =
     subTripMode === 'round_trip'
       ? mainTripType === 'long'
         ? Boolean(
           dropLoc &&
+          dropPinned &&
           dropLoc.address.trim().length > 2 &&
           pickupLoc.address.trim().toLowerCase() !== dropLoc.address.trim().toLowerCase()
         )
         : true
       : Boolean(
         dropLoc &&
+        dropPinned &&
         dropLoc.address.trim().length > 2 &&
         pickupLoc.address.trim().toLowerCase() !== dropLoc.address.trim().toLowerCase()
       )
   const isCarValid = Boolean(carName.trim().length > 0)
-  const isLocationValid = Boolean(selectedState && selectedCity)
+  const isLocationValid = Boolean(serviceCity)
   const isBoardValid = shouldShowBoardType ? Boolean(boardType) : true
   const isReturnTransportValid = subTripMode === 'one_way' ? returnTransportAcknowledged : true
 
+  const isValidDateTime = (date: string, time: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    /^\d{2}:\d{2}/.test(time) &&
+    !isNaN(new Date(`${date}T${time}`).getTime())
+  const isScheduleValid =
+    isValidDateTime(startDate, startTime) &&
+    (mainTripType === 'long' && subTripMode === 'round_trip'
+      ? isValidDateTime(returnDate, returnTime)
+      : true)
+
   const isFormValid =
+    isScheduleValid &&
     isLocationValid &&
     isPickupValid &&
     isDropValid &&
@@ -368,13 +412,18 @@ export default function CreateBookingPage() {
     if (e) e.preventDefault()
     if (!user || !userDoc) return
 
-    if (!isLocationValid) {
-      toast.error('Please select both State and City')
+    if (!isPickupValid) {
+      toast.error('Please pick the pickup location from the suggestions or on the map')
       return
     }
 
-    if (!isPickupValid) {
-      toast.error('Please enter a valid pickup address')
+    if (!isLocationValid || !serviceCity) {
+      toast.error('Sorry, we don’t have drivers near this pickup location yet')
+      return
+    }
+
+    if (!isScheduleValid) {
+      toast.error('Please choose a valid pickup date and time')
       return
     }
 
@@ -411,10 +460,10 @@ export default function CreateBookingPage() {
 
     setLoading(true)
     try {
-      if (selectedCity && userDoc.city !== selectedCity) {
+      if (userDoc.city !== serviceCity.name) {
         await updateSupabaseUserProfile(user.uid, {
-          city: selectedCity,
-          state: selectedState,
+          city: serviceCity.name,
+          state: serviceCity.state,
         }).catch((e) => console.warn('Could not update user profile city:', e))
       }
 
@@ -504,8 +553,12 @@ export default function CreateBookingPage() {
 
           notes: notes.trim(),
           status: 'open',
-          city: selectedCity,
-          state: selectedState,
+          city: serviceCity.id,
+          dropCity:
+            subTripMode === 'round_trip' && mainTripType !== 'long'
+              ? serviceCity.id
+              : dropServiceCity?.id || serviceCity.id,
+          state: serviceCity.state,
           isUrgent: Boolean(isUrgent),
           priority: computeBookingPriority({
             status: 'open',
@@ -839,49 +892,6 @@ export default function CreateBookingPage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════════
-              4. LOCATION SECTION (FIXED LAYOUT BUG & FULL WIDTH DROPDOWNS)
-             ══════════════════════════════════════════════════════════════ */}
-          <div className="glass !p-4 space-y-3 relative z-30 overflow-visible">
-            <div className="flex items-center gap-2 border-b border-white/60 pb-2">
-              <MapPin size={16} className="text-[#84cc16]" />
-              <h3 className="font-bold text-sm text-[#142216]">Location (All India) *</h3>
-            </div>
-
-            {/* Stacked Full-Width Dropdowns with Proper Stacking Context */}
-            <div className="space-y-3 relative overflow-visible">
-              <div className="relative z-40">
-                <SearchableSelect
-                  id="select-state"
-                  label="State / Union Territory"
-                  placeholder="Search or select state (e.g. Maharashtra, Karnataka…)"
-                  options={ALL_STATES}
-                  value={selectedState}
-                  onChange={handleStateChange}
-                  required
-                />
-              </div>
-
-              <div className="relative z-30">
-                <SearchableSelect
-                  id="select-city"
-                  label="City / Town"
-                  placeholder={
-                    selectedState
-                      ? `Search city in ${selectedState}…`
-                      : 'Select a State first…'
-                  }
-                  options={cityOptions}
-                  value={selectedCity}
-                  onChange={handleCityChange}
-                  disabled={!selectedState}
-                  disabledPlaceholder="Select a State first"
-                  required
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ══════════════════════════════════════════════════════════════
               5. PICKUP AND DROP FIELDS
                  - One Way: Show both Pickup and Drop
                  - Round Trip: Show only Pickup (Drop is auto-set to Pickup)
@@ -892,11 +902,31 @@ export default function CreateBookingPage() {
               label="Pickup Location *"
               location={pickupLoc}
               onChange={setPickupLoc}
-              placeholder="Search pickup address or tap map…"
+              placeholder="Search area, street, landmark or PIN code…"
               color="brand"
-              selectedState={selectedState}
-              selectedCity={selectedCity}
+              biasPoint={searchBias}
             />
+
+            {/* Service area: the dispatch city is derived from the pickup pin */}
+            {pickupPinned && (
+              serviceCity ? (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#daf83c]/25 border border-[#84cc16]/30">
+                  <Check size={14} className="text-[#4d7c0f] shrink-0" />
+                  <p className="text-[11px] text-[#142216]">
+                    Drivers from <strong>{serviceCity.name}</strong>
+                    {serviceCity.state ? `, ${serviceCity.state}` : ''} will be alerted for this ride.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2 px-3 py-2 rounded-2xl bg-rose-50 border border-rose-200">
+                  <AlertCircle size={14} className="text-rose-600 shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-rose-800">
+                    We don’t have drivers within {SERVICE_AREA_RADIUS_KM} km of this pickup yet. We currently serve:{' '}
+                    {servedCities.map((c) => c.name).join(', ')}.
+                  </p>
+                </div>
+              )
+            )}
 
             {/* Drop-off for One Way OR Reaching Location for Long Round Trip */}
             {subTripMode === 'one_way' ? (
@@ -905,10 +935,9 @@ export default function CreateBookingPage() {
                   label="Drop-off Destination *"
                   location={dropLoc}
                   onChange={setDropLoc}
-                  placeholder="Search drop-off address or tap map…"
+                  placeholder="Search drop-off area, landmark or PIN code…"
                   color="rose"
-                  selectedState={selectedState}
-                  selectedCity={selectedCity}
+                  biasPoint={searchBias}
                 />
               </div>
             ) : mainTripType === 'long' ? (
@@ -917,10 +946,9 @@ export default function CreateBookingPage() {
                   label="Reaching Location (Destination) *"
                   location={dropLoc}
                   onChange={setDropLoc}
-                  placeholder="Search where you are traveling to or tap map…"
+                  placeholder="Search destination town, area or landmark…"
                   color="rose"
-                  selectedState={selectedState}
-                  selectedCity={selectedCity}
+                  biasPoint={searchBias}
                 />
                 <div className="liquid-capsule-input !bg-white/60 !border-dashed">
                   <div className="liquid-icon-bubble">
@@ -957,8 +985,8 @@ export default function CreateBookingPage() {
 
             {/* Single Combined Map directly below Drop-off Destination */}
             <TripRouteMap
-              selectedState={selectedState}
-              selectedCity={selectedCity}
+              selectedState={serviceCity?.state || homeCity?.state}
+              selectedCity={serviceCity?.name || homeCity?.name}
               pickup={pickupLoc}
               drop={subTripMode === 'one_way' || mainTripType === 'long' ? dropLoc : pickupLoc}
               onPickupChange={setPickupLoc}

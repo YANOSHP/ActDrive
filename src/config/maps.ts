@@ -34,6 +34,14 @@ export const NOMINATIM_URL: string =
   env.VITE_NOMINATIM_URL ||
   'https://nominatim.openstreetmap.org'
 
+/**
+ * Photon base URL (no trailing slash) — OSM-based search-as-you-type geocoder.
+ * Defaults to the free public instance; point at a self-hosted Photon to scale.
+ */
+export const PHOTON_URL: string =
+  env.VITE_PHOTON_URL ||
+  'https://photon.komoot.io'
+
 /** OSRM / Valhalla routing base URL (no trailing slash). */
 export const ROUTING_URL: string =
   env.VITE_ROUTING_URL ||
