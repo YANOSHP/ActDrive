@@ -482,13 +482,6 @@ export async function createSupabaseBooking(
   data: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>,
   privateDetails: BookingPrivate
 ): Promise<string> {
-  const cityId = (data.city || 'coimbatore').toLowerCase().trim()
-  const dropCityId = (data.dropCity || data.city || 'coimbatore').toLowerCase().trim()
-  await Promise.all([
-    ensureCityExists(cityId, data.city, data.state),
-    ensureCityExists(dropCityId, data.dropCity || data.city, data.state),
-  ]).catch(() => { })
-
   const { data: newId, error } = await supabase.rpc('create_booking', {
     p_booking: mapBookingToDbRow(data),
     p_private: {

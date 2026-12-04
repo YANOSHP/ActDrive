@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { updateSupabaseUserProfile, fetchCities } from '@/services/supabaseService'
+import { updateSupabaseUserProfile } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { createBooking, saveUserCar, getUserSavedCars } from '@/hooks/useBookings'
@@ -128,22 +128,9 @@ export default function CreateBookingPage() {
   // Board Type applies to all trip types (Own Board vs T Board)
   const shouldShowBoardType = true
 
-  // 8. Served cities (admin-managed, falls back to the built-in list). The booking's
+  // 8. Served cities: the same built-in list drivers choose their city from. The booking's
   //    dispatch city is derived from the pickup pin — drivers are matched on it.
-  const [servedCities, setServedCities] = useState<City[]>(DEFAULT_CITIES)
-  useEffect(() => {
-    let cancelled = false
-    fetchCities()
-      .then((list) => {
-        // Ignore placeholder rows that have no real coordinates.
-        const usable = list.filter((c) => hasCoordinates(c))
-        if (!cancelled && usable.length > 0) setServedCities(usable)
-      })
-      .catch(() => { })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const servedCities: City[] = DEFAULT_CITIES
 
   // 9. Locations: dynamic non-mock, starting completely empty until selected
   const [pickupLoc, setPickupLoc] = useState<LocationPoint>({
