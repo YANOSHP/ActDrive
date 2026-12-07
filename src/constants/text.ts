@@ -194,12 +194,12 @@ export const T = {
   saving: 'Saving…',
   submitting: 'Submitting…',
 
-  // Vehicle Board Types
+  // Vehicle categories
   boardTypeLabel: 'Vehicle Category',
   boardTypeRequired: 'Please select your vehicle category',
-  ownBoard: 'Own Board – Private Car',
+  ownBoard: 'Private Car',
   ownBoardDesc: 'Private-plate vehicle (White / Green plate)',
-  tBoard: 'T Board – Commercial Car',
+  tBoard: 'Commercial Car',
   tBoardDesc: 'Commercial / Taxi-plate vehicle (Yellow plate)',
 
   // Trip types (Local & Long Trip)
@@ -207,7 +207,7 @@ export const T = {
   tripTypeLocalDesc: 'City or area travel (12 hours duty per day)',
   tripTypeLong: 'Long Trip',
   tripTypeLongDesc: 'Outstation or multi-day journey with dedicated driver',
-  selectTripTypeTitle: 'Select Trip Type & Board',
+  selectTripTypeTitle: 'Select Trip Type & Vehicle Category',
 
   // Rate card & Duty rules
   rateCardTitle: 'Driver Rate Card',

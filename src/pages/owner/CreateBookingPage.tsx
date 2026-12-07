@@ -110,7 +110,7 @@ export default function CreateBookingPage() {
   const initialDays = parseInt(searchParams.get('durationDays') || '2', 10)
   const [durationDays, setDurationDays] = useState<number>(Math.max(1, initialDays))
 
-  // 5. Board Type: ONLY for Long Trips (Own Board vs T Board)
+  // 5. Vehicle Category: ONLY for Long Trips (Private Car vs Commercial Car)
   const initialBoard = (searchParams.get('boardType') as BoardType) || 'own'
   const [boardType, setBoardType] = useState<BoardType>(initialBoard)
 
@@ -130,7 +130,7 @@ export default function CreateBookingPage() {
   const ownBoardLocalRate = rates.local.own || 1300
   const tBoardLocalRate = rates.local.t || 1000
 
-  // Board Type applies to all trip types (Own Board vs T Board)
+  // Vehicle Category applies to all trip types (Private Car vs Commercial Car)
   const shouldShowBoardType = true
 
   // 8. Served cities: the same built-in list drivers choose their city from. The booking's
@@ -843,7 +843,7 @@ export default function CreateBookingPage() {
           ) : null}
 
           {/* ══════════════════════════════════════════════════════════════
-              3. VEHICLE BOARD TYPE
+              3. VEHICLE CATEGORY
                  - Hidden for Local One Way (uses standard Local 1300/12*hr)
                  - Shown for Local Round Trip and Long Trips
              ══════════════════════════════════════════════════════════════ */}

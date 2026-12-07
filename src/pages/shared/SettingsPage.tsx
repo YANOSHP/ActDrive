@@ -633,7 +633,7 @@ export default function SettingsPage() {
           </h3>
 
           <p className="text-xs text-[#526353]">
-            Review vehicle category rates (Own Board – Private Car vs T Board – Commercial Car), 12-hour duty guidelines, owner meal obligations, and shelter policies.
+            Review vehicle category rates (Private Car vs Commercial Car), 12-hour duty guidelines, owner meal obligations, and shelter policies.
           </p>
 
           <button
@@ -672,7 +672,7 @@ export default function SettingsPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] font-semibold text-[#526353] block mb-1">
-                      Own Board – Private Car (₹)
+                      Private Car (₹)
                     </label>
                     <input
                       type="number"
@@ -690,7 +690,7 @@ export default function SettingsPage() {
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-[#526353] block mb-1">
-                      T Board – Commercial Car (₹)
+                      Commercial Car (₹)
                     </label>
                     <input
                       type="number"
@@ -758,7 +758,7 @@ export default function SettingsPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] font-semibold text-[#526353] block mb-1">
-                      Own Board – Private Car (₹)
+                      Private Car (₹)
                     </label>
                     <input
                       type="number"
@@ -776,7 +776,7 @@ export default function SettingsPage() {
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-[#526353] block mb-1">
-                      T Board – Commercial Car (₹)
+                      Commercial Car (₹)
                     </label>
                     <input
                       type="number"

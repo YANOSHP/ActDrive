@@ -451,7 +451,7 @@ export function EditBookingModal({
               </div>
             </div>
 
-            {/* Transmission & Board Type Toggles */}
+            {/* Transmission & Vehicle Category Toggles */}
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               {/* Transmission */}
               <div>
@@ -482,7 +482,7 @@ export function EditBookingModal({
                 </div>
               </div>
 
-              {/* Board Type */}
+              {/* Vehicle Category */}
               <div>
                 <span className="text-[11px] font-bold text-[#142216] block mb-1">
                   Vehicle Category

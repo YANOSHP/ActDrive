@@ -579,7 +579,7 @@ export default function AllBookingsPage() {
                     </strong>
                   </div>
                   <div>
-                    <span>Board Type: </span>
+                    <span>Vehicle Category: </span>
                     <strong className="text-[#142216]">
                       {vehicleCategoryLabel(selectedBooking.boardType)}
                     </strong>

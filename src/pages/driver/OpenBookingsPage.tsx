@@ -428,7 +428,7 @@ export default function OpenBookingsPage() {
       if (modeFilter === 'round_trip' && !isRound) return false
       if (modeFilter === 'one_way' && isRound) return false
 
-      // 4. Board Type
+      // 4. Vehicle Category
       const isTBoard = b.boardType === 't_board'
       if (boardFilter === 't_board' && !isTBoard) return false
       if (boardFilter === 'own_board' && isTBoard) return false
@@ -848,7 +848,7 @@ export default function OpenBookingsPage() {
             </button>
           </div>
 
-          {/* 3. Essential Filter Pills Slider: Own Board, T Board & all options in the SAME LINE with slider */}
+          {/* 3. Essential Filter Pills Slider: Private Car, Commercial Car & all options in the SAME LINE with slider */}
           <div className="relative flex items-center gap-1.5 w-full">
             {canScrollLeft && (
               <button
@@ -918,7 +918,7 @@ export default function OpenBookingsPage() {
                 <span className="text-[10px] opacity-80 font-bold">({roundTripCount})</span>
               </button>
 
-              {/* Board: Own Board (In the same line, not down) */}
+              {/* Category: Private Car (In the same line, not down) */}
               <button
                 type="button"
                 onClick={() => setBoardFilter(boardFilter === 'own_board' ? 'all' : 'own_board')}
@@ -931,7 +931,7 @@ export default function OpenBookingsPage() {
                 <span className="text-[10px] opacity-80 font-bold">({ownBoardCount})</span>
               </button>
 
-              {/* Board: T Board (In the same line, not down) */}
+              {/* Category: Commercial Car (In the same line, not down) */}
               <button
                 type="button"
                 onClick={() => setBoardFilter(boardFilter === 't_board' ? 'all' : 't_board')}
@@ -1791,7 +1791,7 @@ export default function OpenBookingsPage() {
                     <strong className="text-[#142216] capitalize">{previewBooking.car?.fuelType || 'Petrol'}</strong>
                   </div>
                   <div>
-                    <span>Board Type: </span>
+                    <span>Vehicle Category: </span>
                     <strong className="text-[#142216]">
                       {vehicleCategoryLabel(previewBooking.boardType)}
                     </strong>
@@ -2056,15 +2056,15 @@ export default function OpenBookingsPage() {
                 </div>
               </div>
 
-              {/* Filter Section: Board Type */}
+              {/* Filter Section: Vehicle Category */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-[#142216]">Vehicle Board Type</label>
+                  <label className="text-xs font-bold text-[#142216]">Vehicle Category</label>
                   <span className="text-[10px] text-[#6e806f]">Private vs Commercial</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: 'all', label: 'All Boards', count: scopedBookings.length },
+                    { id: 'all', label: 'All Cars', count: scopedBookings.length },
                     { id: 'own_board', label: `🚗 ${VEHICLE_CATEGORY_LABEL.own}`, count: ownBoardCount },
                     { id: 't_board', label: `🚕 ${VEHICLE_CATEGORY_LABEL.t_board}`, count: tBoardCount },
                   ].map((item) => (

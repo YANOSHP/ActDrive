@@ -20,10 +20,10 @@ export const DEFAULT_FARE_CONFIG: FareConfig = {
   longTDay: 1200,
 
   // Specific hourly rates
-  ratePerHour: 125, // Long trip Own Board hourly rate: 1500 / 12 = 125
-  tBoardRatePerHour: 100, // Long trip T-Board hourly rate: 1200 / 12 = 100
-  localRatePerHour: 108.33, // Local trip Own Board hourly rate: 1300 / 12 = 108.33
-  localTBoardRatePerHour: 83.33, // Local trip T-Board hourly rate: 1000 / 12 = 83.33
+  ratePerHour: 125, // Long trip Private Car hourly rate: 1500 / 12 = 125
+  tBoardRatePerHour: 100, // Long trip Commercial Car hourly rate: 1200 / 12 = 100
+  localRatePerHour: 108.33, // Local trip Private Car hourly rate: 1300 / 12 = 108.33
+  localTBoardRatePerHour: 83.33, // Local trip Commercial Car hourly rate: 1000 / 12 = 83.33
 
   // Separate Platform Fee Percentages for Local vs Long trips
   localOwnerFeePercent: 3, // 3% for local trips
@@ -292,7 +292,7 @@ export function computeFare(
   const isLongOneWay = isLongTrip && input.subTripMode === 'one_way'
   const isLocalOneWay = isOneWay && !isLongTrip
 
-  // Determine Daily Rate and Hourly Rate based on trip type & board type
+  // Determine Daily Rate and Hourly Rate based on trip type & vehicle category
   let dayRate: number
   let ratePerHour: number
 
@@ -317,7 +317,7 @@ export function computeFare(
 
   // Special Rule: When a customer picks up after 6:00 PM (18:00 IST), travels to destination,
   // stays overnight, and returns the vehicle to original pickup location the following day (or later),
-  // it must be calculated as a multi-day trip (minimum 2 days = ₹3,000 for Own Board).
+  // it must be calculated as a multi-day trip (minimum 2 days = ₹3,000 for Private Car).
   // ₹500 is NOT applied as a night charge for this type of trip.
   const isOvernightRoundTrip =
     isLongTrip &&
@@ -340,14 +340,14 @@ export function computeFare(
   let formula = ''
 
   if (isLongOneWay) {
-    // Long trip One-Way: (1500 / 12) = ₹125/hr for Own, ₹100/hr for T-Board
+    // Long trip One-Way: (1500 / 12) = ₹125/hr for Private Car, ₹100/hr for Commercial Car
     effectiveHours = Math.max(1, Number(input.durationHours || 1))
     billedDays = 1
     const farePaise = Math.round(effectiveHours * (ratePerHour * 100))
     driverBase = Math.round(farePaise / 100)
     formula = `${effectiveHours}h @ ₹${ratePerHour}/h = ₹${driverBase}`
   } else if (isLocalOneWay) {
-    // Local trip One-Way: (1300 / 12) = ₹108.33/hr for Own, ₹83.33/hr for T-Board
+    // Local trip One-Way: (1300 / 12) = ₹108.33/hr for Private Car, ₹83.33/hr for Commercial Car
     effectiveHours = Math.max(1, Number(input.durationHours || 1))
     billedDays = 1
     const farePaise = Math.round((effectiveHours * dayRate * 100) / 12)
@@ -378,7 +378,7 @@ export function computeFare(
       formula = `Outstation: ${effectiveHours}h @ ₹${ratePerHour}/h = ₹${driverBase}`
     } else if (isOvernightRoundTrip) {
       // Overnight round trip starting after 6 PM and returning the following day (or later):
-      // Minimum 2-day trip (₹3,000 for Own Board, ₹2,400 for T-Board).
+      // Minimum 2-day trip (₹3,000 for Private Car, ₹2,400 for Commercial Car).
       billedDays = Math.max(2, input.durationDays || 0, calDaysDiff + 1)
       effectiveHours = billedDays * 12
       const farePaise = Math.round(billedDays * dayRate * 100)

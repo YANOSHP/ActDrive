@@ -144,7 +144,7 @@ export default function RatesAndTermsPage() {
           </div>
         </div>
 
-        {/* 2. VEHICLE BOARD TYPES EXPLAINED */}
+        {/* 2. VEHICLE CATEGORIES EXPLAINED */}
         <div className="glass !p-4 space-y-3">
           <div className="flex items-center gap-1.5 border-b border-white/60 pb-2">
             <Car size={16} className="text-[#84cc16]" />
@@ -152,7 +152,7 @@ export default function RatesAndTermsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            {/* Own Board */}
+            {/* Private Car */}
             <div className="p-3 rounded-2xl bg-white/70 border border-white space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#142216] text-sm">{T.ownBoard}</span>
@@ -165,7 +165,7 @@ export default function RatesAndTermsPage() {
               </p>
             </div>
 
-            {/* T Board */}
+            {/* Commercial Car */}
             <div className="p-3 rounded-2xl bg-white/70 border border-white space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#142216] text-sm">{T.tBoard}</span>

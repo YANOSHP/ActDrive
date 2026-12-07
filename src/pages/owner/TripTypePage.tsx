@@ -58,7 +58,7 @@ export default function TripTypePage() {
     )
   }
 
-  // Strictly single price based on selected board type (NEVER both at the same time!)
+  // Strictly single price based on selected vehicle category (NEVER both at the same time!)
   const localRate = localBoard === 'own' ? rates.local.own : rates.local.t
   const longRatePerDay = longBoard === 'own' ? rates.long.own : rates.long.t
   const longEstimatedPay = longRatePerDay * activeDays
@@ -258,9 +258,9 @@ export default function TripTypePage() {
               </div>
             </div>
 
-            {/* Embedded Duration, Board Type & Pay inside Long Trip Card */}
+            {/* Embedded Duration, Vehicle Category & Pay inside Long Trip Card */}
             <div className="mt-4 pt-3.5 border-t border-white/80 space-y-3">
-              {/* Embedded Board Type for Long Trip */}
+              {/* Embedded Vehicle Category for Long Trip */}
               <div onClick={(e) => e.stopPropagation()}>
                 <label className="text-[11px] font-bold text-[#142216] block mb-1.5 flex items-center gap-1">
                   <Car size={13} className="text-[#84cc16]" />
@@ -285,7 +285,7 @@ export default function TripTypePage() {
                 </select>
               </div>
 
-              {/* Strictly single price display for Long Trip based on active board selection */}
+              {/* Strictly single price display for Long Trip based on active vehicle category */}
               <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">

@@ -214,17 +214,17 @@ export interface InvoiceDetails {
 }
 
 export interface FareConfig {
-  // Rates per trip type & board type
+  // Rates per trip type & vehicle category
   localOwnDay: number // e.g. Rs 1300 / 12h
   localTDay: number // e.g. Rs 1000 / 12h
   longOwnDay: number // e.g. Rs 1500 / 12h
   longTDay: number // e.g. Rs 1200 / 12h
 
   // Specific hourly rates
-  ratePerHour: number // Long trip Own Board hourly rate: default 125 (Rs 1500 / 12)
-  tBoardRatePerHour?: number // Long trip T-Board hourly rate: default 100 (Rs 1200 / 12)
-  localRatePerHour?: number // Local trip Own Board hourly rate: default 108.33 (Rs 1300 / 12)
-  localTBoardRatePerHour?: number // Local trip T-Board hourly rate: default 83.33 (Rs 1000 / 12)
+  ratePerHour: number // Long trip Private Car hourly rate: default 125 (Rs 1500 / 12)
+  tBoardRatePerHour?: number // Long trip Commercial Car hourly rate: default 100 (Rs 1200 / 12)
+  localRatePerHour?: number // Local trip Private Car hourly rate: default 108.33 (Rs 1300 / 12)
+  localTBoardRatePerHour?: number // Local trip Commercial Car hourly rate: default 83.33 (Rs 1000 / 12)
 
   // Separate Platform Fee Percentages for Local vs Long trips
   localOwnerFeePercent: number // default 3 (%)
@@ -629,7 +629,7 @@ export interface Booking {
   carType: CarType
   transmission: Transmission
 
-  // Rate structure & vehicle board type
+  // Rate structure & vehicle category
   subTripMode?: 'one_way' | 'round_trip'
   boardType?: BoardType // 'own' | 't_board'
   days?: number // Total days booked

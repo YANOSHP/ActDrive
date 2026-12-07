@@ -1,9 +1,9 @@
 import type { BoardType } from '@/types'
 
-// The vehicle category (board type) labels, used everywhere a booking's car is described.
+// The vehicle category labels, used everywhere a booking's car is described.
 export const VEHICLE_CATEGORY_LABEL: Record<BoardType, string> = {
-  own: 'Own Board – Private Car',
-  t_board: 'T Board – Commercial Car',
+  own: 'Private Car',
+  t_board: 'Commercial Car',
 }
 
 export const VEHICLE_CATEGORY_OPTIONS: { value: BoardType; label: string }[] = [
@@ -11,7 +11,7 @@ export const VEHICLE_CATEGORY_OPTIONS: { value: BoardType; label: string }[] = [
   { value: 't_board', label: VEHICLE_CATEGORY_LABEL.t_board },
 ]
 
-/** The category label for a booking; anything other than T Board is a private car. */
+/** The category label for a booking; anything other than a commercial car is a private car. */
 export function vehicleCategoryLabel(boardType?: string | null): string {
   return boardType === 't_board' ? VEHICLE_CATEGORY_LABEL.t_board : VEHICLE_CATEGORY_LABEL.own
 }
