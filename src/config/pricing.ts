@@ -69,24 +69,34 @@ export function calculateExtensionPrice(
 }
 
 export function recalculateBoostedBookingFare(
-  newDriverPay: number,
+  newBaseFare: number,
   existingFareSummary?: any
 ) {
-  const applicationFee = FIXED_PLATFORM_FEES.applicationFee
-  const secureFee = FIXED_PLATFORM_FEES.secureFee
-  const convenienceFee = FIXED_PLATFORM_FEES.convenienceFee
-  const totalPayable = Math.round(newDriverPay + FIXED_PLATFORM_FEES.total)
+  const baseFare = Math.round(newBaseFare)
+  const ownerFeePercent = Number(existingFareSummary?.ownerFeePercent ?? PRICING.ownerFeePercent ?? 3)
+  const driverFeePercent = Number(existingFareSummary?.driverFeePercent ?? PRICING.driverFeePercent ?? 3)
+  const ownerFee = Math.round((baseFare * ownerFeePercent) / 100)
+  const driverFee = Math.round((baseFare * driverFeePercent) / 100)
+  const totalPayable = baseFare + ownerFee
+  const driverPay = baseFare - driverFee
 
   return {
     price: totalPayable,
-    driverPay: Math.round(newDriverPay),
+    driverPay,
     fareSummary: {
       ...(existingFareSummary || {}),
-      driverFare: Math.round(newDriverPay),
-      driverPay: Math.round(newDriverPay),
-      applicationFee,
-      secureFee,
-      convenienceFee,
+      baseFare,
+      driverBase: baseFare,
+      driverFare: driverPay,
+      driverPay,
+      ownerFeePercent,
+      driverFeePercent,
+      ownerFee,
+      driverFee,
+      applicationFee: ownerFee,
+      secureFee: 0,
+      convenienceFee: 0,
+      platformRevenue: ownerFee + driverFee,
       totalPayable,
       price: totalPayable,
       isBoosted: true,

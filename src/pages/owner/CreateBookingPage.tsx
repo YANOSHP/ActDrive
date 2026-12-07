@@ -1296,9 +1296,29 @@ export default function CreateBookingPage() {
                 </div>
               )}
 
-              {/* 3. ActDrive commission: paid straight to ActDrive's bank account over UPI */}
+              {/* 3. Commission & Total Amount Payable Breakdown */}
+              <div className="flex items-center justify-between text-[#142216]">
+                <span className="text-[#526353]">
+                  Commission ({commissionRates.ownerCommissionPercent}%):
+                </span>
+                <span className="font-bold text-[#142216]">+₹{ownerFee}</span>
+              </div>
+
+              {gstEnabled && ownerGst > 0 && (
+                <div className="flex items-center justify-between text-indigo-900">
+                  <span>GST (18% on commission):</span>
+                  <span className="font-bold">+₹{ownerGst}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2 border-t border-[#142216]/15">
+                <span className="font-extrabold text-sm text-[#142216]">Total Amount Payable:</span>
+                <span className="font-extrabold text-lg text-[#142216]">₹{totalPayable}</span>
+              </div>
+
+              {/* 4. ActDrive commission payment option */}
               <div className="pt-2 border-t border-[#142216]/10 space-y-1.5">
-                <span className="font-bold text-xs text-[#142216] block">ActDrive commission ({commissionRates.ownerCommissionPercent}%):</span>
+                <span className="font-bold text-xs text-[#142216] block">How would you like to pay the {commissionRates.ownerCommissionPercent}% commission?</span>
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     id="opt-commission-upfront"

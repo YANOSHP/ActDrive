@@ -17,6 +17,7 @@ import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
 import { Booking, BookingStatus, UserDoc, DriverDoc } from '@/types'
 import { PRICING } from '@/config/pricing'
+import { extractFareBreakdown } from '@/lib/fareEngine'
 import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import { formatPhoneDisplay } from '@/lib/phone'
 import {
@@ -781,45 +782,108 @@ export default function AllBookingsPage() {
               )}
 
               {/* Financial & Fee Breakdown Card */}
-              <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-2 text-xs">
-                <span className="font-bold text-[#142216] flex items-center gap-1.5">
-                  <CreditCard size={13} className="text-[#84cc16]" />
-                  <span>Financial Breakdown</span>
-                </span>
-                <div className="space-y-1.5 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#526353]">Driver Net Earnings:</span>
-                    <span className="font-bold text-[#142216]">
-                      {PRICING.currency}{selectedBooking.driverPay}
+              {(() => {
+                const breakdown = extractFareBreakdown(selectedBooking)
+                return (
+                  <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-3 text-xs">
+                    <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                      <CreditCard size={13} className="text-[#84cc16]" />
+                      <span>Fare Summary &amp; Commission Breakdown</span>
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#526353]">ActDrive commission:</span>
-                    <span className="font-bold text-[#142216]">
-                      +₹{Math.max(0, selectedBooking.price - selectedBooking.driverPay)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-white/60 pt-1 text-xs">
-                    <span className="font-bold text-[#142216]">Total Fare (Owner Price):</span>
-                    <span className="font-extrabold text-base text-[#142216]">
-                      {PRICING.currency}{selectedBooking.price}
-                    </span>
-                  </div>
-                  {(selectedBooking.fareSummary as any)?.formula && (
-                    <p className="text-[10px] text-[#6e806f] pt-0.5">
-                      Formula: {(selectedBooking.fareSummary as any).formula}
-                    </p>
-                  )}
-                  {selectedBooking.paymentMethod && (
-                    <div className="pt-1.5 mt-1 border-t border-white/60 flex items-center justify-between text-emerald-900 font-semibold">
-                      <span>Payment Settlement:</span>
-                      <span className="badge badge-completed text-[10px]">
-                        {selectedBooking.paymentMethod === 'cash' ? '💵 Cash Collected' : '📱 UPI Received'} (₹{selectedBooking.collectedAmount || selectedBooking.driverPay})
-                      </span>
+
+                    {/* Customer (Vehicle Owner) Breakdown */}
+                    <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 space-y-1.5 text-[11px]">
+                      <p className="font-bold text-[#142216] text-xs">Customer (Vehicle Owner)</p>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#526353]">Base Fare:</span>
+                        <span className="font-semibold text-[#142216]">
+                          {PRICING.currency}{breakdown.baseFare}
+                        </span>
+                      </div>
+                      {breakdown.hasNight && (
+                        <div className="flex items-center justify-between text-amber-800">
+                          <span>Night Drive Allowance:</span>
+                          <span className="font-semibold">+{PRICING.currency}{breakdown.nightAllowance}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#526353]">{breakdown.ownerFeePercent}% Commission:</span>
+                        <span className="font-semibold text-[#142216]">
+                          +{PRICING.currency}{breakdown.ownerCommission}
+                        </span>
+                      </div>
+                      {breakdown.gstEnabled && breakdown.ownerGst > 0 && (
+                        <div className="flex items-center justify-between text-indigo-900">
+                          <span>GST (18% on commission):</span>
+                          <span className="font-semibold">+{PRICING.currency}{breakdown.ownerGst}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between border-t border-stone-200 pt-1.5 text-xs">
+                        <span className="font-bold text-[#142216]">Total Amount Payable:</span>
+                        <span className="font-extrabold text-[#142216]">
+                          {PRICING.currency}{breakdown.ownerTotalPayable}
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
+
+                    {/* Driver Breakdown */}
+                    <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 space-y-1.5 text-[11px]">
+                      <p className="font-bold text-[#142216] text-xs">Driver</p>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#526353]">Base Ride Fare:</span>
+                        <span className="font-semibold text-[#142216]">
+                          {PRICING.currency}{breakdown.baseFare}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-rose-700">
+                        <span>{breakdown.driverFeePercent}% Commission Deduction:</span>
+                        <span className="font-semibold">
+                          -{PRICING.currency}{breakdown.driverCommission}
+                        </span>
+                      </div>
+                      {breakdown.hasNight && (
+                        <div className="flex items-center justify-between text-amber-800">
+                          <span>Night Drive Allowance:</span>
+                          <span className="font-semibold">+{PRICING.currency}{breakdown.nightAllowance}</span>
+                        </div>
+                      )}
+                      {breakdown.gstEnabled && breakdown.driverGst > 0 && (
+                        <div className="flex items-center justify-between text-rose-700">
+                          <span>GST (18% on commission):</span>
+                          <span className="font-semibold">-{PRICING.currency}{breakdown.driverGst}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between border-t border-stone-200 pt-1.5 text-xs">
+                        <span className="font-bold text-[#142216]">Driver&apos;s Final Earnings:</span>
+                        <span className="font-extrabold text-emerald-700">
+                          {PRICING.currency}{breakdown.driverFinalEarnings}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Platform Total & Formula */}
+                    <div className="space-y-1 text-[11px] pt-0.5">
+                      <div className="flex items-center justify-between font-bold text-[#142216]">
+                        <span>Total ActDrive Commission ({breakdown.ownerFeePercent}% + {breakdown.driverFeePercent}%):</span>
+                        <span>{PRICING.currency}{breakdown.totalPlatformCommission}</span>
+                      </div>
+                      {breakdown.formula && (
+                        <p className="text-[10px] text-[#6e806f] pt-0.5">
+                          Formula: {breakdown.formula}
+                        </p>
+                      )}
+                      {selectedBooking.paymentMethod && (
+                        <div className="pt-1.5 mt-1 border-t border-stone-200/70 flex items-center justify-between text-emerald-900 font-semibold">
+                          <span>Payment Settlement:</span>
+                          <span className="badge badge-completed text-[10px]">
+                            {selectedBooking.paymentMethod === 'cash' ? '💵 Cash Collected' : '📱 UPI Received'} ({PRICING.currency}{selectedBooking.collectedAmount || breakdown.driverFinalEarnings})
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Notes & Obligations */}
               {selectedBooking.notes && (

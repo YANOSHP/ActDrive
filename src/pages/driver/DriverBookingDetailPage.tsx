@@ -49,7 +49,7 @@ import {
 } from '@/lib/timeUtils'
 import { calculateEstimatedEndDatetime } from '@/lib/cityRoutes'
 import { computeBookingPriority } from '@/lib/bookingPriority'
-import { isBookingNightPickup } from '@/lib/fareEngine'
+import { extractFareBreakdown, isBookingNightPickup } from '@/lib/fareEngine'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { useRideCountdown } from '@/hooks/useRideCountdown'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
@@ -1489,36 +1489,16 @@ export default function DriverBookingDetailPage() {
 
         {/* Earnings Card */}
         {(() => {
-          const fs = booking.fareSummary as any
-          const isLocal = booking.tripType === 'local'
-          const durationH = booking.durationHours || 1
-          const ratePerDay = booking.ratePerDay || (isLocal ? 1300 : 1500)
-          const driverBase =
-            fs?.driverBase ||
-            (isLocal ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (booking.days || 1))
-          const driverFeePercent = fs?.driverFeePercent || 3
-          const driverFee =
-            fs?.driverFee != null
-              ? fs.driverFee
-              : Math.round(driverBase * (driverFeePercent / 100))
-          const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
-          const hasNight = !isOvernightRoundTrip && (Number(fs?.nightAllowance ?? 0) > 0 || (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
-          const nightAllowance = hasNight
-            ? Number(fs?.nightAllowance ?? (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200))
-            : 0
-          const netEarnings =
-            fs?.driverFee != null && fs?.driverPay != null
-              ? fs.driverPay
-              : driverBase - driverFee + nightAllowance
+          const breakdown = extractFareBreakdown(booking)
 
           return (
             <div className="glass space-y-2.5">
               <div className="flex justify-between items-center">
                 <div>
-                  <p className="text-xs text-[#526353] font-medium">{T.earning}</p>
+                  <p className="text-xs text-[#526353] font-medium">Driver&apos;s Final Earnings</p>
                   <p className="text-3xl font-extrabold text-[#142216]">
                     {PRICING.currency}
-                    {netEarnings}
+                    {breakdown.driverFinalEarnings}
                   </p>
                 </div>
                 <span className="badge badge-completed text-xs font-bold">
@@ -1527,32 +1507,44 @@ export default function DriverBookingDetailPage() {
               </div>
 
               {/* Detailed Itemized Payout */}
-              <div className="pt-2 border-t border-white/60 space-y-1 text-xs">
+              <div className="pt-2 border-t border-white/60 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between text-stone-600">
-                  <span>Base Driving Fare:</span>
+                  <span>Base Ride Fare:</span>
                   <span className="font-semibold text-stone-900">
-                    ₹{driverBase}
+                    ₹{breakdown.baseFare}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between text-rose-700">
-                  <span>ActDrive commission ({driverFeePercent}%):</span>
+                  <span>Commission Deduction ({breakdown.driverFeePercent}%):</span>
                   <span className="font-semibold">
-                    -₹{driverFee}
+                    -₹{breakdown.driverCommission}
                   </span>
                 </div>
 
-                {hasNight && (
+                {breakdown.gstEnabled && breakdown.driverGst > 0 && (
+                  <div className="flex items-center justify-between text-rose-700">
+                    <span>GST (18% on commission):</span>
+                    <span className="font-semibold">-₹{breakdown.driverGst}</span>
+                  </div>
+                )}
+
+                {breakdown.hasNight && (
                   <div className="flex items-center justify-between text-amber-800 font-semibold">
                     <span className="flex items-center gap-1">
                       <Moon size={12} className="text-amber-600" />
                       Night Drive Allowance:
                     </span>
                     <span>
-                      +₹{nightAllowance}
+                      +₹{breakdown.nightAllowance}
                     </span>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/60 text-xs font-extrabold text-[#142216]">
+                  <span>Driver&apos;s Final Earnings:</span>
+                  <span>₹{breakdown.driverFinalEarnings}</span>
+                </div>
               </div>
 
               {/* Mode Guidance */}
@@ -1561,16 +1553,16 @@ export default function DriverBookingDetailPage() {
                   <p>
                     <strong>(Cash):</strong> Collect full fare of{' '}
                     <strong>
-                      ₹{driverBase + nightAllowance}
+                      ₹{breakdown.baseFare + breakdown.nightAllowance}
                     </strong>{' '}
                     in cash from vehicle owner. Your ActDrive commission of ₹
-                    {driverFee}{' '}
+                    {breakdown.driverCommission}{' '}
                     is paid to ActDrive by UPI after the ride.
                   </p>
                 ) : (
                   <p>
                     <strong>(Escrow):</strong> Customer paid full amount online. Net payout of{' '}
-                    <strong>₹{netEarnings}</strong> will be deposited to your account after drop confirmation.
+                    <strong>₹{breakdown.driverFinalEarnings}</strong> will be deposited to your account after drop confirmation.
                   </p>
                 )}
               </div>

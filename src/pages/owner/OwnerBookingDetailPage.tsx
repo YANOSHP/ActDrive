@@ -28,6 +28,7 @@ import { fetchSupabaseUser, subscribeToSupabaseUser } from '@/services/supabaseS
 import { formatDate, formatTime12h, formatDateTime12h, getRemainingHours } from '@/lib/timeUtils'
 import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
 import { computeBookingPriority } from '@/lib/bookingPriority'
+import { extractFareBreakdown } from '@/lib/fareEngine'
 import { isRidePickupExpired } from '@/lib/rideScheduling'
 import { getTripRouteDetails } from '@/lib/tripRouteUtils'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
@@ -1298,36 +1299,19 @@ export default function OwnerBookingDetailPage() {
 
         {/* Total Driver Pay & Fare Summary Card */}
         {(() => {
-          const fs = booking.fareSummary as any
-          const isLocal = booking.tripType === 'local'
-          const durationH = booking.durationHours || 1
-          const ratePerDay = booking.ratePerDay || (isLocal ? 1300 : 1500)
-          const driverBase =
-            fs?.driverBase ||
-            (isLocal ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (booking.days || 1))
-          const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
-          const hasNight = !isOvernightRoundTrip && (Number(fs?.nightAllowance ?? 0) > 0 || (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
-          const nightAllowance = hasNight
-            ? Number(fs?.nightAllowance ?? (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200))
-            : 0
-          const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.round(driverBase * 0.03)
-          const ownerGst = fs?.gstEnabled ? (fs?.ownerGst ?? Math.round(ownerFee * 0.18)) : 0
-          const totalPayable =
-            fs?.ownerFee != null && fs?.totalPayable
-              ? fs.totalPayable
-              : driverBase + nightAllowance + ownerFee + ownerGst
+          const breakdown = extractFareBreakdown(booking)
 
           return (
             <div className="glass space-y-3">
               <div className="flex justify-between items-center">
                 <div>
                   <p className="text-xs text-[#526353] font-medium">{T.fareCalculation}</p>
-                  <div className="flex items-baseline gap-1 mt-0.5">
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
                     <p className="text-3xl font-extrabold text-[#142216]">
-                      ₹{totalPayable}
+                      ₹{breakdown.ownerTotalPayable}
                     </p>
                     <span className="text-xs font-semibold text-[#526353]">
-                      Total Payable
+                      Total Amount Payable
                     </span>
                   </div>
                 </div>
@@ -1356,44 +1340,55 @@ export default function OwnerBookingDetailPage() {
                 </div>
               </div>
 
-              <div className="border-t border-white/60 pt-2 text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#526353]">Driver Fare:</span>
-                  <span className="font-bold text-[#142216] font-mono">
-                    {fs?.formula ||
-                      (booking.tripType === 'local'
-                        ? `₹${booking.ratePerDay || 1300}/12h × ${durationH}h = ₹${driverBase}`
-                        : `₹${booking.ratePerDay || 1500}/day × ${booking.days || 1} day(s) = ₹${driverBase}`)}
+              <div className="border-t border-white/60 pt-2.5 text-xs space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[#526353] font-medium block">Base Fare:</span>
+                    <span className="text-[10px] text-[#526353] font-mono">
+                      {breakdown.formula ||
+                        (booking.tripType === 'local'
+                          ? `₹${booking.ratePerDay || 1300}/12h × ${booking.durationHours || 1}h`
+                          : `₹${booking.ratePerDay || 1500}/day × ${booking.days || 1} day(s)`)}
+                    </span>
+                  </div>
+                  <span className="font-bold text-[#142216] shrink-0">
+                    ₹{breakdown.baseFare}
                   </span>
                 </div>
 
                 {/* Night drive allowance when applicable */}
-                {hasNight && (
+                {breakdown.hasNight && (
                   <div className="flex items-center justify-between text-[11px] p-1.5 rounded-lg bg-amber-500/10 border border-amber-300/60 text-amber-900">
                     <span className="font-semibold flex items-center gap-1">
                       <Moon size={11} className="text-amber-700" />
                       Night Drive Allowance (9 PM to 6 AM):
                     </span>
                     <span className="font-bold text-amber-900">
-                      ₹{nightAllowance}
+                      +₹{breakdown.nightAllowance}
                     </span>
                   </div>
                 )}
 
-                {/* ActDrive commission (3%): the only charge */}
-                <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
-                  <div className="flex items-center justify-between text-[#526353]">
-                    <span>ActDrive commission ({fs?.ownerFeePercent ?? 3}%):</span>
-                    <span className="font-semibold text-[#142216]">
-                      ₹{ownerFee}
-                    </span>
+                {/* ActDrive commission */}
+                <div className="flex items-center justify-between text-[#526353]">
+                  <span>Commission ({breakdown.ownerFeePercent}%):</span>
+                  <span className="font-semibold text-[#142216]">
+                    +₹{breakdown.ownerCommission}
+                  </span>
+                </div>
+
+                {breakdown.gstEnabled && (
+                  <div className="flex items-center justify-between text-indigo-900 font-semibold bg-indigo-50/50 p-1.5 rounded-lg text-[11px]">
+                    <span>GST (18% on commission):</span>
+                    <span>+₹{breakdown.ownerGst}</span>
                   </div>
-                  {fs?.gstEnabled && (
-                    <div className="flex items-center justify-between text-indigo-900 font-semibold bg-indigo-50/50 p-1.5 rounded-lg">
-                      <span>GST (18% on commission):</span>
-                      <span>₹{ownerGst}</span>
-                    </div>
-                  )}
+                )}
+
+                <div className="flex items-center justify-between pt-2 border-t border-white/60 text-xs">
+                  <span className="font-extrabold text-[#142216]">Total Amount Payable:</span>
+                  <span className="font-extrabold text-sm text-[#142216]">
+                    ₹{breakdown.ownerTotalPayable}
+                  </span>
                 </div>
 
                 {/* View Official Invoice / Receipt Button */}

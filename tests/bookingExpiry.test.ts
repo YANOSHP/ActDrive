@@ -3,7 +3,7 @@ import assert from 'node:assert'
 import { parsePickupDateTime, getRemainingHours } from '../src/lib/timeUtils.ts'
 import { isRidePickupExpired } from '../src/lib/rideScheduling.ts'
 import { computeBookingPriority } from '../src/lib/bookingPriority.ts'
-import { FIXED_PLATFORM_FEES, recalculateBoostedBookingFare } from '../src/config/pricing.ts'
+import { recalculateBoostedBookingFare } from '../src/config/pricing.ts'
 import type { Booking, BookingStatus } from '../src/types/index.ts'
 
 describe('Booking Expiry & Auto-Escalation Logic', () => {
@@ -141,19 +141,22 @@ describe('Booking Expiry & Auto-Escalation Logic', () => {
     assert.strictEqual(accepted.status, 'booked')
   })
 
-  it('5. Fare recalculation on price boost adds exact platform fixed fees (₹67)', () => {
+  it('5. Fare recalculation on price boost applies dynamic 3% owner and driver commissions', () => {
     const originalDriverPay = 1300
-    const boostedDriverPay = 1600
+    const boostedBaseFare = 1600
 
-    const recalculated = recalculateBoostedBookingFare(boostedDriverPay, {
+    const recalculated = recalculateBoostedBookingFare(boostedBaseFare, {
       driverFare: originalDriverPay,
       formula: '₹1300 (12h duty day)',
     })
 
-    assert.strictEqual(recalculated.driverPay, 1600)
-    assert.strictEqual(recalculated.price, 1600 + FIXED_PLATFORM_FEES.total)
-    assert.strictEqual(recalculated.fareSummary.applicationFee, FIXED_PLATFORM_FEES.applicationFee)
-    assert.strictEqual(recalculated.fareSummary.totalPayable, 1600 + FIXED_PLATFORM_FEES.total)
+    // 3% of 1600 = 48
+    assert.strictEqual(recalculated.fareSummary.ownerFee, 48)
+    assert.strictEqual(recalculated.fareSummary.driverFee, 48)
+    assert.strictEqual(recalculated.driverPay, 1600 - 48)
+    assert.strictEqual(recalculated.price, 1600 + 48)
+    assert.strictEqual(recalculated.fareSummary.applicationFee, 48)
+    assert.strictEqual(recalculated.fareSummary.totalPayable, 1600 + 48)
     assert.strictEqual(recalculated.fareSummary.isBoosted, true)
   })
 

@@ -549,3 +549,108 @@ export function computeRefundAmount(
   }
 }
 
+export interface StandardizedFareBreakdown {
+  baseFare: number
+  nightAllowance: number
+  hasNight: boolean
+  ownerFeePercent: number
+  driverFeePercent: number
+  ownerCommission: number
+  driverCommission: number
+  gstEnabled: boolean
+  ownerGst: number
+  driverGst: number
+  ownerTotalPayable: number
+  driverFinalEarnings: number
+  totalPlatformCommission: number
+  formula?: string
+}
+
+/**
+ * Extracts a consistent, dynamic fare & commission breakdown for Owner, Driver, and Admin views.
+ * - Owner pays: Base Fare + Owner Commission (default 3%) (+ Night Allowance & GST if applicable)
+ * - Driver receives: Base Fare - Driver Commission (default 3%) (+ Night Allowance if applicable)
+ */
+export function extractFareBreakdown(booking: {
+  tripType?: string
+  durationHours?: number
+  days?: number
+  ratePerDay?: number
+  price?: number
+  driverPay?: number
+  fareSummary?: any
+}): StandardizedFareBreakdown {
+  const fs = booking.fareSummary as any
+  const isLocal = booking.tripType === 'local'
+  const durationH = booking.durationHours || 1
+  const ratePerDay = booking.ratePerDay || (isLocal ? 1300 : 1500)
+
+  const baseFare =
+    fs?.driverBase != null
+      ? Number(fs.driverBase)
+      : fs?.baseFare != null
+        ? Number(fs.baseFare)
+        : isLocal
+          ? Math.round((durationH * ratePerDay) / 12)
+          : ratePerDay * (booking.days || 1)
+
+  const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
+  const hasNight =
+    !isOvernightRoundTrip &&
+    (Number(fs?.nightAllowance ?? 0) > 0 ||
+      (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
+  const nightAllowance = hasNight
+    ? Number(
+        fs?.nightAllowance ??
+          (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200)
+      )
+    : 0
+
+  const ownerFeePercent = Number(fs?.ownerFeePercent ?? 3)
+  const driverFeePercent = Number(fs?.driverFeePercent ?? 3)
+
+  const ownerCommission =
+    fs?.ownerFee != null
+      ? Number(fs.ownerFee)
+      : Math.round((baseFare * ownerFeePercent) / 100)
+  const driverCommission =
+    fs?.driverFee != null
+      ? Number(fs.driverFee)
+      : Math.round((baseFare * driverFeePercent) / 100)
+
+  const gstEnabled = Boolean(fs?.gstEnabled)
+  const ownerGst = gstEnabled
+    ? Number(fs?.ownerGst ?? Math.round(ownerCommission * 0.18))
+    : 0
+  const driverGst = gstEnabled
+    ? Number(fs?.driverGst ?? Math.round(driverCommission * 0.18))
+    : 0
+
+  const ownerTotalPayable =
+    fs?.ownerFee != null && fs?.totalPayable != null
+      ? Number(fs.totalPayable)
+      : baseFare + nightAllowance + ownerCommission + ownerGst
+
+  const driverFinalEarnings =
+    fs?.driverFee != null && fs?.driverPay != null
+      ? Number(fs.driverPay)
+      : baseFare - driverCommission - driverGst + nightAllowance
+
+  return {
+    baseFare,
+    nightAllowance,
+    hasNight,
+    ownerFeePercent,
+    driverFeePercent,
+    ownerCommission,
+    driverCommission,
+    gstEnabled,
+    ownerGst,
+    driverGst,
+    ownerTotalPayable,
+    driverFinalEarnings,
+    totalPlatformCommission: ownerCommission + driverCommission,
+    formula: fs?.formula,
+  }
+}
+

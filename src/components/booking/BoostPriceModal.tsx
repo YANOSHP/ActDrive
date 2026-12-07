@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Zap, X, AlertCircle } from 'lucide-react'
-import { FIXED_PLATFORM_FEES } from '@/config/pricing'
+import { PRICING } from '@/config/pricing'
 
 interface BoostPriceModalProps {
   currentDriverPay: number
@@ -43,8 +43,9 @@ export function BoostPriceModal({
     },
   })
 
-  const watchedPay = watch('newDriverPay') || currentDriverPay
-  const newTotal = Number(watchedPay) + FIXED_PLATFORM_FEES.total
+  const watchedPay = Math.round(Number(watch('newDriverPay') || currentDriverPay))
+  const ownerCommission = Math.round((watchedPay * PRICING.ownerFeePercent) / 100)
+  const newTotal = watchedPay + ownerCommission
 
   if (!isOpen) return null
 
@@ -133,8 +134,8 @@ export function BoostPriceModal({
               <span>₹{watchedPay}</span>
             </div>
             <div className="flex justify-between text-[11px] text-[#6e806f]">
-              <span>Platform Fixed Fees:</span>
-              <span>₹{FIXED_PLATFORM_FEES.total}</span>
+              <span>ActDrive Commission ({PRICING.ownerFeePercent}%):</span>
+              <span>+₹{ownerCommission}</span>
             </div>
             <div className="border-t border-gray-200 pt-1.5 flex justify-between font-extrabold text-sm text-[#142216]">
               <span>New Total Price:</span>
