@@ -151,6 +151,13 @@ export default function AdminDashboardPage() {
               urgent: false,
             },
             {
+              label: 'Commission Payments',
+              count: 'UPI payments, verification & UPI ID',
+              path: '/admin/payments',
+              icon: <Receipt size={18} />,
+              urgent: false,
+            },
+            {
               label: 'Fees & Taxes Settings',
               count: 'Live GST, Charges & Collections',
               path: '/admin/fees',

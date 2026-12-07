@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAllBookings } from '@/hooks/useBookings'
-import { useAdminPlatformFeePayments } from '@/hooks/useDriverWallet'
+import { useAdminCommissionPayments } from '@/hooks/useCommissionPayments'
 import { getRecentAuditLogs } from '@/lib/audit'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
@@ -9,7 +9,7 @@ import { BarChart3, Download, ShieldCheck } from 'lucide-react'
 
 export default function AdminAuditAnalyticsPage() {
   const { bookings } = useAllBookings()
-  const { payments } = useAdminPlatformFeePayments()
+  const { payments } = useAdminCommissionPayments()
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([])
   const [searchLog, setSearchLog] = useState('')
 
@@ -20,12 +20,15 @@ export default function AdminAuditAnalyticsPage() {
   const completed = bookings.filter((b) => b.status === 'completed')
   const cancelled = bookings.filter((b) => b.status === 'cancelled')
   const grossFare = completed.reduce((s, b) => s + (b.price || 0), 0)
-  const collectedDriverFees = payments
-    .filter((p) => p.status === 'paid')
-    .reduce((s, p) => s + p.amount, 0)
-  const pendingDriverFees = payments
-    .filter((p) => p.status !== 'paid')
-    .reduce((s, p) => s + p.amount, 0)
+  // Commissions paid to ActDrive's bank account (owners and drivers), and those still owed.
+  const collectedDriverFees = Math.round(
+    payments.filter((p) => p.status === 'verified').reduce((s, p) => s + p.amountDue, 0)
+  )
+  const pendingDriverFees = Math.round(
+    payments
+      .filter((p) => p.status === 'pending' || p.status === 'submitted' || p.status === 'rejected')
+      .reduce((s, p) => s + p.amountDue, 0)
+  )
 
   const cityCounts = bookings.reduce<Record<string, number>>((acc, b) => {
     const c = (b.city || 'Unknown').toLowerCase()
@@ -103,13 +106,13 @@ export default function AdminAuditAnalyticsPage() {
               </p>
             </div>
             <div className="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200">
-              <p className="text-[10px] text-emerald-700 font-semibold">Driver Fees Collected</p>
+              <p className="text-[10px] text-emerald-700 font-semibold">Commission Collected</p>
               <p className="text-lg font-black text-emerald-900">
                 ₹{collectedDriverFees.toLocaleString('en-IN')}
               </p>
             </div>
             <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200">
-              <p className="text-[10px] text-amber-700 font-semibold">Driver Fees Pending</p>
+              <p className="text-[10px] text-amber-700 font-semibold">Commission Pending</p>
               <p className="text-lg font-black text-amber-900">
                 ₹{pendingDriverFees.toLocaleString('en-IN')}
               </p>

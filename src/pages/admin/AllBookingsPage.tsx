@@ -39,6 +39,7 @@ import {
   UserCheck,
   AlertTriangle,
 } from 'lucide-react'
+import { vehicleCategoryLabel } from '@/constants/vehicleCategory'
 
 const STATUS_FILTERS: (BookingStatus | 'all')[] = [
   'all',
@@ -315,7 +316,7 @@ export default function AllBookingsPage() {
                 b.tripType === 'round_trip' ||
                 (Boolean(b.durationDays) && (b.durationDays || 1) > 1) ||
                 Boolean(b.ratePerDay && b.ratePerDay >= 1500)
-              const boardLabel = b.boardType === 't_board' ? 'T Board' : 'Own Board'
+              const boardLabel = vehicleCategoryLabel(b.boardType)
 
               return (
                 <div
@@ -580,9 +581,7 @@ export default function AllBookingsPage() {
                   <div>
                     <span>Board Type: </span>
                     <strong className="text-[#142216]">
-                      {selectedBooking.boardType === 't_board'
-                        ? 'T-Board (Commercial)'
-                        : 'Own Board (Private)'}
+                      {vehicleCategoryLabel(selectedBooking.boardType)}
                     </strong>
                   </div>
                 </div>
@@ -795,9 +794,9 @@ export default function AllBookingsPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#526353]">Platform Fees (App + Security + Convenience):</span>
+                    <span className="text-[#526353]">ActDrive commission:</span>
                     <span className="font-bold text-[#142216]">
-                      +₹{selectedBooking.price > selectedBooking.driverPay ? selectedBooking.price - selectedBooking.driverPay : 67}
+                      +₹{Math.max(0, selectedBooking.price - selectedBooking.driverPay)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between border-t border-white/60 pt-1 text-xs">

@@ -14,7 +14,7 @@ import {
   verifyCompleteOtp,
 } from '@/hooks/useBookings'
 import { useState, useEffect, useMemo } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import {
   useBooking,
@@ -92,6 +92,7 @@ import {
   verifyCompleteRideOtp,
 } from '@/hooks/useBookings'
 import { StoredImage } from '@/components/common/StoredMedia'
+import { vehicleCategoryLabel } from '@/constants/vehicleCategory'
 
 function ConfirmModal({
   message,
@@ -563,6 +564,7 @@ function CompleteRidePaymentModal({
 
 export default function DriverBookingDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const { user, driverDoc } = useAuth()
   const { documents } = useDriverDocuments(user?.uid)
   const { booking, loading } = useBooking(id)
@@ -981,17 +983,15 @@ export default function DriverBookingDetailPage() {
         return
       }
 
-      // The server recorded the platform fee and any wallet payout when it completed the ride.
-      const driverFee = Number(res.platformFee ?? 0)
-      if (driverFee > 0) {
-        toast.success(
-          `Trip completed! Please pay ₹${driverFee} platform fee in Earnings & Wallet before accepting your next ride.`
-        )
+      // The server created the driver's ActDrive commission when it completed the ride.
+      const commission = Number(res.platformFee ?? 0)
+      setShowCompletePaymentModal(false)
+      if (commission > 0 && res.commissionPaymentId) {
+        toast.success(`Ride completed! Pay your ₹${commission} ActDrive commission to accept your next ride.`)
+        navigate(`/pay/${res.commissionPaymentId}`)
       } else {
         toast.success('End OTP verified! Ride completed.')
       }
-
-      setShowCompletePaymentModal(false)
     } catch (err: any) {
       toast.error(err?.message || T.errorGeneric)
     } finally {
@@ -1098,7 +1098,7 @@ export default function DriverBookingDetailPage() {
               <span>{isRoundTrip ? (isLongTrip ? 'Long Round Trip' : 'Local Round Trip') : (isLongTrip ? 'Long One Way' : 'One Way')}</span>
             </span>
             <span className="badge text-[10px] bg-white/80 text-[#142216] border-white shadow-2xs font-bold">
-              {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+              {vehicleCategoryLabel(booking.boardType)}
             </span>
             <span className="badge text-[10px] bg-lime-100 text-[#15220f] border-lime-300 font-bold">
               {isLongTrip ? 'Long Trip' : 'Local'}
@@ -1504,7 +1504,7 @@ export default function DriverBookingDetailPage() {
           const driverFee =
             fs?.driverFee != null
               ? fs.driverFee
-              : Math.max(10, Math.round(driverBase * (driverFeePercent / 100)))
+              : Math.round(driverBase * (driverFeePercent / 100))
           const isOvernightRoundTrip = Boolean(fs?.isOvernightRoundTrip)
           const hasNight = !isOvernightRoundTrip && (Number(fs?.nightAllowance ?? 0) > 0 || (Boolean(fs?.isNightPickup) && fs?.nightAllowance !== 0))
           const nightAllowance = hasNight
@@ -1540,7 +1540,7 @@ export default function DriverBookingDetailPage() {
                 </div>
 
                 <div className="flex items-center justify-between text-rose-700">
-                  <span>Platform Service Fee ({driverFeePercent}%):</span>
+                  <span>ActDrive commission ({driverFeePercent}%):</span>
                   <span className="font-semibold">
                     -₹{driverFee}
                   </span>
@@ -1567,9 +1567,9 @@ export default function DriverBookingDetailPage() {
                     <strong>
                       ₹{driverBase + nightAllowance}
                     </strong>{' '}
-                    in cash from vehicle owner. Platform fee of ₹
+                    in cash from vehicle owner. Your ActDrive commission of ₹
                     {driverFee}{' '}
-                    is deducted from your in-app wallet.
+                    is paid to ActDrive by UPI after the ride.
                   </p>
                 ) : (
                   <p>

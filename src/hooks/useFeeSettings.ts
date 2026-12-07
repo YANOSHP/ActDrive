@@ -5,70 +5,16 @@ import {
   subscribeToSupabaseConfig,
   updateSupabaseConfig,
 } from '@/services/supabaseService'
-import {
-  FeeSettingsConfig,
-  FeeItem,
-  FareCalculationResult,
-  FareBreakdownItem,
-  TripType,
-  BoardType,
-} from '@/types'
+import { FeeSettingsConfig } from '@/types'
 
 export const DEFAULT_FEE_SETTINGS: FeeSettingsConfig = {
   gstRate: 18, // 18% standard GST on services
-  gstEnabled: true,
+  gstEnabled: false, // off unless the admin turns it on (new bookings never add GST)
   nightAllowancePerNight: 500,
   localNightAllowancePerNight: 200,
   longTripFoodStayPerDay: 500,
-  fees: [
-    {
-      id: 'platform_fee',
-      label: 'Platform / ActDrive Fee',
-      description: 'Platform maintenance & instant driver dispatch',
-      type: 'fixed',
-      value: 39,
-      enabled: true,
-      appliesTo: 'all',
-    },
-    {
-      id: 'safety_fee',
-      label: 'Secure / Safety Fee',
-      description: 'Police-verified driver assurance & SOS assistance',
-      type: 'fixed',
-      value: 19,
-      enabled: true,
-      appliesTo: 'all',
-    },
-    {
-      id: 'convenience_fee',
-      label: 'Convenience Fee',
-      description: '24/7 dedicated support & digital billing',
-      type: 'fixed',
-      value: 9,
-      enabled: true,
-      appliesTo: 'all',
-    },
-    {
-      id: 'insurance_fee',
-      label: 'Trip Protection & Insurance Fee',
-      description: 'Accidental medical & baggage coverage up to ₹5,00,000',
-      type: 'fixed',
-      value: 49,
-      enabled: true,
-      appliesTo: 'all',
-      isOptional: true, // User can toggle on/off
-    },
-    {
-      id: 'toll_parking',
-      label: 'Toll, Parking & State-Permit Charges',
-      description: 'State border permits, toll plazas & local parking',
-      type: 'fixed',
-      value: 0,
-      enabled: true,
-      appliesTo: 'all',
-      asActual: true, // Marked "as actual"
-    },
-  ],
+  // ActDrive charges only its percentage commission (see src/lib/commission.ts): no fixed fees.
+  fees: [],
 }
 
 export function useFeeSettings() {
@@ -93,10 +39,8 @@ export function useFeeSettings() {
                 longTripFoodStayPerDay: Number(
                   cfg.longTripFoodStayPerDay ?? DEFAULT_FEE_SETTINGS.longTripFoodStayPerDay
                 ),
-                fees:
-                  Array.isArray(cfg.fees) && cfg.fees.length > 0
-                    ? cfg.fees
-                    : DEFAULT_FEE_SETTINGS.fees,
+                // Fixed fees (₹39 platform, ₹19 safety, ₹49 insurance, ...) are no longer charged.
+                fees: [],
               })
               setLoading(false)
             } else if (active) {
@@ -128,150 +72,12 @@ export function useFeeSettings() {
   ) => {
     const adminName = adminUser.name || adminUser.email || 'Admin'
 
+    const config = { ...newConfig, fees: [] }
     if (isSupabaseConfigured) {
-      await updateSupabaseConfig('fees', newConfig, adminUser.uid, adminName)
+      await updateSupabaseConfig('fees', config, adminUser.uid, adminName)
     }
-    setFeeSettings(newConfig)
+    setFeeSettings(config)
   }
 
   return { feeSettings, loading, error, updateFeeSettings }
-}
-
-/**
- * Calculates live fare breakdown including base fare, driver allowances,
- * individual platform/safety/convenience fees, insurance (optional), and GST.
- */
-export function calculateDynamicFare(
-  baseFare: number,
-  feeSettings: FeeSettingsConfig,
-  context: {
-    tripType: TripType
-    boardType: BoardType
-    days?: number
-    isNightTrip?: boolean
-    optInInsurance?: boolean
-  }
-): FareCalculationResult {
-  const { tripType, days = 1, isNightTrip = false, optInInsurance = false } = context
-
-  const normalizedTrip: 'local' | 'long' =
-    tripType === 'long' || tripType === 'round_trip' ? 'long' : 'local'
-
-  const effectiveDays = normalizedTrip === 'long' ? Math.max(1, days) : 1
-
-  let driverPay = baseFare
-  let driverAllowance = 0
-
-  if (isNightTrip) {
-    const nightAllowance =
-      normalizedTrip === 'long'
-        ? (feeSettings.nightAllowancePerNight > 0 ? feeSettings.nightAllowancePerNight : 500)
-        : (feeSettings.localNightAllowancePerNight ?? 200)
-    driverAllowance += nightAllowance
-  }
-
-  let platformFee = 0
-  let safetyFee = 0
-  let convenienceFee = 0
-  let insuranceFee = 0
-
-  const items: FareBreakdownItem[] = []
-
-  items.push({
-    key: 'base_fare',
-    label: `Driver Fee (${effectiveDays} ${effectiveDays > 1 ? 'Days' : 'Day'})`,
-    amount: baseFare,
-  })
-
-  if (driverAllowance > 0) {
-    items.push({
-      key: 'night_allowance',
-      label: 'Night Driver Allowance',
-      amount: driverAllowance,
-    })
-  }
-
-  const activeFees = (feeSettings.fees || []).filter(
-    (fee) => fee.enabled && (fee.appliesTo === 'all' || fee.appliesTo === normalizedTrip)
-  )
-
-  for (const fee of activeFees) {
-    if (fee.id === 'insurance_fee') {
-      if (optInInsurance) {
-        insuranceFee = fee.value
-        items.push({
-          key: fee.id,
-          label: fee.label,
-          amount: fee.value,
-          optional: true,
-          selected: true,
-        })
-      }
-      continue
-    }
-
-    if (fee.asActual) {
-      items.push({
-        key: fee.id,
-        label: fee.label,
-        amount: 0,
-        asActual: true,
-      })
-      continue
-    }
-
-    let calculatedAmount = 0
-    if (fee.type === 'fixed') {
-      calculatedAmount = fee.value
-    } else if (fee.type === 'percentage') {
-      calculatedAmount = Math.round((baseFare * fee.value) / 100)
-    }
-
-    if (fee.id === 'platform_fee' || fee.id === 'app_fee') platformFee += calculatedAmount
-    else if (fee.id === 'safety_fee' || fee.id === 'secure_fee') safetyFee += calculatedAmount
-    else if (fee.id === 'convenience_fee' || fee.id === 'conv_fee') convenienceFee += calculatedAmount
-
-    items.push({
-      key: fee.id,
-      label: fee.label,
-      amount: calculatedAmount,
-      percentage: fee.type === 'percentage' ? fee.value : undefined,
-    })
-  }
-
-  const subtotalBeforeGst =
-    baseFare + driverAllowance + platformFee + safetyFee + convenienceFee + insuranceFee
-
-  let gstAmount = 0
-  const gstPercentage = feeSettings.gstEnabled ? feeSettings.gstRate : 0
-  if (feeSettings.gstEnabled && feeSettings.gstRate > 0) {
-    const serviceFeeBase = platformFee + safetyFee + convenienceFee
-    gstAmount = Math.round((serviceFeeBase * feeSettings.gstRate) / 100)
-    if (gstAmount > 0) {
-      items.push({
-        key: 'gst',
-        label: `GST (${feeSettings.gstRate}%)`,
-        amount: gstAmount,
-        percentage: feeSettings.gstRate,
-      })
-    }
-  }
-
-  const totalPayable = subtotalBeforeGst + gstAmount
-
-  return {
-    baseFare,
-    driverPay,
-    driverAllowance,
-    platformFee,
-    safetyFee,
-    convenienceFee,
-    insuranceFee,
-    gstPercentage,
-    gstAmount,
-    tollParkingNote: 'Toll & Parking charges as actual (to be paid by owner on trip)',
-    discountAmount: 0,
-    totalPayable,
-    items,
-  }
 }

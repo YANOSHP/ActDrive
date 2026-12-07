@@ -13,7 +13,7 @@ export const PRICING = {
   ratePerHour: 125,
   ownerFeePercent: 3,
   driverFeePercent: 3,
-  minFee: 10,
+  minFee: 0, // no minimum fee: only the percentage commission is charged
   minWalletBalance: 100,
   fixedFees: 45,
   platformFee: 45,

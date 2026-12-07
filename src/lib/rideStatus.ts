@@ -20,7 +20,7 @@ export function getEffectiveBookingStatus(
 ): BookingStatus {
   if (booking.status === 'expired') return 'expired'
   if (
-    booking.status === 'open' &&
+    (booking.status === 'open' || booking.status === 'awaiting_payment') &&
     isRidePickupExpired(booking.date, booking.time, booking.startDatetime, nowMs)
   ) {
     return 'expired'
@@ -39,6 +39,7 @@ export function categorizeBooking(
   const effective = getEffectiveBookingStatus(booking, nowMs)
 
   switch (effective) {
+    case 'awaiting_payment':
     case 'open':
       return 'requested'
     case 'booked':

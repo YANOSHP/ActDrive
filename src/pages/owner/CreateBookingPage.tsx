@@ -4,6 +4,10 @@ import { updateSupabaseUserProfile } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { createBooking, saveUserCar, getUserSavedCars } from '@/hooks/useBookings'
+import { usePaymentSettings } from '@/hooks/useCommissionPayments'
+import { getOwnerCommissionForBooking } from '@/services/commissionService'
+import { commissionPlan, isValidUpiId, type CommissionOption } from '@/lib/commission'
+import { VEHICLE_CATEGORY_OPTIONS, vehicleCategoryLabel } from '@/constants/vehicleCategory'
 import { T } from '@/constants/text'
 import { useRates } from '@/hooks/useRates'
 import { Header } from '@/components/layout/Header'
@@ -312,7 +316,18 @@ export default function CreateBookingPage() {
       ? (boardType === 'own' ? ownBoardLocalRate : tBoardLocalRate)
       : (boardType === 'own' ? ownBoardLongRate : tBoardLongRate)
 
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>('mode_a_full')
+  // ActDrive's commission: paid by the owner upfront over UPI, or by the driver after the ride.
+  const { settings: paymentSettings } = usePaymentSettings()
+  const upiPaymentsReady = isValidUpiId(paymentSettings.upiId)
+  const commissionRates = paymentSettings
+  const [commissionOption, setCommissionOption] = useState<CommissionOption>('owner_upfront')
+  useEffect(() => {
+    if (!upiPaymentsReady && commissionOption === 'owner_upfront') setCommissionOption('driver_full')
+  }, [upiPaymentsReady, commissionOption])
+  const fareToDriver = driverBase + nightAllowance
+  const upfrontPlan = commissionPlan('owner_upfront', driverBase, fareToDriver, commissionRates)
+  const driverFullPlan = commissionPlan('driver_full', driverBase, fareToDriver, commissionRates)
+  const activePlan = commissionOption === 'owner_upfront' ? upfrontPlan : driverFullPlan
 
   // 11. Car Details with Car Images
   const [carType, setCarType] = useState<CarType>('sedan')
@@ -483,7 +498,8 @@ export default function CreateBookingPage() {
         navigate('/owner/setup')
         return
       }
-      await createBooking(
+      const ownerShare = upfrontPlan.ownerPaysActDriveNow
+      const bookingId = await createBooking(
         {
           ownerId: user.uid,
           ownerName: userDoc.name.trim(),
@@ -502,17 +518,38 @@ export default function CreateBookingPage() {
               : tripHours,
 
           ratePerDay: subTripMode === 'round_trip' || mainTripType === 'long' ? activeDailyRate : ownBoardLocalRate,
-          totalPay: driverFare,
-          price: totalPayable,
-          driverPay: driverFare,
-          paymentMode,
+          totalPay: activePlan.driverKeeps,
+          price: fareToDriver + ownerShare,
+          driverPay: activePlan.driverKeeps,
+          paymentMode: 'mode_b_cash',
+          commissionOption,
           paymentStatus: 'pending',
           paidAmount: 0,
-          ownerFee,
-          driverFee,
-          gstAmount: ownerGst,
+          ownerFee: ownerShare,
+          driverFee: activePlan.driverPaysActDrive,
+          gstAmount: 0,
 
-          fareSummary: computedFare.fareSummary as any,
+          // The server recomputes the commission itself; these keep every screen's numbers in step.
+          fareSummary: {
+            ...computedFare.fareSummary,
+            ownerFee: ownerShare,
+            ownerFeePercent: commissionRates.ownerCommissionPercent,
+            driverFee: activePlan.driverPaysActDrive,
+            driverFeePercent: activePlan.driverPercent,
+            gstEnabled: false,
+            ownerGst: 0,
+            driverGst: 0,
+            totalGst: 0,
+            driverPay: activePlan.driverKeeps,
+            driverFare: activePlan.driverKeeps,
+            totalPayable: fareToDriver + ownerShare,
+            modeAPayable: fareToDriver + ownerShare,
+            modeBPayable: activePlan.ownerPaysActDriveNow,
+            modeBCashFare: activePlan.ownerPaysDriver,
+            platformRevenue: ownerShare + upfrontPlan.driverPaysActDrive,
+            applicationFee: ownerShare,
+            commissionOption,
+          } as any,
 
           mealsAcknowledged: true,
           ...(subTripMode === 'one_way' ? { returnTransportAcknowledged: true } : {}),
@@ -569,13 +606,21 @@ export default function CreateBookingPage() {
         }
       )
 
-      toast.success(T.bookingCreated)
       if (
         user.uid &&
         (isNativeApp || ('Notification' in window && Notification.permission === 'default'))
       ) {
         requestNotificationPermission(user.uid)
       }
+
+      // Upfront: the booking waits for the commission payment before drivers see it.
+      if (commissionOption === 'owner_upfront') {
+        const payment = await getOwnerCommissionForBooking(bookingId).catch(() => null)
+        toast.success('Booking saved. Pay the commission to confirm it.')
+        navigate(payment ? `/pay/${payment.id}` : `/booking/${bookingId}`)
+        return
+      }
+      toast.success(T.bookingCreated)
       navigate('/bookings')
     } catch (err: any) {
       console.error(err)
@@ -807,73 +852,36 @@ export default function CreateBookingPage() {
               <div className="flex items-center justify-between border-b border-white/60 pb-2">
                 <label className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
                   <Car size={14} className="text-[#84cc16]" />
-                  <span>Vehicle Board Type *</span>
+                  <span>Vehicle Category *</span>
                 </label>
                 <span className="text-[10px] font-bold text-red-600 uppercase">Required</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {/* Own Board */}
-                <button
-                  type="button"
-                  id="opt-board-own"
-                  onClick={() => setBoardType('own')}
-                  className={`p-3 rounded-2xl border text-left transition-all relative cursor-pointer ${boardType === 'own'
-                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-md ring-2 ring-[#daf83c]'
-                    : 'bg-white/60 border-white text-[#526353]'
-                    }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-xs text-[#142216]">{T.ownBoard}</span>
-                    <span className="w-2.5 h-2.5 rounded-full border border-slate-400 bg-white shadow-2xs" />
-                  </div>
-                  <p className="text-[10px] text-[#526353] leading-tight">
-                    Private-plate vehicle (White / Green)
-                  </p>
+              <select
+                id="select-vehicle-category"
+                aria-label="Vehicle category"
+                value={boardType}
+                onChange={(e) => setBoardType(e.target.value as BoardType)}
+                className="w-full px-3 py-2.5 rounded-xl border border-white bg-white/90 text-sm font-semibold text-[#142216] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#daf83c] cursor-pointer"
+              >
+                {VEHICLE_CATEGORY_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
 
-                  {/* Show ONLY the price for Own Board when Own Board is selected */}
-                  {boardType === 'own' && (
-                    <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
-                      <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
-                      <span className="font-bold text-xs text-[#142216]">
-                        {subTripMode === 'one_way'
-                          ? `₹${mainTripType === 'local' ? ownBoardLocalRate : ownBoardLongRate} / 12h (₹${driverBase} for ${tripHours}h)`
-                          : `₹${mainTripType === 'local' ? ownBoardLocalRate : ownBoardLongRate}/day`}
-                      </span>
-                    </div>
-                  )}
-                </button>
-
-                {/* T Board */}
-                <button
-                  type="button"
-                  id="opt-board-t"
-                  onClick={() => setBoardType('t_board')}
-                  className={`p-3 rounded-2xl border text-left transition-all relative cursor-pointer ${boardType === 't_board'
-                    ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-md ring-2 ring-[#daf83c]'
-                    : 'bg-white/60 border-white text-[#526353]'
-                    }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-xs text-[#142216]">{T.tBoard}</span>
-                    <span className="w-2.5 h-2.5 rounded-full border border-amber-500 bg-amber-400 shadow-2xs" />
-                  </div>
-                  <p className="text-[10px] text-[#526353] leading-tight">
-                    Commercial / taxi plate (Yellow)
-                  </p>
-
-                  {/* Show ONLY the price for T Board when T Board is selected */}
-                  {boardType === 't_board' && (
-                    <div className="mt-2 pt-1.5 border-t border-white/60 flex items-center justify-between animate-in fade-in">
-                      <span className="text-[9px] text-[#6e806f] font-semibold">Active Rate</span>
-                      <span className="font-bold text-xs text-[#142216]">
-                        {subTripMode === 'one_way'
-                          ? `₹${mainTripType === 'local' ? tBoardLocalRate : tBoardLongRate} / 12h (₹${driverBase} for ${tripHours}h)`
-                          : `₹${mainTripType === 'local' ? tBoardLocalRate : tBoardLongRate}/day`}
-                      </span>
-                    </div>
-                  )}
-                </button>
+              <div className="flex items-center justify-between rounded-xl bg-white/60 border border-white px-3 py-2">
+                <span className="text-[10px] text-[#6e806f] font-semibold">Active Rate</span>
+                <span className="font-bold text-xs text-[#142216]">
+                  {(() => {
+                    const isT = boardType === 't_board'
+                    const rate = mainTripType === 'local'
+                      ? (isT ? tBoardLocalRate : ownBoardLocalRate)
+                      : (isT ? tBoardLongRate : ownBoardLongRate)
+                    return subTripMode === 'one_way' ? `₹${rate} / 12h (₹${driverBase} for ${tripHours}h)` : `₹${rate}/day`
+                  })()}
+                </span>
               </div>
             </div>
           )}
@@ -1238,12 +1246,7 @@ export default function CreateBookingPage() {
           </div>
 
           {/* ══════════════════════════════════════════════════════════════
-              8. FARE SUMMARY: EXACTLY 4 LINES AS INSTRUCTED
-                 - Driver fare
-                 - ActDrive fee: ₹39
-                 - Secure fee: ₹19
-                 - Convenience fee: ₹9
-                 - Total payable = driver fare + ₹67
+              8. FARE SUMMARY: driver fare + the 3% commission (no fixed fees)
              ══════════════════════════════════════════════════════════════ */}
           <div className="glass !p-4 space-y-3">
             <div className="flex justify-between items-center border-b border-white/60 pb-2">
@@ -1293,74 +1296,59 @@ export default function CreateBookingPage() {
                 </div>
               )}
 
-              {/* 3. Platform Fee */}
-              <div className="flex items-center justify-between text-[#526353]">
-                <div>
-                  <span className="text-[#142216] font-semibold block">
-                    Platform Fee ({computedFare.fareSummary.ownerFeePercent ?? 3}%)
-                  </span>
-                  <span className="text-[10px] text-[#526353]">Secure booking facilitation & verification</span>
-                </div>
-                <span className="font-bold text-[#142216]">₹{ownerFee}</span>
-              </div>
-
-              {/* 4. GST on Platform Fee (only shown when gstEnabled is true) */}
-              {gstEnabled && (
-                <div className="flex items-center justify-between text-indigo-900 bg-indigo-50/60 p-2 rounded-xl border border-indigo-200/60">
-                  <div>
-                    <span className="font-semibold text-xs block">GST (18% on Platform Fee)</span>
-                    <span className="text-[10px] text-indigo-700">Taxes applied exclusively on platform fee</span>
-                  </div>
-                  <span className="font-bold text-xs">₹{ownerGst}</span>
-                </div>
-              )}
-
-              {/* 5. Payment Mode Selection */}
+              {/* 3. ActDrive commission: paid straight to ActDrive's bank account over UPI */}
               <div className="pt-2 border-t border-[#142216]/10 space-y-1.5">
-                <span className="font-bold text-xs text-[#142216] block">Payment Mode:</span>
-                <div className="grid grid-cols-2 gap-2">
+                <span className="font-bold text-xs text-[#142216] block">ActDrive commission ({commissionRates.ownerCommissionPercent}%):</span>
+                <div className="grid grid-cols-1 gap-2">
                   <button
+                    id="opt-commission-upfront"
                     type="button"
-                    onClick={() => setPaymentMode('mode_a_full')}
-                    className={`p-2.5 rounded-xl border text-left transition-all ${paymentMode === 'mode_a_full'
+                    disabled={!upiPaymentsReady}
+                    onClick={() => setCommissionOption('owner_upfront')}
+                    className={`p-2.5 rounded-xl border text-left transition-all disabled:opacity-50 ${commissionOption === 'owner_upfront'
                       ? 'bg-[#142216] text-white border-[#142216] shadow-xs'
                       : 'bg-white/80 text-[#142216] border-[#142216]/15 hover:border-[#142216]/30'
                       }`}
                   >
-                    <span className="font-bold text-xs block">Full Payment</span>
-                    <span className="text-[10px] opacity-80 block mt-0.5">Pay ₹{totalPayable} in app</span>
+                    <span className="font-bold text-xs block">Pay ₹{upfrontPlan.ownerPaysActDriveNow} now with Google Pay / UPI</span>
+                    <span className="text-[10px] opacity-80 block mt-0.5">
+                      {upiPaymentsReady
+                        ? `Booking is confirmed once payment is received. Pay the driver ₹${upfrontPlan.ownerPaysDriver} after the ride.`
+                        : 'Online payment is not available right now.'}
+                    </span>
                   </button>
 
                   <button
+                    id="opt-commission-driver"
                     type="button"
-                    onClick={() => setPaymentMode('mode_b_cash')}
-                    className={`p-2.5 rounded-xl border text-left transition-all ${paymentMode === 'mode_b_cash'
+                    onClick={() => setCommissionOption('driver_full')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${commissionOption === 'driver_full'
                       ? 'bg-[#142216] text-white border-[#142216] shadow-xs'
                       : 'bg-white/80 text-[#142216] border-[#142216]/15 hover:border-[#142216]/30'
                       }`}
                   >
-                    <span className="font-bold text-xs block">Fee Only</span>
-                    <span className="text-[10px] opacity-80 block mt-0.5">Pay ₹{modeBPayable} fee + ₹{modeBCashFare} cash</span>
+                    <span className="font-bold text-xs block">Pay the driver after the ride</span>
+                    <span className="text-[10px] opacity-80 block mt-0.5">
+                      Booking goes to drivers now. Pay the driver ₹{driverFullPlan.ownerPaysDriver} (fare + your commission); the driver pays ActDrive.
+                    </span>
                   </button>
                 </div>
               </div>
 
-              {/* 6. Total payable */}
+              {/* 4. What the owner pays */}
               <div className="pt-2 border-t border-[#142216]/15 flex items-baseline justify-between">
                 <div>
                   <span className="font-bold text-sm text-[#142216]">
-                    {paymentMode === 'mode_b_cash' ? 'Pay Online Now:' : 'Total Payable:'}
+                    {commissionOption === 'owner_upfront' ? 'Pay ActDrive now:' : 'Pay now:'}
                   </span>
                   <span className="text-[10px] text-[#526353] block">
-                    {paymentMode === 'mode_b_cash'
-                      ? `Fee ₹${modeBPayable} online + ₹${modeBCashFare} cash to driver`
-                      : `Fare ₹${driverBase} + 3% fee ₹${ownerFee}${gstEnabled ? ` + GST ₹${ownerGst}` : ''}`}
+                    {commissionOption === 'owner_upfront'
+                      ? `Then ₹${activePlan.ownerPaysDriver} to the driver after the ride`
+                      : `₹${activePlan.ownerPaysDriver} to the driver after the ride`}
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-2xl font-extrabold text-[#142216]">
-                    ₹{paymentMode === 'mode_b_cash' ? modeBPayable : totalPayable}
-                  </span>
+                  <span className="text-2xl font-extrabold text-[#142216]">₹{activePlan.ownerPaysActDriveNow}</span>
                 </div>
               </div>
 

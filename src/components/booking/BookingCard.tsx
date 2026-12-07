@@ -34,6 +34,7 @@ import {
   KeyRound,
   CheckCircle2,
 } from 'lucide-react'
+import { vehicleCategoryLabel } from '@/constants/vehicleCategory'
 
 interface BookingCardProps {
   booking: Booking
@@ -57,7 +58,7 @@ export function BookingCard({
     (booking.tripType === 'round_trip' && booking.subTripMode !== 'round_trip' && (booking as any).subTripMode !== 'day_duty') ||
     (booking.tripType !== 'local' && booking.tripType !== 'one_way' && Boolean(booking.durationDays) && (booking.durationDays || 1) > 1)
   const route = getTripRouteDetails(booking)
-  const boardLabel = booking.boardType === 't_board' ? 'T Board' : 'Own Board'
+  const boardLabel = vehicleCategoryLabel(booking.boardType)
 
   const formattedDate = formatDate(booking.date)
   const formattedTime = formatTime12h(booking.time)
@@ -92,12 +93,12 @@ export function BookingCard({
   const driverFee =
     fs?.driverFee != null
       ? fs.driverFee
-      : Math.max(10, Math.round(driverBase * (driverFeePercent / 100)))
+      : Math.round(driverBase * (driverFeePercent / 100))
   const cardDriverPay =
     fs?.driverFee != null && fs?.driverPay != null
       ? fs.driverPay
       : driverBase - driverFee + (isNightTrip ? nightAllowanceAmount : 0)
-  const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.max(10, Math.round(driverBase * 0.03))
+  const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.round(driverBase * 0.03)
   const cardOwnerPrice =
     fs?.ownerFee != null && fs?.totalPayable
       ? fs.totalPayable

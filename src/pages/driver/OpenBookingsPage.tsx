@@ -49,8 +49,8 @@ import {
   Sparkles,
   Moon,
 } from 'lucide-react'
-import { checkDriverCanAccept } from '@/services/walletService'
-import { useDriverWallet } from '@/hooks/useDriverWallet'
+import { getDriverCommissionDue } from '@/services/commissionService'
+import { useMyCommissionPayments } from '@/hooks/useCommissionPayments'
 import { getCarImage } from '@/constants/vehicleBodyTypes'
 import { Booking } from '@/types'
 import { sortDriverBookings } from '@/lib/bookingSort'
@@ -72,6 +72,7 @@ import {
 } from '@/lib/cityRoutes'
 import { isBookingNightPickup } from '@/lib/fareEngine'
 import { setDriverCurrentCity } from '@/services/supabaseService'
+import { vehicleCategoryLabel, VEHICLE_CATEGORY_LABEL } from '@/constants/vehicleCategory'
 
 export const checkIsRoundTrip = (b: Booking) =>
   b.subTripMode === 'round_trip' || b.tripType === 'round_trip'
@@ -92,8 +93,8 @@ export default function OpenBookingsPage() {
   const { bookings: allBookings, loading } = useOpenBookings(undefined, user?.uid)
   // Fetch this driver's accepted bookings to prevent scheduling conflicts
   const { bookings: driverAcceptedBookings } = useDriverBookings(user?.uid)
-  const { wallet } = useDriverWallet(user?.uid)
-  const hasOutstandingFee = Boolean(wallet && wallet.outstandingFees > 0)
+  const { due: commissionsDue, outstanding: commissionOutstanding } = useMyCommissionPayments(user?.uid)
+  const hasOutstandingFee = commissionOutstanding > 0
 
   // Filter & Sort states
   const [scopeFilter, setScopeFilter] = useState<'all' | 'local' | 'long'>('all')
@@ -508,13 +509,10 @@ export default function OpenBookingsPage() {
       }
     }
 
-    // 1. Block ride acceptance if driver has unpaid platform fees
-    const walletCheck = await checkDriverCanAccept(user.uid)
-    if (!walletCheck.ok) {
-      toast.error(
-        walletCheck.reason ||
-          'Please pay your outstanding platform fee in Earnings & Wallet before accepting new rides.'
-      )
+    // 1. Block ride acceptance while an ActDrive commission is unpaid (the server checks too)
+    const due = await getDriverCommissionDue(user.uid).catch(() => ({ ok: true, outstanding: 0 }))
+    if (!due.ok) {
+      toast.error(`Pay your ActDrive commission of ₹${due.outstanding} (Earnings → Pay now) before accepting new rides.`)
       return
     }
 
@@ -766,22 +764,22 @@ export default function OpenBookingsPage() {
           </div>
         )}
 
-        {hasOutstandingFee && wallet && (
+        {hasOutstandingFee && (
           <div
             id="banner-outstanding-platform-fee"
             className="glass !p-3.5 mb-3 border-2 border-rose-300 bg-rose-50/90 flex items-center justify-between gap-3"
           >
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-rose-800">
-                Platform Fee Due: ₹{wallet.outstandingFees}
+                ActDrive commission due: ₹{commissionOutstanding}
               </p>
               <p className="text-[11px] text-rose-700 mt-0.5 leading-snug">
-                Pay your pending platform fee from your previous completed ride to unlock accepting new rides.
+                Pay the commission from your completed ride by UPI to unlock accepting new rides.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => navigate('/earnings')}
+              onClick={() => navigate(commissionsDue.length === 1 ? `/pay/${commissionsDue[0].id}` : '/earnings')}
               className="btn-brand !w-auto !py-2 !px-3.5 text-xs font-bold shrink-0"
             >
               Pay Now
@@ -945,7 +943,7 @@ export default function OpenBookingsPage() {
                   : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
                   }`}
               >
-                <span>🚗 Own Board</span>
+                <span>🚗 {VEHICLE_CATEGORY_LABEL.own}</span>
                 <span className="text-[10px] opacity-80 font-bold">({ownBoardCount})</span>
               </button>
 
@@ -958,7 +956,7 @@ export default function OpenBookingsPage() {
                   : 'bg-white/90 text-[#142216] border-gray-200/90 hover:bg-white hover:border-gray-300'
                   }`}
               >
-                <span>🚕 T Board</span>
+                <span>🚕 {VEHICLE_CATEGORY_LABEL.t_board}</span>
                 <span className="text-[10px] opacity-80 font-bold">({tBoardCount})</span>
               </button>
             </div>
@@ -1055,7 +1053,7 @@ export default function OpenBookingsPage() {
                 Number((booking.fareSummary as any)?.nightAllowance) > 0
                   ? Number((booking.fareSummary as any).nightAllowance)
                   : (isLong ? 500 : 200)
-              const boardLabel = booking.boardType === 't_board' ? 'T Board' : 'Own Board'
+              const boardLabel = vehicleCategoryLabel(booking.boardType)
 
               // Compute true net earnings for display (base - driver fee + night allowance)
               const _bfs = booking.fareSummary as any
@@ -1069,7 +1067,7 @@ export default function OpenBookingsPage() {
               const _bDriverFee =
                 _bfs?.driverFee != null
                   ? _bfs.driverFee
-                  : Math.max(10, Math.round(_bDriverBase * (_bDriverFeePercent / 100)))
+                  : Math.round(_bDriverBase * (_bDriverFeePercent / 100))
               const _bNightAllowance = isBookingNightPickup(booking) ? nightAllowanceAmount : 0
               const cardNetEarnings =
                 _bfs?.driverFee != null && _bfs?.driverPay != null
@@ -1574,6 +1572,17 @@ export default function OpenBookingsPage() {
                     </div>
                   )}
 
+                  {booking.commissionOption && (
+                    <p
+                      id={`commission-note-${booking.id}`}
+                      className="w-full rounded-lg px-2.5 py-1.5 bg-white/85 border border-[#142216]/10 text-[10.5px] font-semibold text-[#142216]"
+                    >
+                      {booking.commissionOption === 'owner_upfront'
+                        ? `✅ Owner paid their commission · you pay ${(booking.fareSummary as any)?.driverFeePercent ?? 3}% after the ride`
+                        : `💵 Owner pays you fare + their commission · you pay ActDrive ${(booking.fareSummary as any)?.driverFeePercent ?? 6}% after the ride`}
+                    </p>
+                  )}
+
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
@@ -1800,7 +1809,7 @@ export default function OpenBookingsPage() {
                   <div>
                     <span>Board Type: </span>
                     <strong className="text-[#142216]">
-                      {previewBooking.boardType === 't_board' ? 'T-Board (Commercial)' : 'Own Board (Private)'}
+                      {vehicleCategoryLabel(previewBooking.boardType)}
                     </strong>
                   </div>
                 </div>
@@ -1860,7 +1869,7 @@ export default function OpenBookingsPage() {
                 const driverFee =
                   fs?.driverFee != null
                     ? fs.driverFee
-                    : Math.max(10, Math.round(driverBase * (driverFeePercent / 100)))
+                    : Math.round(driverBase * (driverFeePercent / 100))
                 const hasNight = Boolean(fs?.nightAllowance > 0 || fs?.isNightPickup)
                 const nightAllowance = hasNight
                   ? fs?.nightAllowance ||
@@ -1884,7 +1893,7 @@ export default function OpenBookingsPage() {
                         </p>
                       </div>
                       <span className="badge badge-completed text-xs font-bold">
-                        {previewBooking.paymentMode === 'mode_b_cash' ? '💵 Cash Ride' : '📱 Direct Payout'}
+                        {previewBooking.commissionOption === 'owner_upfront' ? '✅ Owner paid commission' : '💵 Owner pays you'}
                       </span>
                     </div>
 
@@ -1896,8 +1905,14 @@ export default function OpenBookingsPage() {
                           ₹{driverBase}
                         </span>
                       </div>
+                      {previewBooking.commissionOption === 'driver_full' && Number(fs?.ownerFee) > 0 && (
+                        <div className="flex justify-between text-stone-600">
+                          <span>Owner's commission (owner pays you):</span>
+                          <span className="font-semibold text-stone-900">+₹{fs.ownerFee}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-rose-700">
-                        <span>Service Fee ({driverFeePercent}%):</span>
+                        <span>ActDrive commission ({driverFeePercent}%, you pay after the ride):</span>
                         <span className="font-semibold">
                           -₹{driverFee}
                         </span>
@@ -1911,9 +1926,11 @@ export default function OpenBookingsPage() {
                     </div>
 
                     <div className="p-2 rounded-xl bg-white/70 text-[10px] text-stone-600">
-                      {previewBooking.paymentMode === 'mode_b_cash'
-                        ? '💡 Collect full fare in cash from car owner at drop. Service fee will be deducted from your wallet.'
-                        : '💡 Escrow secured. Net earning will be deposited directly to you after owner confirms drop.'}
+                      {previewBooking.commissionOption === 'owner_upfront'
+                        ? `💡 The owner already paid their commission. Collect ₹${Number(fs?.modeBCashFare) || driverBase + nightAllowance} from the owner after the ride, then pay your ${driverFeePercent}% commission to ActDrive by UPI.`
+                        : previewBooking.commissionOption === 'driver_full'
+                          ? `💡 The owner pays you ₹${Number(fs?.modeBCashFare) || driverBase + nightAllowance} (fare + their commission) after the ride. You then pay ActDrive ${driverFeePercent}% by UPI.`
+                          : '💡 Collect the fare from the car owner after the ride, then pay your commission to ActDrive by UPI.'}
                     </div>
                   </div>
                 )
@@ -2064,8 +2081,8 @@ export default function OpenBookingsPage() {
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
                     { id: 'all', label: 'All Boards', count: scopedBookings.length },
-                    { id: 'own_board', label: '🚗 Own Board', count: ownBoardCount },
-                    { id: 't_board', label: '🚕 T Board', count: tBoardCount },
+                    { id: 'own_board', label: `🚗 ${VEHICLE_CATEGORY_LABEL.own}`, count: ownBoardCount },
+                    { id: 't_board', label: `🚕 ${VEHICLE_CATEGORY_LABEL.t_board}`, count: tBoardCount },
                   ].map((item) => (
                     <button
                       key={item.id}

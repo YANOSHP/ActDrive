@@ -35,8 +35,8 @@ export const DEFAULT_FARE_CONFIG: FareConfig = {
   ownerFeePercent: 3,
   driverFeePercent: 3,
 
-  minFeeEnabled: true,
-  minFee: 10, // Rs 10 minimum fee per side
+  minFeeEnabled: false, // no minimum fee: only the percentage commission is charged
+  minFee: 0,
   gstEnabled: false, // default false (no GST for now)
   gstRate: 18, // 18% GST on platform fees only
   walletMinBalance: 100, // Rs 100 minimum wallet balance to accept bookings
@@ -410,21 +410,10 @@ export function computeFare(
     : (cfg.localDriverFeePercent ?? cfg.driverFeePercent ?? 3)
 
   const farePaise = Math.round(driverBase * 100)
-  let ownerFeePaise = Math.round(farePaise * (ownerFeePercent / 100))
-  let driverFeePaise = Math.round(farePaise * (driverFeePercent / 100))
-
-  let minFeeApplied = false
-  if (cfg.minFeeEnabled) {
-    const minFeePaise = (cfg.minFee ?? 10) * 100
-    if (ownerFeePaise < minFeePaise) {
-      ownerFeePaise = minFeePaise
-      minFeeApplied = true
-    }
-    if (driverFeePaise < minFeePaise) {
-      driverFeePaise = minFeePaise
-      minFeeApplied = true
-    }
-  }
+  // Exactly the commission percentage: no minimum fee or other fixed charge on top.
+  const ownerFeePaise = Math.round(farePaise * (ownerFeePercent / 100))
+  const driverFeePaise = Math.round(farePaise * (driverFeePercent / 100))
+  const minFeeApplied = false
 
   // 18% GST on platform fees only (when gstEnabled is true)
   let ownerGstPaise = 0

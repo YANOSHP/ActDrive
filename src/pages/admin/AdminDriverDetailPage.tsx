@@ -7,7 +7,7 @@ import {
   adminAdjustDriverWallet,
 } from '@/services/supabaseService'
 import { useAuth } from '@/hooks/useAuth'
-import { useDriverWallet } from '@/hooks/useDriverWallet'
+import { useAdminCommissionPayments } from '@/hooks/useCommissionPayments'
 import {
   useDriverProfile,
   useDriverDocuments,
@@ -40,7 +40,12 @@ export default function AdminDriverDetailPage() {
   const { userDoc, user } = useAuth()
   const { driver, loading: driverLoading, setDriver, refetch } = useDriverProfile(uid)
   const { documents, loading: docsLoading } = useDriverDocuments(uid)
-  const { wallet, refresh: refreshWallet } = useDriverWallet(uid)
+  const { payments: allCommissions } = useAdminCommissionPayments()
+  const driverCommissions = allCommissions.filter((p) => p.payerId === uid && p.payerRole === 'driver')
+  const commissionPaid = driverCommissions.filter((p) => p.status === 'verified').reduce((s, p) => s + p.amountDue, 0)
+  const commissionDue = driverCommissions
+    .filter((p) => p.status === 'pending' || p.status === 'rejected')
+    .reduce((s, p) => s + p.amountDue, 0)
 
   const [driverUser, setDriverUser] = useState<UserDoc | null>(null)
   const [rejectModalDoc, setRejectModalDoc] = useState<string | null>(null)
@@ -50,10 +55,6 @@ export default function AdminDriverDetailPage() {
   const [processing, setProcessing] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
   const [showSuspendModal, setShowSuspendModal] = useState(false)
-  const [walletAction, setWalletAction] = useState<'credit' | 'debit' | 'waive_fees'>('credit')
-  const [walletAmount, setWalletAmount] = useState('')
-  const [walletReason, setWalletReason] = useState('')
-  const [adjustingWallet, setAdjustingWallet] = useState(false)
 
   // Fetch & subscribe to user account info
   useEffect(() => {
@@ -126,31 +127,6 @@ export default function AdminDriverDetailPage() {
     }
   }
 
-  const handleWalletAdjust = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!uid) return
-    setAdjustingWallet(true)
-    try {
-      const res = await adminAdjustDriverWallet({
-        driverId: uid,
-        amount: walletAction === 'waive_fees' ? 0 : Number(walletAmount || 0),
-        action: walletAction,
-        reason: walletReason.trim() || `Admin ${walletAction}`,
-        adminUid: adminInfo.uid,
-        adminName: adminInfo.nameOrEmail,
-      })
-      if (!res.success) {
-        toast.error(res.error || 'Failed to adjust driver wallet')
-        return
-      }
-      toast.success('Driver wallet updated!')
-      setWalletAmount('')
-      setWalletReason('')
-      await refreshWallet()
-    } finally {
-      setAdjustingWallet(false)
-    }
-  }
 
   // Overall status actions
   const handleApproveDriver = async () => {
@@ -321,55 +297,27 @@ export default function AdminDriverDetailPage() {
           </div>
         </div>
 
-        {/* Admin Driver Wallet & Fee Adjustment Card */}
-        <div className="glass !p-4 space-y-3">
+        {/* ActDrive commissions this driver owes or has paid */}
+        <div className="glass !p-4 space-y-2">
           <div className="flex items-center justify-between border-b border-white/60 pb-2">
             <h3 className="text-xs font-bold text-[#142216] uppercase tracking-wider flex items-center gap-1.5">
               <DollarSign size={15} className="text-[#84cc16]" />
-              <span>Wallet & Platform Fees</span>
+              <span>Commission</span>
             </h3>
             <div className="flex items-center gap-2 text-xs font-bold">
-              <span className="text-emerald-700">Bal: ₹{wallet?.balance ?? 0}</span>
-              <span className="text-rose-600">Due: ₹{wallet?.outstandingFees ?? 0}</span>
+              <span className="text-emerald-700">Paid: ₹{Math.round(commissionPaid)}</span>
+              <span className="text-rose-600">Due: ₹{Math.round(commissionDue)}</span>
             </div>
           </div>
-
-          <form onSubmit={handleWalletAdjust} className="flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
-            <select
-              value={walletAction}
-              onChange={(e) => setWalletAction(e.target.value as any)}
-              className="p-2 rounded-xl border border-white bg-white/80 font-bold text-xs outline-none sm:w-36 shrink-0"
-            >
-              <option value="credit">Credit (+₹)</option>
-              <option value="debit">Debit (-₹)</option>
-              <option value="waive_fees">Waive Pending Fees</option>
-            </select>
-            {walletAction !== 'waive_fees' && (
-              <input
-                type="number"
-                min={1}
-                required
-                placeholder="Amount (₹)"
-                value={walletAmount}
-                onChange={(e) => setWalletAmount(e.target.value)}
-                className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none sm:w-28 shrink-0"
-              />
-            )}
-            <input
-              type="text"
-              placeholder="Reason / Note"
-              value={walletReason}
-              onChange={(e) => setWalletReason(e.target.value)}
-              className="p-2 rounded-xl border border-white bg-white/80 text-xs outline-none flex-1 min-w-0"
-            />
-            <button
-              type="submit"
-              disabled={adjustingWallet}
-              className="btn-brand !w-full sm:!w-auto !py-2 !px-4 text-xs font-bold shrink-0"
-            >
-              {adjustingWallet ? 'Applying...' : 'Apply'}
-            </button>
-          </form>
+          {driverCommissions.slice(0, 8).map((p) => (
+            <div key={p.id} className="flex items-center justify-between text-[11px] text-[#526353]">
+              <span>Ride #{p.bookingId} · {p.commissionPercent}%</span>
+              <span className="font-semibold text-[#142216]">₹{p.amountDue} · {p.status}</span>
+            </div>
+          ))}
+          <button type="button" onClick={() => navigate('/admin/payments')} className="text-xs font-bold text-[#2b3e02] underline">
+            Verify payments
+          </button>
         </div>
 
         {/* Suspend / Reactivate Modal */}

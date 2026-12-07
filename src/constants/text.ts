@@ -195,11 +195,11 @@ export const T = {
   submitting: 'Submitting…',
 
   // Vehicle Board Types
-  boardTypeLabel: 'Vehicle Board Type',
-  boardTypeRequired: 'Please select your vehicle board type',
-  ownBoard: 'Own Board',
+  boardTypeLabel: 'Vehicle Category',
+  boardTypeRequired: 'Please select your vehicle category',
+  ownBoard: 'Own Board – Private Car',
   ownBoardDesc: 'Private-plate vehicle (White / Green plate)',
-  tBoard: 'T Board',
+  tBoard: 'T Board – Commercial Car',
   tBoardDesc: 'Commercial / Taxi-plate vehicle (Yellow plate)',
 
   // Trip types (Local & Long Trip)

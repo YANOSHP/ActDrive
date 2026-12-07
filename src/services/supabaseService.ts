@@ -35,6 +35,7 @@ import {
   calculateEstimatedEndDatetime,
 } from '@/lib/cityRoutes'
 import { removePushSubscription } from '@/lib/fcm'
+import { vehicleCategoryLabel } from '@/constants/vehicleCategory'
 
 let mockBookings: Booking[] = []
 
@@ -124,6 +125,7 @@ export function mapDbRowToBooking(row: any): Booking {
     paymentMethod: row.fare_summary?.paymentSettlement?.method,
     paymentStatus: row.payment_status || (row.fare_summary?.paymentSettlement ? 'collected' : undefined),
     paymentMode: row.payment_mode || undefined,
+    commissionOption: row.commission_option || undefined,
     paidAmount: row.paid_amount != null ? Number(row.paid_amount) : undefined,
     refundAmount: row.refund_amount != null ? Number(row.refund_amount) : undefined,
     ownerFee: row.owner_fee != null ? Number(row.owner_fee) : undefined,
@@ -302,6 +304,7 @@ export function mapBookingToDbRow(data: Partial<Booking>): Record<string, any> {
   if (data.cancelReason !== undefined) row.cancel_reason = data.cancelReason
 
   if (data.paymentMode !== undefined) row.payment_mode = data.paymentMode
+  if (data.commissionOption !== undefined) row.commission_option = data.commissionOption
   if (data.paymentStatus !== undefined) row.payment_status = data.paymentStatus
   if (data.paidAmount !== undefined) row.paid_amount = data.paidAmount
   if (data.refundAmount !== undefined) row.refund_amount = data.refundAmount
@@ -959,7 +962,7 @@ export async function updateBookingDetailsByOwner(
     changes.push(`Vehicle updated to ${model} (${type}, ${trans})`)
   }
   if (updates.boardType && updates.boardType !== currentBooking.boardType) {
-    changes.push(`Board type changed to ${updates.boardType === 't_board' ? 'T-Board' : 'Own Board'}`)
+    changes.push(`Vehicle category changed to ${vehicleCategoryLabel(updates.boardType)}`)
   }
   if (updates.notes !== undefined && updates.notes !== currentBooking.notes) {
     changes.push(`Trip notes updated: "${updates.notes}"`)
@@ -1387,7 +1390,7 @@ export async function deleteSupabaseUser(uid: string): Promise<void> {
   // Uploaded photos and ID documents (the server can't delete storage files from SQL).
   const files = (
     await Promise.all(
-      ['driver-docs', 'profile-photos', 'avatars'].map((root) => listOwnFiles('documents', `${root}/${uid}`))
+      ['driver-docs', 'profile-photos', 'avatars', 'payment-proofs'].map((root) => listOwnFiles('documents', `${root}/${uid}`))
     )
   ).flat()
   for (let i = 0; i < files.length; i += 100) {
@@ -2596,7 +2599,13 @@ export async function checkDriverCanTake(
 // the ride is in the right state, the driver is near the pickup/destination, and the OTP
 // (which only the car owner can read) matches. There is no client-side fallback.
 
-type RideStepResult = { success: boolean; message?: string; distanceM?: number; platformFee?: number }
+type RideStepResult = {
+  success: boolean
+  message?: string
+  distanceM?: number
+  platformFee?: number
+  commissionPaymentId?: string
+}
 
 async function callRideStep(fn: string, args: Record<string, unknown>, fallback: string): Promise<RideStepResult> {
   const { data, error } = await supabase.rpc(fn, args)
@@ -2609,6 +2618,7 @@ async function callRideStep(fn: string, args: Record<string, unknown>, fallback:
     success: true,
     distanceM: data.distanceM ?? undefined,
     platformFee: data.platformFee != null ? Number(data.platformFee) : undefined,
+    commissionPaymentId: data.commissionPaymentId || undefined,
   }
 }
 

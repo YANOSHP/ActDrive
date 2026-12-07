@@ -7,6 +7,11 @@ const statusConfig: Record<
   BookingStatus,
   { label: string; className: string; icon: React.ReactNode }
 > = {
+  awaiting_payment: {
+    label: 'Awaiting Payment',
+    className: 'bg-amber-100 text-amber-900 border-amber-300 font-bold',
+    icon: <Clock size={10} className="text-amber-700" />,
+  },
   open: {
     label: T.statusOpen,
     className: 'badge-open',

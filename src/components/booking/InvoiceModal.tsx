@@ -117,13 +117,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, onClose }) 
                 </div>
               )}
 
-              {/* 3. Platform Fee */}
+              {/* 3. ActDrive commission (the only charge: no fixed fees) */}
               <div className="flex justify-between items-center py-1.5 border-b border-stone-100">
                 <div>
                   <p className="font-bold text-stone-900">
-                    Platform Fee ({fareSummary?.ownerFeePercent ?? 3}%)
+                    ActDrive commission ({fareSummary?.ownerFeePercent ?? 3}%)
                   </p>
-                  <p className="text-[10px] text-stone-500">Booking facilitation & technology charge</p>
+                  <p className="text-[10px] text-stone-500">No fixed fees or other charges</p>
                 </div>
                 <span className="font-bold text-stone-900">₹{ownerFee}</span>
               </div>
@@ -132,7 +132,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, onClose }) 
               {gstEnabled && (
                 <div className="flex justify-between items-center py-1.5 border-b border-stone-100 text-indigo-950 bg-indigo-50/50 px-2 rounded-lg">
                   <div>
-                    <p className="font-bold">GST @ 18% on Platform Fee</p>
+                    <p className="font-bold">GST @ 18% on commission</p>
                     <p className="text-[10px] text-indigo-700">CGST (9%) + SGST (9%)</p>
                   </div>
                   <span className="font-bold">₹{ownerGst}</span>
@@ -146,7 +146,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, onClose }) 
                 <span className="text-sm font-extrabold text-stone-900">Total Paid Online</span>
                 <span className="block text-[10px] text-stone-400">
                   {paymentMode === 'mode_b_cash'
-                    ? `Owner Fee paid online. ₹${baseFare + nightAllowance} payable in cash directly to driver.`
+                    ? `Owner commission paid online. ₹${baseFare + nightAllowance} payable in cash directly to driver.`
                     : 'All charges inclusive.'}
                 </span>
               </div>

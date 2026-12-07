@@ -10,6 +10,7 @@ export type FieldValue = any
 export type UserRole = 'owner' | 'driver' | 'admin'
 
 export type BookingStatus =
+  | 'awaiting_payment'
   | 'open'
   | 'booked'
   | 'driver_arrived'
@@ -87,6 +88,61 @@ export interface FareBreakdownItem {
 }
 
 export type PaymentMode = 'mode_a_full' | 'mode_b_cash'
+
+export type { CommissionOption } from '@/lib/commission'
+
+export type CommissionPaymentStatus = 'pending' | 'submitted' | 'verified' | 'rejected' | 'expired' | 'cancelled'
+
+/** A commission paid straight to ActDrive's bank account over UPI, for one booking. */
+export interface CommissionPayment {
+  id: string
+  bookingId: string
+  payerId: string
+  payerRole: 'owner' | 'driver'
+  baseFare: number
+  commissionPercent: number
+  commissionAmount: number
+  /** What the payer sends: the commission minus a few paise that identify this payment. */
+  amountDue: number
+  includesOwnerShare: boolean
+  status: CommissionPaymentStatus
+  utr?: string
+  proofPath?: string
+  submittedAt?: string
+  expiresAt?: string
+  verifiedAt?: string
+  verifiedVia?: 'bank_alert' | 'admin'
+  rejectionReason?: string
+  adminNote?: string
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface PaymentSettings {
+  upiId: string
+  payeeName: string
+  /** ActDrive's own Google Pay / UPI QR code (a URL or data URL). Empty: only the generated QR is shown. */
+  qrImageUrl: string
+  ownerCommissionPercent: number
+  driverCommissionPercent: number
+  paymentWindowMinutes: number
+}
+
+/** A credit alert from ActDrive's bank account (admins only). */
+export interface BankCreditAlert {
+  id: string
+  amount: number
+  utr?: string
+  creditedAt: string
+  sender?: string
+  source: string
+  trusted: boolean
+  rawText?: string
+  status: 'unmatched' | 'matched' | 'ambiguous' | 'ignored'
+  paymentId?: string
+  note?: string
+  createdAt: string
+}
 
 export type PaymentLifecycleStatus =
   | 'pending'
@@ -619,6 +675,8 @@ export interface Booking {
   paymentMethod?: 'cash' | 'upi'
   paymentStatus?: 'pending' | 'collected' | 'held_in_escrow' | 'paid' | 'settled' | 'refunded' | 'partially_refunded'
   paymentMode?: PaymentMode
+  /** owner_upfront: owner pays their commission before the booking is confirmed; driver_full: the driver pays both shares after the ride. */
+  commissionOption?: import('@/lib/commission').CommissionOption
   paidAmount?: number
   refundAmount?: number
   cancellationFeeCharged?: number

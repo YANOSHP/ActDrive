@@ -18,6 +18,7 @@ import {
 import { Booking, BookingPrivate, CarType, Transmission, FuelType, BoardType } from '@/types'
 import { editBookingDetails } from '@/hooks/useBookings'
 import { VEHICLE_BODY_TYPES } from '@/constants/vehicleBodyTypes'
+import { VEHICLE_CATEGORY_OPTIONS, vehicleCategoryLabel } from '@/constants/vehicleCategory'
 import toast from 'react-hot-toast'
 
 interface EditBookingModalProps {
@@ -484,30 +485,20 @@ export function EditBookingModal({
               {/* Board Type */}
               <div>
                 <span className="text-[11px] font-bold text-[#142216] block mb-1">
-                  Number Plate
+                  Vehicle Category
                 </span>
-                <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setBoardType('own')}
-                    className={`py-1.5 text-[11px] font-bold rounded-lg transition-all ${boardType === 'own'
-                      ? 'bg-white shadow text-[#142216]'
-                      : 'text-gray-500 hover:text-gray-900'
-                      }`}
-                  >
-                    White
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBoardType('t_board')}
-                    className={`py-1.5 text-[11px] font-bold rounded-lg transition-all ${boardType === 't_board'
-                      ? 'bg-yellow-400/80 shadow text-[#142216]'
-                      : 'text-gray-500 hover:text-gray-900'
-                      }`}
-                  >
-                    Yellow (T)
-                  </button>
-                </div>
+                <select
+                  aria-label="Vehicle category"
+                  value={boardType}
+                  onChange={(e) => setBoardType(e.target.value as BoardType)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-[12px] font-semibold text-[#142216] focus:outline-none focus:ring-2 focus:ring-[#daf83c]"
+                >
+                  {VEHICLE_CATEGORY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

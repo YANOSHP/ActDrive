@@ -41,6 +41,9 @@ export default function PrivacyPolicyPage() {
             <li>
               <strong className="text-[#142216]">Booking &amp; Trip Data:</strong> Pickup/drop areas, vehicle specifications, fare summaries, and ride status timestamps.
             </li>
+            <li>
+              <strong className="text-[#142216]">Commission Payments:</strong> You pay ActDrive’s commission in your own UPI app; ActDrive never sees your UPI PIN or bank login. We record the amount, the UPI reference number (UTR) and any payment screenshot you upload, and match them against the credit alerts from ActDrive’s bank account to confirm the payment.
+            </li>
           </ul>
         </div>
 

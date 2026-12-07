@@ -19,6 +19,7 @@ import { T } from '@/constants/text'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { StatusBadge } from '@/components/booking/StatusBadge'
+import { OwnerCommissionBanner } from '@/components/booking/OwnerCommissionBanner'
 import { BookingPrivate, TripType, UserDoc, PaymentMode } from '@/types'
 import { InvoiceModal } from '@/components/booking/InvoiceModal'
 import { OwnerDriverMap } from '@/components/booking/OwnerDriverMap'
@@ -68,6 +69,7 @@ import {
   KeyRound,
 } from 'lucide-react'
 import { StoredImage } from '@/components/common/StoredMedia'
+import { vehicleCategoryLabel } from '@/constants/vehicleCategory'
 
 // ─── Confirm Cancel Modal ────────────────────────────────────────────────────
 function ConfirmModal({
@@ -600,7 +602,8 @@ export default function OwnerBookingDetailPage() {
   const isNormalPriority = !isExpired && computedPriority === 'normal'
 
   const route = getTripRouteDetails(booking, privateDetails)
-  const canCancel = (booking.status === 'open' || booking.status === 'booked') && !isExpired
+  const canCancel =
+    booking.status === 'awaiting_payment' || ((booking.status === 'open' || booking.status === 'booked') && !isExpired)
   const canExtend = isRoundTrip && (booking.status === 'booked' || booking.status === 'started')
   const canEdit = (booking.status === 'open' || booking.status === 'booked' || booking.status === 'started') && !isExpired
 
@@ -627,6 +630,8 @@ export default function OwnerBookingDetailPage() {
       <Header title="Booking Details" showBack />
 
       <div className="page-content px-4 py-3 space-y-4">
+        <OwnerCommissionBanner booking={booking} />
+
         {/* Status Capsule Header with Trip Type and Extended Badge */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -663,7 +668,7 @@ export default function OwnerBookingDetailPage() {
               <span>{isRoundTrip ? (isLongTrip ? 'Long Round Trip' : 'Local Round Trip') : (isLongTrip ? 'Long One Way' : 'One Way')}</span>
             </span>
             <span className="badge text-[10px] bg-white/80 text-[#142216] border-white shadow-2xs font-bold">
-              {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+              {vehicleCategoryLabel(booking.boardType)}
             </span>
             <span className="badge text-[10px] bg-lime-100 text-[#15220f] border-lime-300 font-bold">
               {isLongTrip ? 'Long Trip' : 'Local'}
@@ -1305,7 +1310,7 @@ export default function OwnerBookingDetailPage() {
           const nightAllowance = hasNight
             ? Number(fs?.nightAllowance ?? (booking.tripType === 'long' || booking.tripType === 'round_trip' ? 500 : 200))
             : 0
-          const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.max(10, Math.round(driverBase * 0.03))
+          const ownerFee = fs?.ownerFee != null ? fs.ownerFee : Math.round(driverBase * 0.03)
           const ownerGst = fs?.gstEnabled ? (fs?.ownerGst ?? Math.round(ownerFee * 0.18)) : 0
           const totalPayable =
             fs?.ownerFee != null && fs?.totalPayable
@@ -1343,7 +1348,7 @@ export default function OwnerBookingDetailPage() {
                       </span>
                       {booking.boardType && (
                         <p className="text-[10px] text-[#526353] mt-0.5 font-bold">
-                          {booking.boardType === 't_board' ? 'T Board' : 'Own Board'}
+                          {vehicleCategoryLabel(booking.boardType)}
                         </p>
                       )}
                     </>
@@ -1375,17 +1380,17 @@ export default function OwnerBookingDetailPage() {
                   </div>
                 )}
 
-                {/* Platform Fee (3%) */}
+                {/* ActDrive commission (3%): the only charge */}
                 <div className="pt-1 border-t border-white/40 space-y-1 text-[11px]">
                   <div className="flex items-center justify-between text-[#526353]">
-                    <span>Platform Fee (3%):</span>
+                    <span>ActDrive commission ({fs?.ownerFeePercent ?? 3}%):</span>
                     <span className="font-semibold text-[#142216]">
                       ₹{ownerFee}
                     </span>
                   </div>
                   {fs?.gstEnabled && (
                     <div className="flex items-center justify-between text-indigo-900 font-semibold bg-indigo-50/50 p-1.5 rounded-lg">
-                      <span>GST (18% on Platform Fee):</span>
+                      <span>GST (18% on commission):</span>
                       <span>₹{ownerGst}</span>
                     </div>
                   )}

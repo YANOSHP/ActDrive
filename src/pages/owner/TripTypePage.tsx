@@ -5,6 +5,7 @@ import { useOwnerBookings } from '@/hooks/useBookings'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { T } from '@/constants/text'
+import { VEHICLE_CATEGORY_OPTIONS, vehicleCategoryLabel } from '@/constants/vehicleCategory'
 import { TripType, BoardType } from '@/types'
 import { useRates } from '@/hooks/useRates'
 import {
@@ -263,53 +264,32 @@ export default function TripTypePage() {
               <div onClick={(e) => e.stopPropagation()}>
                 <label className="text-[11px] font-bold text-[#142216] block mb-1.5 flex items-center gap-1">
                   <Car size={13} className="text-[#84cc16]" />
-                  <span>Vehicle Board Type</span>
+                  <span>Vehicle Category</span>
                 </label>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedType('long')
-                      setLongBoard('own')
-                    }}
-                    className={`py-2 px-2.5 rounded-2xl border text-left transition-all ${longBoard === 'own'
-                      ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-1 ring-[#daf83c]'
-                      : 'bg-white/60 border-white text-[#526353]'
-                      }`}
-                  >
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="font-bold text-xs text-[#142216]">Own Board</span>
-                      <span className="w-2 h-2 rounded-full border border-slate-400 bg-white" />
-                    </div>
-                    <span className="text-[10px] text-[#526353] block">Private plate</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedType('long')
-                      setLongBoard('t_board')
-                    }}
-                    className={`py-2 px-2.5 rounded-2xl border text-left transition-all ${longBoard === 't_board'
-                      ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-1 ring-[#daf83c]'
-                      : 'bg-white/60 border-white text-[#526353]'
-                      }`}
-                  >
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="font-bold text-xs text-[#142216]">T Board</span>
-                      <span className="w-2 h-2 rounded-full border border-amber-500 bg-amber-400" />
-                    </div>
-                    <span className="text-[10px] text-[#526353] block">Yellow commercial</span>
-                  </button>
-                </div>
+                <select
+                  id="select-long-vehicle-category"
+                  aria-label="Vehicle category"
+                  value={longBoard}
+                  onChange={(e) => {
+                    setSelectedType('long')
+                    setLongBoard(e.target.value as BoardType)
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-white bg-white/90 text-sm font-semibold text-[#142216] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#daf83c] cursor-pointer"
+                >
+                  {VEHICLE_CATEGORY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Strictly single price display for Long Trip based on active board selection */}
               <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
-                    {longBoard === 'own' ? 'Own Board Rate' : 'T Board Rate'}
+                    {vehicleCategoryLabel(longBoard)} rate
                   </span>
                   <p className="text-xl font-extrabold text-[#142216] mt-0.5">
                     ₹{longRatePerDay}

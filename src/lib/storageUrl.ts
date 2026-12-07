@@ -15,7 +15,7 @@ export function parseStorageRef(value: string | null | undefined): { bucket: str
   if (!value) return null
   const match = value.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?#]+)/)
   if (match) return { bucket: match[1], path: decodeURIComponent(match[2]) }
-  if (/^(driver-docs|profile-photos|avatars)\//.test(value)) return { bucket: 'documents', path: value }
+  if (/^(driver-docs|profile-photos|avatars|payment-proofs)\//.test(value)) return { bucket: 'documents', path: value }
   return null
 }
 

@@ -13,3 +13,7 @@ verify_jwt = false
 # Twilio posts delivery status callbacks and STOP replies without a Supabase JWT
 [functions.twilio-webhook]
 verify_jwt = false
+
+# SMS/email forwarders post bank credit alerts without a Supabase JWT; the function checks BANK_WEBHOOK_SECRET
+[functions.bank-credit-webhook]
+verify_jwt = false

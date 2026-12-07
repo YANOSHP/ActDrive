@@ -42,6 +42,7 @@ const AdminOwnersPage = lazyWithRetry(() => import('@/pages/admin/AdminOwnersPag
 const AdminAnnouncementsPage = lazyWithRetry(() => import('@/pages/admin/AdminAnnouncementsPage'))
 const AdminSupportPage = lazyWithRetry(() => import('@/pages/admin/AdminSupportPage'))
 const AdminAuditAnalyticsPage = lazyWithRetry(() => import('@/pages/admin/AdminAuditAnalyticsPage'))
+const AdminPaymentsPage = lazyWithRetry(() => import('@/pages/admin/AdminPaymentsPage'))
 
 // Shared pages
 const ProfilePage = lazyWithRetry(() => import('@/pages/shared/ProfilePage'))
@@ -51,6 +52,7 @@ const PrivacyPolicyPage = lazyWithRetry(() => import('@/pages/shared/PrivacyPoli
 const TermsOfServicePage = lazyWithRetry(() => import('@/pages/shared/TermsOfServicePage'))
 const DeleteAccountInfoPage = lazyWithRetry(() => import('@/pages/shared/DeleteAccountInfoPage'))
 const SupportPage = lazyWithRetry(() => import('@/pages/shared/SupportPage'))
+const CommissionPaymentPage = lazyWithRetry(() => import('@/pages/shared/CommissionPaymentPage'))
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -190,6 +192,7 @@ function AppRoutes() {
         <Route path="/admin/owners" element={<AdminOwnersPage />} />
         <Route path="/admin/bookings" element={<AllBookingsPage />} />
         <Route path="/admin/fees" element={<FeesAndTaxesPage />} />
+        <Route path="/admin/payments" element={<AdminPaymentsPage />} />
         <Route path="/admin/cancellations" element={<EscalatedCancellationsPage />} />
         <Route path="/admin/announcements" element={<AdminAnnouncementsPage />} />
         <Route path="/admin/support" element={<AdminSupportPage />} />
@@ -237,6 +240,7 @@ function AppRoutes() {
           <Route path="/my-rides" element={<DriverMyBookingsPage />} />
           <Route path="/ride/:id" element={<DriverBookingDetailPage />} />
           <Route path="/earnings" element={<EarningsPage />} />
+          <Route path="/pay/:paymentId" element={<CommissionPaymentPage />} />
           {sharedRoutes}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -267,6 +271,7 @@ function AppRoutes() {
       <Route path="/bookings" element={<OwnerMyBookingsPage />} />
       <Route path="/my-bookings" element={<Navigate to="/bookings" replace />} />
       <Route path="/booking/:id" element={<OwnerBookingDetailPage />} />
+      <Route path="/pay/:paymentId" element={<CommissionPaymentPage />} />
       {sharedRoutes}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

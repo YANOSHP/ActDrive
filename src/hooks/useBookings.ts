@@ -708,7 +708,7 @@ export async function verifyCompleteRideOtp(
     notes?: string
     driverUpiId?: string
   }
-): Promise<{ success: boolean; message?: string; platformFee?: number }> {
+): Promise<{ success: boolean; message?: string; platformFee?: number; commissionPaymentId?: string }> {
   if (isSupabaseConfigured) {
     return await verifySupabaseCompleteRideOtp(bookingId, enteredOtp, settlement)
   }

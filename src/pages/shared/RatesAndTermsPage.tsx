@@ -72,12 +72,10 @@ export default function RatesAndTermsPage() {
                 <tr className="bg-white/80 border-b border-white/80">
                   <th className="py-2.5 px-3 font-bold text-[#142216]">Trip Type</th>
                   <th className="py-2.5 px-3 font-bold text-[#142216] text-right">
-                    Own Board
-                    <span className="block text-[9px] font-normal text-[#526353]">Private</span>
+                    {T.ownBoard}
                   </th>
                   <th className="py-2.5 px-3 font-bold text-[#142216] text-right">
-                    T Board
-                    <span className="block text-[9px] font-normal text-[#526353]">Commercial</span>
+                    {T.tBoard}
                   </th>
                 </tr>
               </thead>
@@ -128,7 +126,7 @@ export default function RatesAndTermsPage() {
               <li><strong>Local One Way:</strong> Prorated by hours (₹{rates.local.own} ÷ 12 × hours driven, approx. ₹{Math.round(rates.local.own / 12)}/hr).</li>
               <li><strong>Long Trip One Way:</strong> Prorated by hours (Default rate ÷ 12 × hours driven).</li>
               <li><strong>Long Trip Round Trip:</strong> Standard rate per day × duration in days.</li>
-              <li><strong>Platform Fees:</strong> ₹39 ActDrive fee + ₹19 Secure fee + ₹9 Convenience fee = ₹67 total.</li>
+              <li><strong>ActDrive Commission:</strong> 3% of the base fare from the owner and 3% from the driver (6% in total). If the owner chooses to pay the driver after the ride, the driver pays the full 6%. There are no fixed fees or other charges.</li>
               <li><strong>One-Way Return Travel:</strong> Driver return transport is <em>not included in the fare</em>. The owner must arrange or book the driver's return travel from the drop location at the owner's expense.</li>
             </ul>
           </div>

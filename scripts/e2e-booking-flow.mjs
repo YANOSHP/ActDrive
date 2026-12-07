@@ -87,6 +87,8 @@ function cleanupTestData() {
     delete from public.bookings_private where booking_id in ${rides};
     delete from public.wallet_transactions where driver_id in ${people};
     delete from public.platform_fee_payments where driver_id in ${people};
+    delete from public.commission_payments where payer_id in ${people} or booking_id in ${rides};
+    delete from public.bank_credits where sender = 'AD-E2EBNK';
     delete from public.bookings where id in ${rides};
     delete from public.driver_wallets where driver_id in ${people};
     delete from public.push_subscriptions where user_id in ${people};
@@ -132,7 +134,6 @@ try {
 
   const bookingsMod = await vite.ssrLoadModule('/src/hooks/useBookings.ts')
   const svc = await vite.ssrLoadModule('/src/services/supabaseService.ts')
-  const wallet = await vite.ssrLoadModule('/src/services/walletService.ts')
 
   // The app's own client switches between owner and driver; everyone else gets a separate client.
   const sessions = new Map()
@@ -349,36 +350,96 @@ try {
   check('8e. The right End OTP completes the ride', reqEnd.success && endOk.success && done?.status === 'completed',
     `${reqEnd.message || ''} ${endOk.message || ''} status=${done?.status}`)
 
-  // ── 9. Platform fee (server-side) and payment review ───────────────────────
-  const { data: fees } = await supabase.from('platform_fee_payments').select('id, amount, status').eq('booking_id', bookingId)
-  check('9. The server records the platform fee (3% of ₹1000)', fees?.length === 1 && Number(fees[0].amount) === 30 && endOk.platformFee === 30,
-    JSON.stringify(fees))
+  // ── 9. Driver commission (server-side) and verification ────────────────────
+  // This booking was made without an upfront owner payment, so the driver owes both shares.
+  const driverComms = async (bid) =>
+    (await supabase.from('commission_payments').select('*').eq('booking_id', bid).eq('payer_role', 'driver')).data || []
+  const comms = await driverComms(bookingId)
+  const comm = comms[0]
+  check('9. Completing the ride creates the driver commission (owner did not pay upfront: 6% of ₹1000)',
+    comms.length === 1 && Number(comm.commission_amount) === 60 && comm.includes_owner_share === true
+      && Number(comm.amount_due) < 60 && Number(comm.amount_due) > 59 && endOk.platformFee === Number(comm.amount_due),
+    JSON.stringify(comms))
   const endAgain = await bookingsMod.verifyCompleteRideOtp(bookingId, forEnd?.endOtp || '', { method: 'cash', amount: 1200 })
-  const { data: fees2 } = await supabase.from('platform_fee_payments').select('id').eq('booking_id', bookingId)
-  check('9b. Completing twice does not double-charge', endAgain.success && fees2?.length === 1)
+  check('9b. Completing twice does not double-charge', endAgain.success && (await driverComms(bookingId)).length === 1)
 
   const blocked = await supabase.rpc('accept_booking', { p_booking_id: p1, p_driver_id: driverId, p_driver_name: 'x', p_driver_phone: 'x' })
-  check('9c. An unpaid fee blocks accepting the next ride (on the server)', /Outstanding platform fee/.test(blocked.error?.message || ''), blocked.error?.message)
+  check('9c. An unpaid commission blocks accepting the next ride (on the server)', /ActDrive commission/.test(blocked.error?.message || ''), blocked.error?.message)
 
-  const fake = await wallet.verifyAndSettlePlatformFee({
-    driverId, paymentIds: [fees[0].id], gateway: 'upi', gatewayPaymentId: `GW_UPI_${Date.now()}`, idempotencyKey: 'e2e',
-  })
-  check('9d. A made-up payment reference is refused', !fake.success, fake.error)
+  const fake = await supabase.rpc('submit_commission_payment', { p_payment_id: comm.id, p_utr: `GW_UPI_${Date.now()}` })
+  check('9d. A made-up payment reference is refused', fake.data?.success === false, fake.data?.error || fake.error?.message)
+  const notMine = await otherDriver.client.rpc('submit_commission_payment', { p_payment_id: comm.id, p_utr: '123456789012' })
+  check('9d2. Another driver cannot report this payment', notMine.data?.success === false || Boolean(notMine.error))
   const utr = String(Date.now()).slice(-12).padStart(12, '7')
-  const paid = await wallet.verifyAndSettlePlatformFee({
-    driverId, paymentIds: [fees[0].id], gateway: 'upi', gatewayPaymentId: utr, idempotencyKey: 'e2e',
-  })
-  const { data: feeAfter } = await supabase.from('platform_fee_payments').select('status').eq('id', fees[0].id).maybeSingle()
-  check('9e. A UPI reference is submitted for admin verification', paid.success && paid.submitted && feeAfter?.status === 'submitted', paid.error)
-  const { data: clearance } = await supabase.rpc('check_driver_platform_fee_clearance', { p_driver_id: driverId })
-  check('9f. The driver can accept rides while the payment is verified', clearance?.ok === true)
+  const paid = await supabase.rpc('submit_commission_payment', { p_payment_id: comm.id, p_utr: utr })
+  const { data: commAfter } = await supabase.from('commission_payments').select('status, utr').eq('id', comm.id).maybeSingle()
+  check('9e. A UPI reference is submitted for verification', paid.data?.success && commAfter?.status === 'submitted' && commAfter?.utr === utr,
+    paid.data?.error || paid.error?.message)
+  const { data: clearance } = await supabase.rpc('driver_commission_due', { p_driver_id: driverId })
+  check('9f. The driver can accept rides while the payment is checked', clearance?.ok === true, JSON.stringify(clearance))
 
-  const ownerReview = await otherOwner.client.rpc('admin_review_platform_fee', { p_payment_ids: [fees[0].id], p_approve: true })
+  const ownerReview = await otherOwner.client.rpc('admin_review_commission_payment', { p_payment_id: comm.id, p_approve: true })
   check('9g. Only an admin can confirm a payment', Boolean(ownerReview.error))
-  const review = await admin.client.rpc('admin_review_platform_fee', { p_payment_ids: [fees[0].id], p_approve: true })
-  const { data: feeFinal } = await supabase.from('platform_fee_payments').select('status').eq('id', fees[0].id).maybeSingle()
-  const { data: paidTxn } = await supabase.from('wallet_transactions').select('type').eq('booking_id', bookingId).eq('type', 'fee_paid')
-  check('9h. Admin confirms the payment; it is recorded as paid', !review.error && feeFinal?.status === 'paid' && paidTxn?.length === 1, review.error?.message)
+  const review = await admin.client.rpc('admin_review_commission_payment', { p_payment_id: comm.id, p_approve: true })
+  const { data: commFinal } = await supabase.from('commission_payments').select('status, verified_via').eq('id', comm.id).maybeSingle()
+  check('9h. Admin confirms the payment; it is recorded as verified', review.data?.success && commFinal?.status === 'verified' && commFinal?.verified_via === 'admin',
+    review.data?.error || review.error?.message)
+
+  // ── 9i. Owner pays upfront: the booking waits until the bank alert matches ─
+  const cfgRows = devSql(`select value->>'upiId' as upi from public.config where key = 'payments'`)
+  const hadUpi = Boolean(cfgRows[0]?.upi)
+  if (!hadUpi) {
+    devSql(`update public.config set value = jsonb_set(value, '{upiId}', '"e2e-test@okhdfcbank"') where key = 'payments'; select 1 as ok;`, true)
+  }
+  try {
+    await signIn(OWNER_PHONE)
+    const p5 = await bookingsMod.createBooking({ ...bookingData, ...at('19:00'), commissionOption: 'owner_upfront' }, privateDetails)
+    createdBookings.push(p5)
+    const p5row = await svc.fetchSupabaseBookingById(p5)
+    check('9i. An upfront booking waits for payment', p5row?.status === 'awaiting_payment' && p5row?.commissionOption === 'owner_upfront',
+      `status=${p5row?.status}`)
+    const { data: ownerComm } = await supabase.from('commission_payments').select('*').eq('booking_id', p5).eq('payer_role', 'owner').maybeSingle()
+    check('9j. The owner is asked for 3% of ₹1000 with a unique paise amount',
+      ownerComm?.status === 'pending' && Number(ownerComm.commission_amount) === 30 && Number(ownerComm.amount_due) < 30 && Number(ownerComm.amount_due) > 29,
+      JSON.stringify(ownerComm))
+    await supabase.from('bookings').update({ status: 'open' }).eq('id', p5)
+    const forced = await svc.fetchSupabaseBookingById(p5)
+    check('9k. The owner cannot open an unpaid booking to drivers themselves', forced?.status === 'awaiting_payment', `status=${forced?.status}`)
+
+    await signIn(DRIVER_PHONE)
+    const openUnpaid = await svc.fetchSupabaseOpenBookings(undefined, driverId)
+    const takeUnpaid = await supabase.rpc('accept_booking', { p_booking_id: p5, p_driver_id: driverId, p_driver_name: 'x', p_driver_phone: 'x' })
+    check('9l. Drivers cannot see or accept a booking until it is paid', !openUnpaid.some((b) => b.id === p5) && Boolean(takeUnpaid.error))
+
+    // An alert from an unknown sender never verifies a payment by itself.
+    const randomUtr = () => String(Math.floor(1e11 + Math.random() * 9e11))
+    devSql(`select public.record_bank_credit(${ownerComm.amount_due}, '${randomUtr()}', now(), '+919800000000', 'e2e fake credit', 'sms', false) as r`, true)
+    await signIn(OWNER_PHONE)
+    const stillWaiting = await svc.fetchSupabaseBookingById(p5)
+    check('9m. A look-alike SMS from an unknown sender does not confirm the booking', stillWaiting?.status === 'awaiting_payment')
+
+    // The bank's real credit alert for exactly that amount confirms it.
+    const res = devSql(`select public.record_bank_credit(${ownerComm.amount_due}, '${randomUtr()}', now(), 'AD-E2EBNK', 'e2e test credit', 'sms', true) as r`, true)
+    const confirmed = await svc.fetchSupabaseBookingById(p5)
+    const { data: ownerCommAfter } = await supabase.from('commission_payments').select('status, verified_via').eq('id', ownerComm.id).maybeSingle()
+    check('9n. The bank alert verifies the payment and the booking goes to drivers',
+      confirmed?.status === 'open' && ownerCommAfter?.status === 'verified' && ownerCommAfter?.verified_via === 'bank_alert',
+      `${JSON.stringify(res)} status=${confirmed?.status}`)
+
+    // The driver of an owner-paid booking owes only their own 3%.
+    await signIn(DRIVER_PHONE)
+    const took = await bookingsMod.acceptBooking(p5, { uid: driverId, name: 'E2E Driver', phone: DRIVER_PHONE })
+    const dc = devSql(`select (c).commission_amount as amount, (c).includes_owner_share as with_owner
+                       from (select public.create_driver_commission('${p5}') as c) x`, true)
+    check('9o. When the owner paid upfront, the driver pays only 3%', took && Number(dc[0]?.amount) === 30 && dc[0]?.with_owner === false,
+      JSON.stringify(dc))
+    devSql(`update public.commission_payments set status = 'cancelled' where booking_id = '${p5}' and payer_role = 'driver';
+            update public.bookings set status = 'cancelled' where id = '${p5}'; select 1 as ok;`, true)
+  } finally {
+    if (!hadUpi) {
+      devSql(`update public.config set value = jsonb_set(value, '{upiId}', '""') where key = 'payments'; select 1 as ok;`, true)
+    }
+  }
 
   // ── Rating: computed on the server ─────────────────────────────────────────
   await signIn(OWNER_PHONE)

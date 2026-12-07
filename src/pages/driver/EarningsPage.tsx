@@ -6,7 +6,7 @@ import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { formatDate, formatTime12h } from '@/lib/timeUtils'
 import { TrendingUp, Star, Car, IndianRupee } from 'lucide-react'
-import { DriverWalletCard } from '@/components/driver/DriverWalletCard'
+import { DriverCommissionCard } from '@/components/driver/DriverCommissionCard'
 
 export default function EarningsPage() {
   const { user, driverDoc } = useAuth()
@@ -17,13 +17,13 @@ export default function EarningsPage() {
 
   return (
     <div className="page pb-24">
-      <Header title="Earnings & Payouts" showLogout />
+      <Header title="Earnings & Commission" showLogout />
 
       <div className="page-content px-4 py-3">
-        {/* Driver In-App Wallet */}
+        {/* ActDrive commissions, paid by UPI after each ride */}
         {user?.uid && (
           <div className="mb-4">
-            <DriverWalletCard driverId={user.uid} />
+            <DriverCommissionCard driverId={user.uid} />
           </div>
         )}
 
