@@ -30,16 +30,16 @@ ActDrive is one app for car owners, drivers and admins. It is shipped to Google 
 | # | Step | Cost | Time |
 |---|---|---|---|
 | 1 | Back up `D:\ActDriveKeys\` (upload key and passwords) to a password manager or secure drive. Losing it means a key reset with Google support. | free | 5 min |
-| 2 | Decide on the **"Full Payment: Pay in app"** option (see risks). Remove it, or connect a payment gateway, before submitting. | — | — |
+| 2 | ~~Decide on the "Full Payment: Pay in app" option.~~ **Done:** it was removed; commissions are paid by UPI straight to your bank account (no in-app purchase, no gateway). | — | — |
 | 3 | Get a **D-U-N-S number** for the company (needed for organisation accounts on both stores). | free | 1–3 weeks |
 | 4 | **Google Play Console**, organisation account. Includes identity and D-U-N-S verification. | **US$25 once** | 2–7 days |
 | 5 | **Apple Developer Program**, organisation. | **US$99 / year** (about ₹8,700) | 2–14 days |
 | 6 | **Firebase** project → add Android app `in.actdrive.app` → download `google-services.json` into `android/app/`. Project settings → Service accounts → generate a key, then set it as the Supabase secret `FCM_SERVICE_ACCOUNT`. | free | 20 min |
 | 7 | Apple: create an APNs key and enable Push for `in.actdrive.app`. Set the Supabase secrets `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID=in.actdrive.app` and `APNS_PRODUCTION=true`. | free | 20 min |
-| 8 | Production database (ask Claude to run these, or run them yourself):<br>• `supabase/migrations/20261205100000_account_deletion.sql`<br>• `supabase/migrations/20261205110000_native_push_tokens.sql`<br>• redeploy the `send-push` function | free | 5 min |
+| 8 | ~~Production database migrations and `send-push`.~~ **Done 2026-12-07:** all migrations are on prod (schema matches dev) and `send-push` is current. | — | — |
 | 9 | Supabase prod → Authentication → Phone → **test phone numbers**: add an owner and a driver number, each with a fixed OTP, for store reviewers. Register the driver in the app and approve them in Admin. Keep one open test booking. | free | 30 min |
-| 10 | Copy `.env.native.example` to `.env.native.local` and fill in the production values. | free | 2 min |
-| 11 | Android build: `npm run cap:sync`, then `cd android` and `gradle bundleRelease` (see "Building on this PC"). Upload `android/app/build/outputs/bundle/release/app-release.aab` to Internal testing. | free | 10 min |
+| 10 | ~~Create `.env.native.local`.~~ **Done 2026-12-07** with the production values. | — | — |
+| 11 | Android build (a signed `versionCode 2` bundle was built on 2026-12-07; rebuild after adding `google-services.json`): `npm run cap:sync`, then `cd android` and `gradle bundleRelease` (see "Building on this PC"). Upload `android/app/build/outputs/bundle/release/app-release.aab` to Internal testing. | free | 10 min |
 | 12 | iOS build: add the GitHub secrets, then run **Actions → iOS → TestFlight**. | free (GitHub's monthly Mac minutes) | 30 min |
 | 13 | Test on real phones (see test plan), then take screenshots. | — | 1–2 days |
 | 14 | Fill in the listings and submit. Play review takes 1–7 days; Apple 1–3 days. | — | — |
