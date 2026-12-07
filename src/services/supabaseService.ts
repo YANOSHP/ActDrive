@@ -90,6 +90,8 @@ export function mapDbRowToBooking(row: any): Booking {
     // Trip details
     tripType: row.trip_type,
     subTripMode: row.sub_trip_mode || 'one_way',
+    flightNumber: row.fare_summary?.flightNumber || undefined,
+    airportTransferType: row.fare_summary?.airportTransferType || undefined,
     durationDays: Number(row.duration_days ?? 1),
     durationHours: Number(row.duration_hours ?? 2),
 

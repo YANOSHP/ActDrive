@@ -67,6 +67,8 @@ import {
   Bus,
   Moon,
   Info,
+  Plane,
+  Zap,
 } from 'lucide-react'
 
 const FUEL_TYPES: { type: FuelType; label: string }[] = [
@@ -91,17 +93,28 @@ export default function CreateBookingPage() {
   const [searchParams] = useSearchParams()
   const { user, userDoc } = useAuth()
 
-  // 1. Main Trip Type from URL: 'local' vs 'long' (Strict isolation)
+  // 1. Main Trip Type from URL: 'local' vs 'long' vs 'airport'
   const rawTripType = (searchParams.get('tripType') as TripType) || 'local'
+  const isMainAirport = rawTripType === 'airport'
   const isMainLong = rawTripType === 'long' || rawTripType === 'round_trip'
-  const mainTripType: 'local' | 'long' = isMainLong ? 'long' : 'local'
+  const mainTripType: 'local' | 'long' | 'airport' = isMainAirport
+    ? 'airport'
+    : isMainLong
+      ? 'long'
+      : 'local'
 
-  // 2. Sub Selector: One Way vs Round Trip inside the chosen flow
+  // 2. Sub Selector: One Way vs Round Trip inside the chosen flow (Airport is always one_way transfer)
   const initialMode =
-    rawTripType === 'round_trip'
-      ? 'round_trip'
-      : (searchParams.get('mode') as 'one_way' | 'round_trip') || 'one_way'
+    isMainAirport
+      ? 'one_way'
+      : rawTripType === 'round_trip'
+        ? 'round_trip'
+        : (searchParams.get('mode') as 'one_way' | 'round_trip') || 'one_way'
   const [subTripMode, setSubTripMode] = useState<'one_way' | 'round_trip'>(initialMode)
+
+  // Airport-specific options
+  const [airportTransferType, setAirportTransferType] = useState<'pickup' | 'drop'>('pickup')
+  const [flightNumber, setFlightNumber] = useState('')
 
   // 3. Hours Selector (1 to 12 hrs): Used for Local (all) & Long One Way
   const [tripHours, setTripHours] = useState<number>(3)
@@ -232,13 +245,15 @@ export default function CreateBookingPage() {
   const normalizedDropCity = (dropServiceCity?.id || normalizedCity).toLowerCase().trim()
 
   const recordedTripType: TripType =
-    subTripMode === 'round_trip'
-      ? mainTripType === 'long'
-        ? 'round_trip'
-        : 'local'
-      : mainTripType === 'long'
-        ? 'long'
-        : 'one_way'
+    mainTripType === 'airport'
+      ? 'airport'
+      : subTripMode === 'round_trip'
+        ? mainTripType === 'long'
+          ? 'round_trip'
+          : 'local'
+        : mainTripType === 'long'
+          ? 'long'
+          : 'one_way'
 
   const estimatedEndIso = useMemo(() => {
     return calculateEstimatedEndDatetime({
@@ -549,7 +564,19 @@ export default function CreateBookingPage() {
             platformRevenue: ownerShare + upfrontPlan.driverPaysActDrive,
             applicationFee: ownerShare,
             commissionOption,
+            ...(mainTripType === 'airport'
+              ? {
+                  airportTransferType,
+                  flightNumber: flightNumber.trim() || undefined,
+                }
+              : {}),
           } as any,
+          ...(mainTripType === 'airport'
+            ? {
+                airportTransferType,
+                flightNumber: flightNumber.trim() || undefined,
+              }
+            : {}),
 
           mealsAcknowledged: true,
           ...(subTripMode === 'one_way' ? { returnTransportAcknowledged: true } : {}),
@@ -660,35 +687,96 @@ export default function CreateBookingPage() {
             <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="liquid-icon-bubble !w-10 !h-10 text-[#2b3e02]">
-                  {mainTripType === 'long' ? <ArrowRightLeft size={20} /> : <Compass size={20} />}
+                  {mainTripType === 'airport' ? (
+                    <Plane size={20} />
+                  ) : mainTripType === 'long' ? (
+                    <ArrowRightLeft size={20} />
+                  ) : (
+                    <Compass size={20} />
+                  )}
                 </div>
                 <div>
                   <h3 className="font-bold text-xs text-[#142216]">
-                    {mainTripType === 'long'
-                      ? 'Outstation Long Trip'
-                      : 'Local City Travel'}
+                    {mainTripType === 'airport'
+                      ? 'Airport Transfer'
+                      : mainTripType === 'long'
+                        ? 'Outstation Long Trip'
+                        : 'Local City Travel'}
                   </h3>
                   <p className="text-[10px] text-[#526353]">
-                    {mainTripType === 'long'
-                      ? 'Accompanied journey outside city limits'
-                      : subTripMode === 'one_way'
-                        ? 'Flexible hourly booking (₹1,300/12h)'
-                        : 'Full day city duty (12 hours per day)'}
+                    {mainTripType === 'airport'
+                      ? 'Point-to-point airport pickup or drop with flight tracking'
+                      : mainTripType === 'long'
+                        ? 'Accompanied journey outside city limits'
+                        : subTripMode === 'one_way'
+                          ? 'Flexible hourly booking (₹1,300/12h)'
+                          : 'Full day city duty (12 hours per day)'}
                   </p>
                 </div>
               </div>
               <span className="badge badge-completed text-[10px] font-bold">
-                {mainTripType === 'long'
-                  ? 'Outstation'
-                  : subTripMode === 'one_way'
-                    ? '₹1,300 / 12h'
-                    : 'Daily Duty'}
+                {mainTripType === 'airport'
+                  ? 'Airport'
+                  : mainTripType === 'long'
+                    ? 'Outstation'
+                    : subTripMode === 'one_way'
+                      ? '₹1,300 / 12h'
+                      : 'Daily Duty'}
               </span>
             </div>
 
-            {/* ══════════════════════════════════════════════════════════════
+            {mainTripType === 'airport' ? (
+              <div className="space-y-3 pt-1">
+                <div>
+                  <label className="text-[11px] font-bold text-[#142216] block mb-1.5">
+                    Transfer Type *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      id="btn-airport-pickup"
+                      onClick={() => setAirportTransferType('pickup')}
+                      className={`py-2.5 px-3 rounded-2xl border text-left transition-all cursor-pointer ${airportTransferType === 'pickup'
+                        ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-2 ring-[#daf83c]'
+                        : 'bg-white/60 border-white text-[#526353]'
+                        }`}
+                    >
+                      <span className="font-bold text-xs text-[#142216] block">Airport Pickup</span>
+                      <span className="text-[10px] text-[#526353] block">From Airport to City</span>
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-airport-drop"
+                      onClick={() => setAirportTransferType('drop')}
+                      className={`py-2.5 px-3 rounded-2xl border text-left transition-all cursor-pointer ${airportTransferType === 'drop'
+                        ? 'bg-gradient-to-br from-white to-[#f0faf3] border-white shadow-xs ring-2 ring-[#daf83c]'
+                        : 'bg-white/60 border-white text-[#526353]'
+                        }`}
+                    >
+                      <span className="font-bold text-xs text-[#142216] block">Airport Drop</span>
+                      <span className="text-[10px] text-[#526353] block">From City to Airport</span>
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-[#142216] block mb-1">
+                    Flight Number (Optional)
+                  </label>
+                  <input
+                    id="input-flight-number"
+                    type="text"
+                    value={flightNumber}
+                    onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
+                    placeholder="e.g. 6E-214 or AI-505"
+                    maxLength={16}
+                    className="w-full px-3 py-2 rounded-xl border border-white bg-white/90 text-xs font-semibold text-[#142216] focus:outline-none focus:ring-2 focus:ring-[#daf83c]"
+                  />
+                </div>
+              </div>
+            ) : (
+            /* ══════════════════════════════════════════════════════════════
                 SUB-SELECTOR: ONE WAY vs ROUND TRIP (INSIDE FLOW)
-               ══════════════════════════════════════════════════════════════ */}
+               ══════════════════════════════════════════════════════════════ */
             <div>
               <label className="text-[11px] font-bold text-[#142216] block mb-1.5">
                 Trip Direction *
@@ -747,6 +835,7 @@ export default function CreateBookingPage() {
                 </button>
               </div>
             </div>
+            )}
           </div>
 
           {/* ══════════════════════════════════════════════════════════════
@@ -767,7 +856,11 @@ export default function CreateBookingPage() {
                 </span>
               </div>
 
-              {mainTripType === 'local' ? (
+              {mainTripType === 'airport' ? (
+                <p className="text-[11px] text-[#526353]">
+                  Airport transfer rate is <strong>₹{activeDailyRate}/12h (₹{Math.round(activeDailyRate / 12)}/hr)</strong> for {tripHours} hrs = <strong>₹{driverBase}</strong>
+                </p>
+              ) : mainTripType === 'local' ? (
                 <p className="text-[11px] text-[#526353]">
                   Local rate is <strong>₹{activeDailyRate}/12h (₹{Math.round(activeDailyRate / 12)}/hr)</strong> for {tripHours} hrs = <strong>₹{driverBase}</strong>
                 </p>
@@ -794,8 +887,8 @@ export default function CreateBookingPage() {
                 ))}
               </div>
             </div>
-          ) : mainTripType === 'long' ? (
-            /* DAYS SELECTOR (Long Round Trip only) */
+          ) : (
+            /* DAYS SELECTOR (Round Trip for both Local & Long) */
             <div className="glass !p-4 space-y-2.5 animate-in fade-in">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
@@ -809,7 +902,7 @@ export default function CreateBookingPage() {
 
               <div className="flex items-center gap-1.5 flex-wrap">
                 {DAYS_PRESETS.map((d) => {
-                  const isOneDayDisabled = d === 1 && isOvernightRoundTrip
+                  const isOneDayDisabled = d === 1 && mainTripType === 'long' && isOvernightRoundTrip
                   return (
                     <button
                       key={d}
@@ -831,7 +924,7 @@ export default function CreateBookingPage() {
                 })}
               </div>
 
-              {isOvernightRoundTrip && (
+              {mainTripType === 'long' && isOvernightRoundTrip && (
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-300/60 text-amber-950 text-xs flex items-center gap-2 mt-2">
                   <Info size={14} className="text-amber-700 shrink-0" />
                   <span>
@@ -840,7 +933,7 @@ export default function CreateBookingPage() {
                 </div>
               )}
             </div>
-          ) : null}
+          )}
 
           {/* ══════════════════════════════════════════════════════════════
               3. VEHICLE CATEGORY
@@ -1497,6 +1590,25 @@ export default function CreateBookingPage() {
               </>
             )}
           </div>
+
+          {/* Urgent Dispatch Toggle */}
+          <label className="flex items-start gap-3 p-3 rounded-2xl border border-amber-300/70 bg-amber-500/10 cursor-pointer">
+            <input
+              id="chk-urgent-booking"
+              type="checkbox"
+              {...register('is_urgent')}
+              className="mt-0.5 rounded text-[#84cc16] focus:ring-0 w-4 h-4 cursor-pointer"
+            />
+            <div className="flex-1">
+              <span className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
+                <Zap size={14} className="text-amber-600" fill="currentColor" />
+                <span>Mark as Urgent Dispatch (High Priority)</span>
+              </span>
+              <span className="text-[11px] text-[#526353] block mt-0.5">
+                Pins your request at the top of nearby drivers&apos; feeds at no extra fee.
+              </span>
+            </div>
+          </label>
 
           {/* Form Notes */}
           <div>

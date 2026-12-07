@@ -83,12 +83,15 @@ export function BookingCard({
     effectiveStatus === 'open' &&
     Boolean(booking.reopenedAt || booking.reopenedFromDriver)
 
+  const isAirportTrip = booking.tripType === 'airport'
   const isLocalTrip = booking.tripType === 'local'
   const durationH = booking.durationHours || 1
-  const ratePerDay = booking.ratePerDay || (isLocalTrip ? 1300 : 1500)
+  const ratePerDay = booking.ratePerDay || (isLocalTrip || isAirportTrip ? 1300 : 1500)
   const driverBase =
     fs?.driverBase ||
-    (isLocalTrip ? Math.round((durationH * ratePerDay) / 12) : ratePerDay * (booking.days || 1))
+    (isLocalTrip || isAirportTrip
+      ? Math.round((durationH * ratePerDay) / 12)
+      : ratePerDay * (booking.days || 1))
   const driverFeePercent = fs?.driverFeePercent || 3
   const driverFee =
     fs?.driverFee != null
@@ -277,11 +280,24 @@ export function BookingCard({
         <span
           className={`badge text-[10px] font-extrabold ${isNightTrip
             ? 'night-chip-highlight'
-            : 'bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold'
+            : isAirportTrip
+              ? 'bg-sky-100 text-sky-900 border border-sky-300/80 font-bold'
+              : 'bg-lime-100 text-[#15220f] border border-lime-300/80 font-bold'
             }`}
         >
-          {isLong ? 'Long' : 'Local'}
+          {isAirportTrip
+            ? booking.airportTransferType === 'drop'
+              ? '✈ Airport Drop'
+              : '✈ Airport Pickup'
+            : isLong
+              ? 'Long'
+              : 'Local'}
         </span>
+        {booking.flightNumber && (
+          <span className="badge text-[10px] font-bold bg-sky-50 text-sky-900 border border-sky-200">
+            Flight {booking.flightNumber}
+          </span>
+        )}
         {booking.city && (
           <span
             className={`badge text-[10px] font-extrabold ${isNightTrip

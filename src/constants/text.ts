@@ -207,6 +207,8 @@ export const T = {
   tripTypeLocalDesc: 'City or area travel (12 hours duty per day)',
   tripTypeLong: 'Long Trip',
   tripTypeLongDesc: 'Outstation or multi-day journey with dedicated driver',
+  tripTypeAirport: 'Airport Transfer',
+  tripTypeAirportDesc: 'Dedicated airport pickup or drop with flight-delay buffer',
   selectTripTypeTitle: 'Select Trip Type & Vehicle Category',
 
   // Rate card & Duty rules

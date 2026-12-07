@@ -24,7 +24,7 @@ export type BookingStatus =
 
 export type BookingPriority = 'normal' | 'high' | 'urgent'
 
-export type TripType = 'local' | 'long' | 'one_way' | 'round_trip'
+export type TripType = 'local' | 'long' | 'one_way' | 'round_trip' | 'airport'
 
 export type BoardType = 'own' | 't_board'
 
@@ -632,6 +632,8 @@ export interface Booking {
   // Rate structure & vehicle category
   subTripMode?: 'one_way' | 'round_trip'
   boardType?: BoardType // 'own' | 't_board'
+  flightNumber?: string
+  airportTransferType?: 'pickup' | 'drop'
   days?: number // Total days booked
   ratePerDay?: number // Snapshot of rate per day
   totalPay?: number // Total pay calculated: ratePerDay * days
