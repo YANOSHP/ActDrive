@@ -48,8 +48,9 @@ describe('commission rules', () => {
     assert.equal(later.driverKeeps, 1655)
   })
 
-  test('commission rounds to whole rupees and the owner pays at least ₹1', () => {
-    assert.equal(commissionAmount(1517, 3), 45) // 45.51 rounds down: never more than 3%
+  test('commission rounds up to whole rupees and the owner pays at least ₹1', () => {
+    assert.equal(commissionAmount(1517, 3), 46) // 45.51 rounds up to nearest whole rupee
+    assert.equal(commissionAmount(1510, 3), 46) // 45.30 rounds up to 46
     assert.equal(commissionAmount(10, 3, 1), 1)
     assert.equal(commissionAmount(0, 3), 0)
   })

@@ -10,7 +10,6 @@ import { submitCommissionPayment, switchToDriverPays } from '@/services/commissi
 import {
   buildUpiPayUrl,
   commissionPaymentNote,
-  formatUpiAmount,
   isValidUtr,
   isValidUpiId,
   normalizeUtr,
@@ -72,18 +71,33 @@ export default function CommissionPaymentPage() {
 
   const countdown = useCountdown(payment?.payerRole === 'owner' && payment.status === 'pending' ? payment.expiresAt : undefined)
   const upiReady = isValidUpiId(settings.upiId)
+  const payeeDisplayName =
+    !settings.payeeName || settings.payeeName.trim().toLowerCase() === 'actdrive'
+      ? 'Yanosh'
+      : settings.payeeName.trim()
+
+  const roundedAmount = payment
+    ? Math.max(
+        1,
+        Math.ceil(
+          payment.baseFare > 0 && payment.commissionPercent > 0
+            ? (payment.baseFare * payment.commissionPercent) / 100
+            : payment.amountDue
+        )
+      )
+    : 0
 
   const upi = useMemo(
     () =>
       payment
         ? {
             upiId: settings.upiId,
-            payeeName: settings.payeeName,
-            amount: payment.amountDue,
+            payeeName: payeeDisplayName,
+            amount: roundedAmount,
             note: commissionPaymentNote(payment.bookingId, payment.payerRole),
           }
         : null,
-    [payment, settings.upiId, settings.payeeName]
+    [payment, settings.upiId, payeeDisplayName, roundedAmount]
   )
 
   const hasOwnQr = Boolean(settings.qrImageUrl)
@@ -120,8 +134,7 @@ export default function CommissionPaymentPage() {
 
   const canPay = ['pending', 'rejected', 'expired'].includes(payment.status)
   const canReport = ['pending', 'submitted', 'rejected', 'expired'].includes(payment.status)
-  const amountText = formatUpiAmount(payment.amountDue)
-  const paiseOff = Math.round((payment.commissionAmount - payment.amountDue) * 100)
+  const amountText = String(roundedAmount)
 
   const openUpiApp = (target: UpiTarget) => {
     if (!upi) return
@@ -164,7 +177,7 @@ export default function CommissionPaymentPage() {
   }
 
   const handleSwitch = async () => {
-    if (!window.confirm('Skip paying now? Your booking goes to drivers right away. You pay the driver the full fare plus your commission after the ride, and the driver pays ActDrive.')) return
+    if (!window.confirm('Skip paying now? Your booking goes to drivers right away. You pay the driver the full fare plus your commission after the ride, and the driver pays Yanosh.')) return
     setSwitching(true)
     try {
       await switchToDriverPays(payment.bookingId)
@@ -188,7 +201,7 @@ export default function CommissionPaymentPage() {
             <CheckCircle2 size={40} className="mx-auto text-lime-600" />
             <p className="font-extrabold text-[#142216]">Payment received</p>
             <p className="text-xs text-[#526353]">
-              ₹{amountText} was received in ActDrive's bank account
+              ₹{amountText} was received in Yanosh's bank account
               {payment.payerRole === 'owner' ? '. Your booking is confirmed and drivers are being alerted.' : '. Thank you!'}
             </p>
             {payment.adminNote && <p className="text-xs text-amber-700">{payment.adminNote}</p>}
@@ -204,7 +217,7 @@ export default function CommissionPaymentPage() {
             <div>
               <p className="font-extrabold text-sm text-[#142216]">Checking your payment</p>
               <p className="text-xs text-[#526353] mt-0.5">
-                We confirm it as soon as it shows up in ActDrive's bank account, usually within a few minutes. You'll get a notification.
+                We confirm it as soon as it shows up in Yanosh's bank account, usually within a few minutes. You'll get a notification.
                 {payment.payerRole === 'owner' && ' Your booking goes to drivers once it is confirmed.'}
               </p>
               {payment.utr && <p className="text-[11px] text-[#526353] mt-1">UPI reference {payment.utr}</p>}
@@ -250,7 +263,7 @@ export default function CommissionPaymentPage() {
             </p>
             <p className="text-4xl font-black text-[#142216]">₹{amountText}</p>
             <p className="text-[11px] text-[#526353]">
-              Pay exactly this amount. It's your ₹{payment.commissionAmount} commission{paiseOff > 0 ? ` minus ${paiseOff} paise` : ''}: that small difference tells us the payment is yours, so we can confirm it automatically. No other fees.
+              Pay ₹{amountText} ({payment.commissionPercent}% commission rounded up to the nearest rupee). No other fees.
             </p>
             {payment.includesOwnerShare && (
               <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-1.5 mt-1">
@@ -269,7 +282,7 @@ export default function CommissionPaymentPage() {
         {/* Pay */}
         {canPay && !upiReady && (
           <div className="glass !p-4 text-sm text-rose-700">
-            Online payment isn't set up yet. Please contact ActDrive support.
+            Online payment isn't set up yet. Please contact Yanosh support.
           </div>
         )}
 
@@ -289,7 +302,7 @@ export default function CommissionPaymentPage() {
             {hasOwnQr && (
               <div className="grid grid-cols-2 gap-1 p-1 bg-white/60 rounded-xl text-[11px] font-bold">
                 <button type="button" onClick={() => setQrMode('actdrive')} className={`py-1.5 rounded-lg ${qrMode === 'actdrive' ? 'bg-[#daf83c] text-[#2b3e02]' : 'text-[#526353]'}`}>
-                  ActDrive Google Pay QR
+                  Yanosh Google Pay QR
                 </button>
                 <button type="button" onClick={() => setQrMode('amount')} className={`py-1.5 rounded-lg ${qrMode === 'amount' ? 'bg-[#daf83c] text-[#2b3e02]' : 'text-[#526353]'}`}>
                   QR with amount filled in
@@ -299,7 +312,7 @@ export default function CommissionPaymentPage() {
 
             <div className="text-center">
               {showOwnQr ? (
-                <img src={settings.qrImageUrl} alt={`ActDrive Google Pay QR code, UPI ID ${settings.upiId}`} className="mx-auto w-56 rounded-xl border border-stone-200 bg-white" />
+                <img src={settings.qrImageUrl} alt={`Yanosh Google Pay QR code, UPI ID ${settings.upiId}`} className="mx-auto w-56 rounded-xl border border-stone-200 bg-white" />
               ) : qrDataUrl ? (
                 <img src={qrDataUrl} alt={`UPI QR code to pay ₹${amountText}`} className="mx-auto w-52 h-52 rounded-xl border border-stone-200 bg-white" />
               ) : (
@@ -321,7 +334,7 @@ export default function CommissionPaymentPage() {
                 <li>Open Google Pay (or any UPI app) on your phone and scan this QR.</li>
               )}
               <li>Check the name and UPI ID: <strong>{settings.upiId}</strong>.</li>
-              <li>{showOwnQr ? <>Type the amount <strong>₹{amountText}</strong> exactly, paise included.</> : <>Check the amount is <strong>₹{amountText}</strong>.</>}</li>
+              <li>{showOwnQr ? <>Type the amount <strong>₹{amountText}</strong> when you pay.</> : <>Check the amount is <strong>₹{amountText}</strong>.</>}</li>
               <li>Pay with your UPI PIN, then come back here. We confirm it once the money reaches our bank, usually within a few minutes.</li>
               <li>To speed it up, enter the 12-digit UPI reference number (UTR) below.</li>
             </ol>
@@ -335,7 +348,7 @@ export default function CommissionPaymentPage() {
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#526353]">Name</span>
-                <span className="font-bold text-[#142216] truncate">{settings.payeeName}</span>
+                <span className="font-bold text-[#142216] truncate">{payeeDisplayName}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#526353]">Amount</span>

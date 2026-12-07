@@ -13,9 +13,9 @@ export const DEFAULT_COMMISSION_RATES: CommissionRates = {
   driverCommissionPercent: 3,
 }
 
-/** Commission in whole rupees, as the server computes it (the owner's is at least ₹1). */
+/** Commission rounded up to the nearest whole rupee (the owner's is at least ₹1). */
 export function commissionAmount(baseFare: number, percent: number, minimum = 0): number {
-  const value = Math.floor((Math.max(0, baseFare || 0) * Math.max(0, percent || 0)) / 100)
+  const value = Math.ceil((Math.max(0, baseFare || 0) * Math.max(0, percent || 0)) / 100)
   return Math.max(minimum, value)
 }
 
