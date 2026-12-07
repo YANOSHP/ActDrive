@@ -91,6 +91,8 @@ describe('bank credit alerts', () => {
     ['HDFC', 'Money Received - INR 45.17 in your HDFC Bank A/c xx1234 on 07-12-26 from VPA ravi@okicici (UPI 434512345678)', 45.17, '434512345678'],
     ['HDFC (old)', 'Rs.45.17 credited to a/c XXXXXX1234 on 07-12-26 by a/c linked to VPA ravi@okaxis (UPI Ref No 434512345678).', 45.17, '434512345678'],
     ['SBI', 'Dear UPI user A/C X1234 credited by Rs45.17 on date 07Dec26 trf from RAVI KUMAR Refno 434512345678. If not u? call 1800111109. -SBI', 45.17, '434512345678'],
+    ['SBI (no Rs)', 'Dear UPI user A/C X2796 credited by 44.83 on date 07Dec26 trf from RAVI KUMAR Refno 633393718921 If not u? call-1800111109 for other services-18001234-SBI', 44.83, '633393718921'],
+    ['SBI (UPI user)', 'Dear SBI UPI User, ur A/cX2796 credited by Rs44.83 on 07Dec26 by  (Ref no 633393718921)', 44.83, '633393718921'],
     ['ICICI', 'ICICI Bank Account XX234 credited:Rs. 45.17 on 07-Dec-26. Info UPI-434512345678-RAVI. Available Balance is Rs. 1,234.00.', 45.17, '434512345678'],
     ['Axis', 'INR 1,045.17 credited to A/c no. XX1234 on 07-12-26 at 10:11:12 IST. Info- UPI/P2A/434512345678/RAVI KUMAR/HDFC BANK', 1045.17, '434512345678'],
     ['Kotak', 'Received Rs.45.17 in your Kotak Bank A/c X1234 from ravi@okhdfc on 07-12-26.UPI Ref:434512345678.', 45.17, '434512345678'],
@@ -115,6 +117,8 @@ describe('bank credit alerts', () => {
     assert.equal(parseBankCredit('123456 is your OTP for a payment of Rs 45.17. Do not share.'), null)
     assert.equal(parseBankCredit('ravi@okicici has requested money of Rs 45.17 from you. Collect request will be credited on approval'), null)
     assert.equal(parseBankCredit('Hello, how are you?'), null)
+    // A real SBI debit alert
+    assert.equal(parseBankCredit('Dear UPI user A/C X2796 debited by 10.00 on date 29Nov26 trf to Saranya Manikand Refno 633393718921 If not u? call-1800111109 for other services-18001234-SBI'), null)
   })
 
   test('only registered bank senders are trusted', () => {
@@ -126,5 +130,8 @@ describe('bank credit alerts', () => {
     assert.ok(!isTrustedSender('AD-HDFCBX', trusted))
     assert.ok(!isTrustedSender('alerts@hdfcbank.net.evil.com', trusted))
     assert.ok(!isTrustedSender('', trusted))
+    assert.ok(isTrustedSender('JD-CBSSBI', ['CBSSBI', 'SBIUPI']))
+    assert.ok(isTrustedSender('AD-SBIUPI-S', ['CBSSBI', 'SBIUPI']))
+    assert.ok(!isTrustedSender('JD-CBSSBX', ['CBSSBI', 'SBIUPI']))
   })
 })

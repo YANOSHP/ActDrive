@@ -3,7 +3,8 @@
 //
 // Indian bank alerts differ in wording but share the parts we need:
 //   HDFC   "Money Received - INR 45.17 in your HDFC Bank A/c xx1234 ... (UPI 434512345678)"
-//   SBI    "A/C X1234 credited by Rs45.17 on date 07Dec26 trf from NAME Refno 434512345678"
+//   SBI    "Dear UPI user A/C X1234 credited by 45.17 on date 07Dec26 trf from NAME Refno 434512345678 -SBI"
+//          "Dear SBI UPI User, ur A/cX1234 credited by Rs45.17 on 07Dec26 by (Ref no 434512345678)"
 //   ICICI  "Account XX234 credited:Rs. 45.17 on 07-Dec-26. Info UPI-434512345678-NAME. Available Balance is Rs. 1,234.00"
 //   Axis   "INR 45.17 credited to A/c no. XX1234 ... Info- UPI/P2A/434512345678/NAME"
 //   Kotak  "Received Rs.45.17 in your Kotak Bank A/c X1234 from abc@okhdfc on 07-12-26.UPI Ref:434512345678"
@@ -18,6 +19,8 @@ const CREDIT_WORDS = /\b(credited|received|deposited|credit of|cr\.?\s+(?:rs|inr
 const DEBIT_WORDS = /\b(debited|debit of|withdrawn|spent|paid to|sent to|dr\.?\s+(?:rs|inr))\b/i
 const NOT_A_PAYMENT = /\b(otp|one time password|request(?:ed)? money|collect request|will be (?:credited|debited)|due on|failed|reversed)\b/i
 const AMOUNT = /(?:rs\.?|inr|₹)\s*:?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/gi
+// SBI leaves out the currency: "A/C X1234 credited by 45.17 on date 07Dec26".
+const BARE_CREDIT_AMOUNT = /\bcredited\s+(?:by|with|for)\s*:?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?![0-9])/i
 const BALANCE_BEFORE = /(bal(?:ance)?|avl\.?|available|limit)\W*(?:is\W*)?$/i
 const UTR_AFTER_WORD = /(?:utr|rrn|ref(?:erence)?(?:\s*no)?|refno|upi(?:\s*ref)?)\s*(?:no\.?|number|id)?\s*[:.\-/]?\s*(?:[a-z0-9]{1,4}\/)*([0-9]{12})(?![0-9])/i
 const ANY_12_DIGITS = /(?<![0-9])([0-9]{12})(?![0-9])/g
@@ -39,6 +42,11 @@ export function parseBankCredit(text: string): BankCredit | null {
       amount = Math.round(value * 100) / 100
       break
     }
+  }
+  if (amount === null) {
+    const bare = body.match(BARE_CREDIT_AMOUNT)
+    const value = bare ? Number(bare[1].replace(/,/g, '')) : NaN
+    if (Number.isFinite(value) && value > 0) amount = Math.round(value * 100) / 100
   }
   if (amount === null) return null
 
