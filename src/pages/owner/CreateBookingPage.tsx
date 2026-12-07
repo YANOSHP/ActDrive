@@ -67,7 +67,6 @@ import {
   Bus,
   Moon,
   Info,
-  Zap,
 } from 'lucide-react'
 
 const FUEL_TYPES: { type: FuelType; label: string }[] = [
@@ -116,7 +115,7 @@ export default function CreateBookingPage() {
   const [boardType, setBoardType] = useState<BoardType>(initialBoard)
 
   // React Hook Form + Zod for Urgent Booking toggle
-  const { register, watch } = useForm<z.input<typeof urgentBookingSchema>, any, UrgentBookingInput>({
+  const { watch } = useForm<z.input<typeof urgentBookingSchema>, any, UrgentBookingInput>({
     resolver: zodResolver(urgentBookingSchema),
     defaultValues: {
       is_urgent: false,
@@ -1498,25 +1497,6 @@ export default function CreateBookingPage() {
               </>
             )}
           </div>
-
-          {/* Urgent Dispatch Toggle */}
-          <label className="flex items-start gap-3 p-3 rounded-2xl border border-amber-300/70 bg-amber-500/10 cursor-pointer">
-            <input
-              id="chk-urgent-booking"
-              type="checkbox"
-              {...register('is_urgent')}
-              className="mt-0.5 rounded text-[#84cc16] focus:ring-0 w-4 h-4 cursor-pointer"
-            />
-            <div className="flex-1">
-              <span className="text-xs font-bold text-[#142216] flex items-center gap-1.5">
-                <Zap size={14} className="text-amber-600" fill="currentColor" />
-                <span>Mark as Urgent Dispatch (High Priority)</span>
-              </span>
-              <span className="text-[11px] text-[#526353] block mt-0.5">
-                Pins your request at the top of nearby drivers&apos; feeds at no extra fee.
-              </span>
-            </div>
-          </label>
 
           {/* Form Notes */}
           <div>
