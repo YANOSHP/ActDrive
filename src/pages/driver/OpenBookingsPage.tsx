@@ -108,17 +108,10 @@ export default function OpenBookingsPage() {
 
   const [accepting, setAccepting] = useState<string | null>(null)
 
-  // Location: checked when the driver opens the app; required to accept rides.
+  // Location is requested when the app opens, but it is not required: no pop-up, no block.
   const driverLoc = useDriverLocationAccess()
   const [showLocationGate, setShowLocationGate] = useState(false)
-  const locationPromptedRef = useRef(false)
   useEffect(() => {
-    const blocked = ['needs_permission', 'denied', 'off', 'unsupported'].includes(driverLoc.status)
-    if (blocked && !locationPromptedRef.current) {
-      // Prompt once per app session; the banner stays visible afterwards.
-      locationPromptedRef.current = true
-      setShowLocationGate(true)
-    }
     if (driverLoc.status === 'ready') setShowLocationGate(false)
   }, [driverLoc.status])
   const [previewBooking, setPreviewBooking] = useState<Booking | null>(null)
@@ -497,17 +490,8 @@ export default function OpenBookingsPage() {
   const handleAccept = async (bookingId: string) => {
     if (!userDoc || !user) return
 
-    // 0. Location must be on: drivers are tracked from acceptance to drop-off.
-    if (!driverLoc.canAccept) {
-      setAccepting(bookingId)
-      const ok = await driverLoc.ensureLocation(12000)
-      setAccepting(null)
-      if (!ok) {
-        setShowLocationGate(true)
-        toast.error('Turn on location to accept rides.')
-        return
-      }
-    }
+    // 0. Location is optional: ask again in the background, but never block accepting.
+    if (!driverLoc.canAccept) void driverLoc.ensureLocation(12000)
 
     // 1. Block ride acceptance while an ActDrive commission is unpaid (the server checks too)
     const due = await getDriverCommissionDue(user.uid).catch(() => ({ ok: true, outstanding: 0 }))

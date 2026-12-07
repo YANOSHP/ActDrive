@@ -67,7 +67,8 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
   const supported = geo.supported()
   const [permission, setPermission] = useState<LocationPermission>('unknown')
   const [permissionKnown, setPermissionKnown] = useState(false)
-  const [userAsked, setUserAsked] = useState(false)
+  // Ask for location as soon as the app opens: the watch below triggers the permission prompt.
+  const [userAsked, setUserAsked] = useState(true)
   const [fix, setFix] = useState<Fix | null>(null)
   const [posError, setPosError] = useState<{ code: number; at: number } | null>(null)
   const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden)

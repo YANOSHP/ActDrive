@@ -6,6 +6,7 @@ import { InstallPrompt } from '@/components/layout/InstallPrompt'
 import { SplashScreen } from '@/components/common/SplashScreen'
 import { isOwnerProfileComplete } from '@/lib/authFlow'
 import { DriverLocationProvider } from '@/hooks/useDriverLocationAccess'
+import { geo } from '@/lib/geo'
 import { setupForegroundNotifications, syncPushSubscription } from '@/lib/fcm'
 import { isChunkLoadError, lazyWithRetry, reloadAppForUpdate } from '@/lib/lazyWithRetry'
 import DriverOnboardingPage from '@/pages/driver/DriverOnboardingPage'
@@ -296,6 +297,17 @@ export default function App() {
       unsub.then((fn) => fn && fn())
     }
   }, [])
+
+  // Ask for location access when the app opens (drivers are asked by DriverLocationProvider).
+  // Optional: nothing is blocked if the user says no.
+  useEffect(() => {
+    if (!user?.uid || !userDoc || userDoc.role === 'driver' || !geo.supported()) return
+    try {
+      geo.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 })
+    } catch {
+      // ignore
+    }
+  }, [user?.uid, userDoc?.role])
 
   // Keep this device's push subscription saved for the signed-in user (no prompt).
   useEffect(() => {

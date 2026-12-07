@@ -2,7 +2,7 @@ import { useDriverLocationAccess } from '@/hooks/useDriverLocationAccess'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { gpsTrackingService } from '@/services/gpsTrackingService'
 import { SlideToConfirm } from '@/components/driver/SlideToConfirm'
-import { DriverLocationGate } from '@/components/driver/DriverLocationGate'
+import { DriverLocationBanner, DriverLocationGate } from '@/components/driver/DriverLocationGate'
 import { DriverTripMap } from '@/components/driver/DriverTripMap'
 import { haversineDistanceM, getProximityMessage } from '@/lib/haversine'
 import { formatPhoneDisplay, toTelHref } from '@/lib/phone'
@@ -716,11 +716,7 @@ export default function DriverBookingDetailPage() {
     }
   }, [gpsState.lat, gpsState.lng, gpsState.accuracy, gpsState.heading, gpsState.speed, gpsState.timestamp])
 
-  useEffect(() => {
-    if (rideLocationProblem) {
-      gpsTrackingService.playLocationRequiredAlert()
-    }
-  }, [rideLocationProblem, gpsState.status])
+  const [showRideLocationHelp, setShowRideLocationHelp] = useState(false)
 
   const distanceToPickup =
     gpsState.lat != null && gpsState.lng != null && booking?.pickup?.lat != null && booking?.pickup?.lng != null
@@ -2007,8 +2003,13 @@ export default function DriverBookingDetailPage() {
         />
       )}
 
-      {/* Location Required Alert Modal when GPS unavailable during active ride */}
-      <DriverLocationGate open={rideLocationProblem} context="ride" />
+      {/* Location is optional: a small banner during the ride, with help on tap */}
+      {rideLocationProblem && (
+        <div className="fixed left-3 right-3 bottom-24 z-[900]">
+          <DriverLocationBanner onOpenHelp={() => setShowRideLocationHelp(true)} />
+        </div>
+      )}
+      <DriverLocationGate open={showRideLocationHelp} context="ride" onClose={() => setShowRideLocationHelp(false)} />
 
       {/* Start Ride Guidance Modal with Owner Pickup Details & Live Maps Navigation */}
       {showStartModal && (

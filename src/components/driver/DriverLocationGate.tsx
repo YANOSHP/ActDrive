@@ -118,7 +118,7 @@ export function DriverLocationBanner({ onOpenHelp }: { onOpenHelp: () => void })
       <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#daf83c]/25 border border-[#84cc16]/30">
         <CheckCircle2 size={14} className="text-[#4d7c0f] shrink-0" />
         <p className="text-[11px] text-[#142216] font-semibold">
-          Location on{loc.accuracy != null ? ` · ±${Math.round(loc.accuracy)} m` : ''} — you can accept rides
+          Location on{loc.accuracy != null ? ` · ±${Math.round(loc.accuracy)} m` : ''}
         </p>
       </div>
     )
