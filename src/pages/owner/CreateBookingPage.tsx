@@ -1525,7 +1525,11 @@ export default function CreateBookingPage() {
                 <div className="w-5 h-5 border-2 border-[#15220f]/30 border-t-[#15220f] rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Confirm & {T.bookNow} (₹{totalPayable})</span>
+                  <span>
+                    {commissionOption === 'owner_upfront'
+                      ? `Pay ₹${activePlan.ownerPaysActDriveNow} & ${T.bookNow}`
+                      : `Confirm & ${T.bookNow} (₹0 now)`}
+                  </span>
                   <ArrowRight size={18} />
                 </>
               )}
