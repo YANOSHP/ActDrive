@@ -283,15 +283,14 @@ export function computeFare(
   const startDate = parseToKolkataDate(input.startDatetime)
   const isNight = isNightPickupTime(startDate, cfg.nightStart, cfg.nightEnd, cfg.timezone)
 
-  const isAirportTrip = input.tripType === 'airport'
   const isLongTrip =
     input.tripType === 'long' ||
     (input.tripType as string) === 'outstation' ||
     (input.tripType === 'round_trip' && (input as any).mainTripType !== 'local')
 
-  const isOneWay = input.subTripMode === 'one_way' || input.tripType === 'one_way' || isAirportTrip
+  const isOneWay = input.subTripMode === 'one_way' || input.tripType === 'one_way'
   const isLongOneWay = isLongTrip && input.subTripMode === 'one_way'
-  const isLocalOneWay = isOneWay && !isLongTrip && !isAirportTrip
+  const isLocalOneWay = isOneWay && !isLongTrip
 
   // Determine Daily Rate and Hourly Rate based on trip type & vehicle category
   let dayRate: number
@@ -340,14 +339,7 @@ export function computeFare(
   let billedDays = 1
   let formula = ''
 
-  if (isAirportTrip) {
-    // Airport Transfer: prorated local hourly rate (default 3h package, 1-12h selectable)
-    effectiveHours = Math.max(1, Number(input.durationHours || 3))
-    billedDays = 1
-    const farePaise = Math.round((effectiveHours * dayRate * 100) / 12)
-    driverBase = Math.round(farePaise / 100)
-    formula = `Airport Transfer: ${effectiveHours}h @ ₹${ratePerHour.toFixed(2)}/h = ₹${driverBase}`
-  } else if (isLongOneWay) {
+  if (isLongOneWay) {
     // Long trip One-Way: (1500 / 12) = ₹125/hr for Private Car, ₹100/hr for Commercial Car
     effectiveHours = Math.max(1, Number(input.durationHours || 1))
     billedDays = 1

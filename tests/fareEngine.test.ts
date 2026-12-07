@@ -401,34 +401,4 @@ describe('ActDrive Final Fare Engine Tests', () => {
     assert.strictEqual(own6hNight.driverPay, 1228)
     assert.strictEqual(own6hNight.totalPayable, 1273)
   })
-
-  // Scenario 15: Airport Transfer (local hourly rate, default 3h, night ₹200)
-  it('15. Airport Transfer computes local hourly fare and ₹200 night allowance', () => {
-    const dayAirport = computeFare({
-      tripType: 'airport',
-      subTripMode: 'one_way',
-      boardType: 'own',
-      startDatetime: '2026-10-29T10:00:00+05:30',
-      durationHours: 3,
-    })
-    assert.strictEqual(dayAirport.driverBase, 325)
-    assert.strictEqual(dayAirport.nightAllowance, 0)
-    assert.strictEqual(dayAirport.fareSummary.ownerFee, 10)
-    assert.strictEqual(dayAirport.fareSummary.driverFee, 10)
-    assert.strictEqual(dayAirport.driverPay, 315)
-    assert.strictEqual(dayAirport.totalPayable, 335)
-
-    const nightAirport = computeFare({
-      tripType: 'airport',
-      subTripMode: 'one_way',
-      boardType: 't_board',
-      startDatetime: '2026-10-29T23:00:00+05:30',
-      durationHours: 3,
-    })
-    assert.strictEqual(nightAirport.isNightPickup, true)
-    assert.strictEqual(nightAirport.nightAllowance, 200)
-    assert.strictEqual(nightAirport.driverBase, 250)
-    assert.strictEqual(nightAirport.driverPay, 442)
-    assert.strictEqual(nightAirport.totalPayable, 458)
-  })
 })

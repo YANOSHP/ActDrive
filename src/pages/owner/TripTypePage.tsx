@@ -19,7 +19,6 @@ import {
   FileText,
   Utensils,
   CheckCircle2,
-  Plane,
 } from 'lucide-react'
 
 const DURATION_PRESETS = [
@@ -43,16 +42,14 @@ export default function TripTypePage() {
   const [selectedType, setSelectedType] = useState<TripType>('local')
   const [localBoard, setLocalBoard] = useState<BoardType>('own')
   const [longBoard, setLongBoard] = useState<BoardType>('own')
-  const [airportBoard, setAirportBoard] = useState<BoardType>('own')
   const [durationDays, setDurationDays] = useState(2)
   const [isCustom, setIsCustom] = useState(false)
   const [customDays, setCustomDays] = useState(4)
 
   const isLongSelected = selectedType === 'long' || selectedType === 'round_trip'
-  const isAirportSelected = selectedType === 'airport'
-  const isLocalSelected = !isLongSelected && !isAirportSelected
+  const isLocalSelected = !isLongSelected
 
-  const activeBoard = isLongSelected ? longBoard : isAirportSelected ? airportBoard : localBoard
+  const activeBoard = isLongSelected ? longBoard : localBoard
   const activeDays = isLongSelected ? (isCustom ? customDays : durationDays) : 1
 
   const handleContinue = () => {
@@ -65,9 +62,6 @@ export default function TripTypePage() {
   const localRate = localBoard === 'own' ? rates.local.own : rates.local.t
   const longRatePerDay = longBoard === 'own' ? rates.long.own : rates.long.t
   const longEstimatedPay = longRatePerDay * activeDays
-  const airportDayRate = airportBoard === 'own' ? rates.local.own : rates.local.t
-  const airportHourlyRate = Math.round(airportDayRate / 12)
-  const airportThreeHourRate = Math.round((airportDayRate * 3) / 12)
 
   return (
     <div className="page">
@@ -342,100 +336,6 @@ export default function TripTypePage() {
               <div className="flex items-center gap-1.5 text-[11px] text-[#526353] pt-1">
                 <Utensils size={12} className="text-amber-600 shrink-0" />
                 <span>Driver meals and stay allowance/shelter provided by owner</span>
-              </div>
-            </div>
-          </div>
-
-          {/* ══════════════════════════════════════════
-              CARD 3: AIRPORT TRANSFER
-             ══════════════════════════════════════════ */}
-          <div
-            id="card-airport-trip"
-            onClick={() => setSelectedType('airport')}
-            className={`w-full rounded-3xl p-4.5 transition-all duration-200 cursor-pointer border relative overflow-hidden ${isAirportSelected ? 'ring-2 ring-[#daf83c]' : 'opacity-85 hover:opacity-100'
-              }`}
-            style={{
-              background: isAirportSelected
-                ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 250, 243, 0.9) 100%)'
-                : 'linear-gradient(135deg, rgba(255, 255, 255, 0.72) 0%, rgba(240, 248, 242, 0.45) 100%)',
-              borderColor: isAirportSelected ? 'rgba(255, 255, 255, 1)' : 'rgba(255, 255, 255, 0.85)',
-              boxShadow: isAirportSelected
-                ? '0 12px 30px -4px rgba(70, 95, 80, 0.16), 0 0 18px 2px rgba(185, 225, 255, 0.55), inset 0 2px 3px #fff'
-                : '0 4px 14px rgba(70, 95, 80, 0.06), inset 0 1.5px 2px #fff',
-              backdropFilter: 'blur(20px)',
-              transform: isAirportSelected ? 'scale(1.01)' : 'scale(1)',
-            }}
-          >
-            <div className="flex items-start gap-3.5">
-              <div
-                className="liquid-icon-bubble !w-12 !h-12 shrink-0 transition-transform"
-                style={{
-                  background: isAirportSelected
-                    ? 'linear-gradient(135deg, #daf83c 0%, #bde51b 100%)'
-                    : 'rgba(255, 255, 255, 0.85)',
-                  color: '#15220f',
-                }}
-              >
-                <Plane size={22} />
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-base text-[#142216]">{T.tripTypeAirport}</h3>
-                  <div
-                    className="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-                    style={{
-                      borderColor: isAirportSelected ? '#bde51b' : 'rgba(160, 180, 160, 0.6)',
-                      background: isAirportSelected ? '#daf83c' : 'transparent',
-                    }}
-                  >
-                    {isAirportSelected && <div className="w-2 h-2 bg-[#15220f] rounded-full" />}
-                  </div>
-                </div>
-
-                <p className="text-xs text-[#526353] mt-1 leading-relaxed">
-                  {T.tripTypeAirportDesc}. Optional flight number tracking for punctual terminal pickups &amp; drops.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3.5 border-t border-white/80 space-y-3">
-              <div onClick={(e) => e.stopPropagation()}>
-                <label className="text-[11px] font-bold text-[#142216] block mb-1.5 flex items-center gap-1">
-                  <Car size={13} className="text-[#84cc16]" />
-                  <span>Vehicle Category</span>
-                </label>
-
-                <select
-                  id="select-airport-vehicle-category"
-                  aria-label="Airport vehicle category"
-                  value={airportBoard}
-                  onChange={(e) => {
-                    setSelectedType('airport')
-                    setAirportBoard(e.target.value as BoardType)
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl border border-white bg-white/90 text-sm font-semibold text-[#142216] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#daf83c] cursor-pointer"
-                >
-                  {VEHICLE_CATEGORY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-white/70 border border-white flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-semibold text-[#526353] uppercase tracking-wider block">
-                    {vehicleCategoryLabel(airportBoard)} Transfer Rate
-                  </span>
-                  <p className="text-xl font-extrabold text-[#142216] mt-0.5">
-                    ₹{airportThreeHourRate}
-                    <span className="text-[11px] font-sans font-normal text-[#526353] ml-1">
-                      (3h package • ₹{airportHourlyRate}/hr)
-                    </span>
-                  </p>
-                </div>
               </div>
             </div>
           </div>
