@@ -71,10 +71,7 @@ export default function CommissionPaymentPage() {
 
   const countdown = useCountdown(payment?.payerRole === 'owner' && payment.status === 'pending' ? payment.expiresAt : undefined)
   const upiReady = isValidUpiId(settings.upiId)
-  const payeeDisplayName =
-    !settings.payeeName || settings.payeeName.trim().toLowerCase() === 'actdrive'
-      ? 'Yanosh'
-      : settings.payeeName.trim()
+  const payeeDisplayName = settings.payeeName?.trim() || 'ActDrive'
 
   const roundedAmount = payment
     ? Math.max(
@@ -177,7 +174,7 @@ export default function CommissionPaymentPage() {
   }
 
   const handleSwitch = async () => {
-    if (!window.confirm('Skip paying now? Your booking goes to drivers right away. You pay the driver the full fare plus your commission after the ride, and the driver pays Yanosh.')) return
+    if (!window.confirm('Skip paying now? Your booking goes to drivers right away. You pay the driver the full fare plus your commission after the ride, and the driver pays ActDrive.')) return
     setSwitching(true)
     try {
       await switchToDriverPays(payment.bookingId)
@@ -201,7 +198,7 @@ export default function CommissionPaymentPage() {
             <CheckCircle2 size={40} className="mx-auto text-lime-600" />
             <p className="font-extrabold text-[#142216]">Payment received</p>
             <p className="text-xs text-[#526353]">
-              ₹{amountText} was received in Yanosh's bank account
+              ₹{amountText} was received in ActDrive's bank account
               {payment.payerRole === 'owner' ? '. Your booking is confirmed and drivers are being alerted.' : '. Thank you!'}
             </p>
             {payment.adminNote && <p className="text-xs text-amber-700">{payment.adminNote}</p>}
@@ -217,7 +214,7 @@ export default function CommissionPaymentPage() {
             <div>
               <p className="font-extrabold text-sm text-[#142216]">Checking your payment</p>
               <p className="text-xs text-[#526353] mt-0.5">
-                We confirm it as soon as it shows up in Yanosh's bank account, usually within a few minutes. You'll get a notification.
+                We confirm it as soon as it shows up in ActDrive's bank account, usually within a few minutes. You'll get a notification.
                 {payment.payerRole === 'owner' && ' Your booking goes to drivers once it is confirmed.'}
               </p>
               {payment.utr && <p className="text-[11px] text-[#526353] mt-1">UPI reference {payment.utr}</p>}
@@ -262,9 +259,6 @@ export default function CommissionPaymentPage() {
                 : `${payment.commissionPercent}% commission · ride #${payment.bookingId}`}
             </p>
             <p className="text-4xl font-black text-[#142216]">₹{amountText}</p>
-            <p className="text-[11px] text-[#526353]">
-              Pay ₹{amountText} ({payment.commissionPercent}% commission rounded up to the nearest rupee). No other fees.
-            </p>
             {payment.includesOwnerShare && (
               <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-1.5 mt-1">
                 Includes the owner's share: the owner chose to pay you their commission with the fare.
@@ -282,7 +276,7 @@ export default function CommissionPaymentPage() {
         {/* Pay */}
         {canPay && !upiReady && (
           <div className="glass !p-4 text-sm text-rose-700">
-            Online payment isn't set up yet. Please contact Yanosh support.
+            Online payment isn't set up yet. Please contact ActDrive support.
           </div>
         )}
 
@@ -302,7 +296,7 @@ export default function CommissionPaymentPage() {
             {hasOwnQr && (
               <div className="grid grid-cols-2 gap-1 p-1 bg-white/60 rounded-xl text-[11px] font-bold">
                 <button type="button" onClick={() => setQrMode('actdrive')} className={`py-1.5 rounded-lg ${qrMode === 'actdrive' ? 'bg-[#daf83c] text-[#2b3e02]' : 'text-[#526353]'}`}>
-                  Yanosh Google Pay QR
+                  ActDrive Google Pay QR
                 </button>
                 <button type="button" onClick={() => setQrMode('amount')} className={`py-1.5 rounded-lg ${qrMode === 'amount' ? 'bg-[#daf83c] text-[#2b3e02]' : 'text-[#526353]'}`}>
                   QR with amount filled in
@@ -312,7 +306,7 @@ export default function CommissionPaymentPage() {
 
             <div className="text-center">
               {showOwnQr ? (
-                <img src={settings.qrImageUrl} alt={`Yanosh Google Pay QR code, UPI ID ${settings.upiId}`} className="mx-auto w-56 rounded-xl border border-stone-200 bg-white" />
+                <img src={settings.qrImageUrl} alt={`ActDrive Google Pay QR code, UPI ID ${settings.upiId}`} className="mx-auto w-56 rounded-xl border border-stone-200 bg-white" />
               ) : qrDataUrl ? (
                 <img src={qrDataUrl} alt={`UPI QR code to pay ₹${amountText}`} className="mx-auto w-52 h-52 rounded-xl border border-stone-200 bg-white" />
               ) : (

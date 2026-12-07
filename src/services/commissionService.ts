@@ -8,7 +8,7 @@ import type { BankCreditAlert, CommissionPayment, PaymentSettings } from '@/type
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   upiId: '',
-  payeeName: 'Yanosh',
+  payeeName: 'ActDrive',
   qrImageUrl: '',
   ownerCommissionPercent: 3,
   driverCommissionPercent: 3,
