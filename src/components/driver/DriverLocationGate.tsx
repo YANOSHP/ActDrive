@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { CheckCircle2, MapPin, Navigation } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useDriverLocationAccess } from '@/hooks/useDriverLocationAccess'
+import { isNativeApp } from '@/lib/native'
 
 interface GateProps {
   /** Triggers the native location permission / GPS request when true. */
@@ -90,6 +91,11 @@ export function DriverLocationBanner({ onOpenHelp: _onOpenHelp }: { onOpenHelp?:
           type="button"
           onClick={() => {
             loc.retry()
+            if (!isNativeApp && loc.status === 'denied') {
+              toast.error('Location is blocked by your browser. Allow location in browser site settings, then tap again.')
+            } else if (loc.status === 'off') {
+              toast('Turn on device GPS/Location to continue.', { icon: '📍' })
+            }
           }}
           className="shrink-0 text-[11px] font-bold text-[#15220f] bg-[#daf83c] rounded-full px-3 py-1.5 cursor-pointer shadow-2xs"
         >

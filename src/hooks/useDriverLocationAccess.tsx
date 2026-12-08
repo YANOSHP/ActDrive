@@ -6,7 +6,8 @@ import {
   canAcceptRides,
   classifyPositionError,
 } from '@/lib/locationAccess'
-import { geo, requestForegroundLocationPermission, watchPermission } from '@/lib/geo'
+import { geo, openAppSettings, requestForegroundLocationPermission, watchPermission } from '@/lib/geo'
+import { isNativeApp } from '@/lib/native'
 
 interface Fix {
   lat: number
@@ -202,11 +203,9 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
     if (!geo.supported()) return
     setUserAsked(true)
     setVisibleSince(Date.now())
-    void requestForegroundLocationPermission().then((perm) => {
-      if (perm !== 'unknown') setPermission(perm)
+
+    const fetchCurrent = () => {
       try {
-        // Called from a tap: lets the browser / native OS show its foreground permission prompt
-        // ("Allow this time" / "Allow while using the app") and immediately detect position.
         geo.getCurrentPosition(onPosition, onPositionError, {
           enableHighAccuracy: true,
           maximumAge: 0,
@@ -220,6 +219,20 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
         if (initial !== 'unknown') setPermission(initial)
       })
       setRestartKey((k) => k + 1)
+    }
+
+    if (!isNativeApp) {
+      // Must run synchronously inside the tap handler so Chrome/Safari keeps the user gesture.
+      fetchCurrent()
+      return
+    }
+
+    void requestForegroundLocationPermission().then((perm) => {
+      if (perm !== 'unknown') setPermission(perm)
+      if (perm === 'denied') {
+        void openAppSettings()
+      }
+      fetchCurrent()
     })
   }, [onPosition, onPositionError])
 
