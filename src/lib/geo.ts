@@ -125,6 +125,17 @@ export async function watchPermission(
   }
 }
 
+/** Requests foreground-only location permission on native Android/iOS (never background). */
+export async function requestForegroundLocationPermission(): Promise<LocationPermission> {
+  if (!isNativeApp) return 'prompt'
+  try {
+    const { location } = await Geolocation.requestPermissions({ permissions: ['location'] })
+    return location === 'granted' ? 'granted' : location === 'denied' ? 'denied' : 'prompt'
+  } catch {
+    return 'unknown'
+  }
+}
+
 /** Opens this app's page in the phone's Settings (store app only). */
 export async function openAppSettings(): Promise<boolean> {
   if (!isNativeApp) return false

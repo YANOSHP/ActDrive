@@ -6,7 +6,7 @@ import {
   canAcceptRides,
   classifyPositionError,
 } from '@/lib/locationAccess'
-import { geo, watchPermission } from '@/lib/geo'
+import { geo, requestForegroundLocationPermission, watchPermission } from '@/lib/geo'
 
 interface Fix {
   lat: number
@@ -202,22 +202,25 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
     if (!geo.supported()) return
     setUserAsked(true)
     setVisibleSince(Date.now())
-    try {
-      // Called from a tap: lets the browser show its prompt, and Android Chrome its
-      // "Turn on device location" dialog when GPS is off.
-      geo.getCurrentPosition(onPosition, onPositionError, {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 20000,
+    void requestForegroundLocationPermission().then((perm) => {
+      if (perm !== 'unknown') setPermission(perm)
+      try {
+        // Called from a tap: lets the browser / native OS show its foreground permission prompt
+        // ("Allow this time" / "Allow while using the app") and immediately detect position.
+        geo.getCurrentPosition(onPosition, onPositionError, {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 20000,
+        })
+      } catch {
+        setPosError({ code: 2, at: Date.now() })
+      }
+      watchPermission(() => {}).then(({ initial, stop }) => {
+        stop()
+        if (initial !== 'unknown') setPermission(initial)
       })
-    } catch {
-      setPosError({ code: 2, at: Date.now() })
-    }
-    watchPermission(() => {}).then(({ initial, stop }) => {
-      stop()
-      if (initial !== 'unknown') setPermission(initial)
+      setRestartKey((k) => k + 1)
     })
-    setRestartKey((k) => k + 1)
   }, [onPosition, onPositionError])
 
   const fixRef = useRef(fix)
