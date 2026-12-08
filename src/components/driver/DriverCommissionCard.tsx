@@ -55,9 +55,7 @@ export function DriverCommissionCard({ driverId }: { driverId: string }) {
                 <p className="text-[10px] text-[#526353] truncate">
                   {p.status === 'rejected'
                     ? p.rejectionReason || 'Payment not verified, submit again'
-                    : p.includesOwnerShare
-                      ? 'Includes the owner’s share (paid to you with the fare)'
-                      : 'Your share of the commission'}
+                    : `${p.commissionPercent}% platform commission payable`}
                 </p>
               </div>
               <button type="button" onClick={() => navigate(`/pay/${p.id}`)} className="btn-brand !w-auto !py-2 !px-3 text-xs font-bold shrink-0">

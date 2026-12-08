@@ -259,11 +259,6 @@ export default function CommissionPaymentPage() {
                 : `${payment.commissionPercent}% commission · ride #${payment.bookingId}`}
             </p>
             <p className="text-4xl font-black text-[#142216]">₹{amountText}</p>
-            {payment.includesOwnerShare && (
-              <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-1.5 mt-1">
-                Includes the owner's share: the owner chose to pay you their commission with the fare.
-              </p>
-            )}
             {countdown && (
               <p className={`text-xs font-bold mt-1 ${countdown.left < 120000 ? 'text-rose-600' : 'text-[#2b3e02]'}`}>
                 <Clock size={12} className="inline -mt-0.5 mr-1" />

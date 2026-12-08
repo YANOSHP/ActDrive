@@ -1561,9 +1561,9 @@ export default function OpenBookingsPage() {
                       id={`commission-note-${booking.id}`}
                       className="w-full rounded-lg px-2.5 py-1.5 bg-white/85 border border-[#142216]/10 text-[10.5px] font-semibold text-[#142216]"
                     >
-                      {booking.commissionOption === 'owner_upfront'
-                        ? `✅ Owner paid their commission · you pay ${(booking.fareSummary as any)?.driverFeePercent ?? 3}% after the ride`
-                        : `💵 Owner pays you fare + their commission · you pay ActDrive ${(booking.fareSummary as any)?.driverFeePercent ?? 6}% after the ride`}
+                      {booking.commissionOption === 'driver_full'
+                        ? `💵 Collect ₹${Number((booking.fareSummary as any)?.modeBCashFare) || booking.price || booking.driverPay} directly · ${(booking.fareSummary as any)?.driverFeePercent ?? 6}% commission payable`
+                        : `✅ Collect ₹${Number((booking.fareSummary as any)?.modeBCashFare) || ((booking.fareSummary as any)?.driverBase || booking.driverPay)} after ride · ${(booking.fareSummary as any)?.driverFeePercent ?? 3}% commission payable`}
                     </p>
                   )}
 
@@ -1877,26 +1877,26 @@ export default function OpenBookingsPage() {
                         </p>
                       </div>
                       <span className="badge badge-completed text-xs font-bold">
-                        {previewBooking.commissionOption === 'owner_upfront' ? '✅ Owner paid commission' : '💵 Owner pays you'}
+                        {previewBooking.commissionOption === 'driver_full' ? '💵 Collect Full Amount' : '💵 Collect Fare'}
                       </span>
                     </div>
 
                     {/* Detailed Breakdown */}
                     <div className="pt-2 border-t border-white/60 text-xs space-y-1">
                       <div className="flex justify-between text-stone-600">
-                        <span>Base Driving Fare:</span>
+                        <span>
+                          {previewBooking.commissionOption === 'driver_full'
+                            ? 'Amount to Collect from Customer:'
+                            : 'Base Driving Fare:'}
+                        </span>
                         <span className="font-semibold text-stone-900">
-                          ₹{driverBase}
+                          ₹{previewBooking.commissionOption === 'driver_full'
+                            ? (Number(fs?.modeBCashFare) || previewBooking.price || driverBase + nightAllowance)
+                            : driverBase}
                         </span>
                       </div>
-                      {previewBooking.commissionOption === 'driver_full' && Number(fs?.ownerFee) > 0 && (
-                        <div className="flex justify-between text-stone-600">
-                          <span>Owner's commission (owner pays you):</span>
-                          <span className="font-semibold text-stone-900">+₹{fs.ownerFee}</span>
-                        </div>
-                      )}
                       <div className="flex justify-between text-rose-700">
-                        <span>ActDrive commission ({driverFeePercent}%, you pay after the ride):</span>
+                        <span>Platform Commission ({driverFeePercent}%, payable after ride):</span>
                         <span className="font-semibold">
                           -₹{driverFee}
                         </span>
@@ -1910,11 +1910,9 @@ export default function OpenBookingsPage() {
                     </div>
 
                     <div className="p-2 rounded-xl bg-white/70 text-[10px] text-stone-600">
-                      {previewBooking.commissionOption === 'owner_upfront'
-                        ? `💡 The owner already paid their commission. Collect ₹${Number(fs?.modeBCashFare) || driverBase + nightAllowance} from the owner after the ride, then pay your ${driverFeePercent}% commission to ActDrive by UPI.`
-                        : previewBooking.commissionOption === 'driver_full'
-                          ? `💡 The owner pays you ₹${Number(fs?.modeBCashFare) || driverBase + nightAllowance} (fare + their commission) after the ride. You then pay ActDrive ${driverFeePercent}% by UPI.`
-                          : '💡 Collect the fare from the car owner after the ride, then pay your commission to ActDrive by UPI.'}
+                      {previewBooking.commissionOption === 'driver_full'
+                        ? `💡 Collect ₹${Number(fs?.modeBCashFare) || previewBooking.price || driverBase + nightAllowance} directly from the customer after the ride, then pay the ${driverFeePercent}% platform commission (₹${driverFee}) to ActDrive by UPI.`
+                        : `💡 Collect ₹${Number(fs?.modeBCashFare) || driverBase + nightAllowance} from the customer after the ride, then pay your ${driverFeePercent}% platform commission (₹${driverFee}) to ActDrive by UPI.`}
                     </div>
                   </div>
                 )

@@ -1509,14 +1509,22 @@ export default function DriverBookingDetailPage() {
               {/* Detailed Itemized Payout */}
               <div className="pt-2 border-t border-white/60 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between text-stone-600">
-                  <span>Base Ride Fare:</span>
+                  <span>
+                    {breakdown.isDriverFullModel
+                      ? 'Amount to Collect from Customer:'
+                      : 'Base Ride Fare:'}
+                  </span>
                   <span className="font-semibold text-stone-900">
-                    ₹{breakdown.baseFare}
+                    ₹{breakdown.isDriverFullModel ? breakdown.driverCollectAmount : breakdown.baseFare}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between text-rose-700">
-                  <span>Commission Deduction ({breakdown.driverFeePercent}%):</span>
+                  <span>
+                    {breakdown.isDriverFullModel
+                      ? `Platform Commission Payable (${breakdown.driverFeePercent}%):`
+                      : `Commission Deduction (${breakdown.driverFeePercent}%):`}
+                  </span>
                   <span className="font-semibold">
                     -₹{breakdown.driverCommission}
                   </span>
@@ -1553,9 +1561,9 @@ export default function DriverBookingDetailPage() {
                   <p>
                     <strong>(Cash):</strong> Collect full fare of{' '}
                     <strong>
-                      ₹{breakdown.baseFare + breakdown.nightAllowance}
+                      ₹{breakdown.driverCollectAmount}
                     </strong>{' '}
-                    in cash from vehicle owner. Your ActDrive commission of ₹
+                    in cash from vehicle owner. Your {breakdown.driverFeePercent}% ActDrive commission of ₹
                     {breakdown.driverCommission}{' '}
                     is paid to ActDrive by UPI after the ride.
                   </p>

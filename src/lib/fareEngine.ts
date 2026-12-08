@@ -562,14 +562,16 @@ export interface StandardizedFareBreakdown {
   driverGst: number
   ownerTotalPayable: number
   driverFinalEarnings: number
+  driverCollectAmount: number
+  isDriverFullModel: boolean
   totalPlatformCommission: number
   formula?: string
 }
 
 /**
  * Extracts a consistent, dynamic fare & commission breakdown for Owner, Driver, and Admin views.
- * - Owner pays: Base Fare + Owner Commission (default 3%) (+ Night Allowance & GST if applicable)
- * - Driver receives: Base Fare - Driver Commission (default 3%) (+ Night Allowance if applicable)
+ * - Owner-Paid model (`owner_upfront`): Owner pays 3%, Driver pays 3%.
+ * - Driver-Paid 6% model (`driver_full`): Owner pays full amount directly to driver; Driver pays 6%.
  */
 export function extractFareBreakdown(booking: {
   tripType?: string
@@ -578,6 +580,7 @@ export function extractFareBreakdown(booking: {
   ratePerDay?: number
   price?: number
   driverPay?: number
+  commissionOption?: string
   fareSummary?: any
 }): StandardizedFareBreakdown {
   const fs = booking.fareSummary as any
@@ -606,8 +609,9 @@ export function extractFareBreakdown(booking: {
       )
     : 0
 
+  const isDriverFullModel = booking.commissionOption === 'driver_full'
   const ownerFeePercent = Number(fs?.ownerFeePercent ?? 3)
-  const driverFeePercent = Number(fs?.driverFeePercent ?? 3)
+  const driverFeePercent = Number(fs?.driverFeePercent ?? (isDriverFullModel ? 6 : 3))
 
   const ownerCommission =
     fs?.ownerFee != null
@@ -631,10 +635,21 @@ export function extractFareBreakdown(booking: {
       ? Number(fs.totalPayable)
       : baseFare + nightAllowance + ownerCommission + ownerGst
 
+  const driverCollectAmount = Number(
+    fs?.modeBCashFare ??
+      (isDriverFullModel ? ownerTotalPayable : baseFare + nightAllowance)
+  )
+
   const driverFinalEarnings =
     fs?.driverFee != null && fs?.driverPay != null
       ? Number(fs.driverPay)
-      : baseFare - driverCommission - driverGst + nightAllowance
+      : isDriverFullModel
+        ? driverCollectAmount - driverCommission - driverGst
+        : baseFare - driverCommission - driverGst + nightAllowance
+
+  const totalPlatformCommission = isDriverFullModel
+    ? driverCommission
+    : ownerCommission + driverCommission
 
   return {
     baseFare,
@@ -649,7 +664,9 @@ export function extractFareBreakdown(booking: {
     driverGst,
     ownerTotalPayable,
     driverFinalEarnings,
-    totalPlatformCommission: ownerCommission + driverCommission,
+    driverCollectAmount,
+    isDriverFullModel,
+    totalPlatformCommission,
     formula: fs?.formula,
   }
 }

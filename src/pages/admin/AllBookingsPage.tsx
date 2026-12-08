@@ -786,10 +786,25 @@ export default function AllBookingsPage() {
                 const breakdown = extractFareBreakdown(selectedBooking)
                 return (
                   <div className="p-3.5 rounded-2xl bg-white border border-stone-200/80 shadow-xs space-y-3 text-xs">
-                    <span className="font-bold text-[#142216] flex items-center gap-1.5">
-                      <CreditCard size={13} className="text-[#84cc16]" />
-                      <span>Fare Summary &amp; Commission Breakdown</span>
-                    </span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-[#142216] flex items-center gap-1.5">
+                        <CreditCard size={13} className="text-[#84cc16]" />
+                        <span>Fare Summary &amp; Commission Breakdown</span>
+                      </span>
+                      <span
+                        className={`badge text-[10px] font-bold ${
+                          breakdown.isDriverFullModel
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                            : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        }`}
+                      >
+                        {breakdown.isDriverFullModel
+                          ? `Driver-Paid Commission (${breakdown.driverFeePercent}%)`
+                          : selectedBooking.commissionOption === 'owner_upfront'
+                            ? 'Owner-Paid Commission'
+                            : 'Standard Commission'}
+                      </span>
+                    </div>
 
                     {/* Customer (Vehicle Owner) Breakdown */}
                     <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 space-y-1.5 text-[11px]">
@@ -830,9 +845,16 @@ export default function AllBookingsPage() {
                     <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 space-y-1.5 text-[11px]">
                       <p className="font-bold text-[#142216] text-xs">Driver</p>
                       <div className="flex items-center justify-between">
-                        <span className="text-[#526353]">Base Ride Fare:</span>
+                        <span className="text-[#526353]">
+                          {breakdown.isDriverFullModel
+                            ? 'Amount Collected from Customer:'
+                            : 'Base Ride Fare:'}
+                        </span>
                         <span className="font-semibold text-[#142216]">
-                          {PRICING.currency}{breakdown.baseFare}
+                          {PRICING.currency}
+                          {breakdown.isDriverFullModel
+                            ? breakdown.driverCollectAmount
+                            : breakdown.baseFare}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-rose-700">
@@ -864,7 +886,11 @@ export default function AllBookingsPage() {
                     {/* Platform Total & Formula */}
                     <div className="space-y-1 text-[11px] pt-0.5">
                       <div className="flex items-center justify-between font-bold text-[#142216]">
-                        <span>Total ActDrive Commission ({breakdown.ownerFeePercent}% + {breakdown.driverFeePercent}%):</span>
+                        <span>
+                          {breakdown.isDriverFullModel
+                            ? `Total ActDrive Commission (${breakdown.driverFeePercent}% Driver-Paid):`
+                            : `Total ActDrive Commission (${breakdown.ownerFeePercent}% + ${breakdown.driverFeePercent}%):`}
+                        </span>
                         <span>{PRICING.currency}{breakdown.totalPlatformCommission}</span>
                       </div>
                       {breakdown.formula && (
