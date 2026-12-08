@@ -114,6 +114,7 @@ export function useOwnerBookings(ownerId: string | undefined) {
     if (bookings.length === 0) return
 
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       const nowMs = Date.now()
       setBookings((prev) => {
         let hasChanges = false
@@ -194,6 +195,7 @@ export function useOpenBookings(city?: string | undefined, driverId?: string | u
     if (bookings.length === 0) return
 
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       const nowMs = Date.now()
       setBookings((prev) => {
         let hasChanges = false
@@ -368,7 +370,10 @@ export function useBooking(bookingId: string | undefined) {
     }
 
     checkStatus()
-    const timer = setInterval(checkStatus, 5000)
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      checkStatus()
+    }, 5000)
     return () => clearInterval(timer)
   }, [booking?.id, booking?.status, booking?.priority, booking?.date, booking?.time, booking?.startDatetime])
 

@@ -154,11 +154,13 @@ export function DriverLocationProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Clock for staleness.
+  // Clock for staleness (only runs while visible and a GPS fix exists).
+  const hasFix = fix !== null
   useEffect(() => {
+    if (!visible || !hasFix) return
     const t = setInterval(() => setNow(Date.now()), 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [visible, hasFix])
 
   // The position watch itself.
   const shouldWatch =
