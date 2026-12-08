@@ -290,6 +290,9 @@ export default function CommissionPaymentPage() {
                 <button type="button" onClick={() => openUpiApp('any')} className="btn-liquid-glass w-full !py-2.5 text-xs font-bold">
                   Pay with another UPI app (PhonePe, Paytm, BHIM…)
                 </button>
+                <p className="text-[11px] text-[#526353] bg-amber-50/80 border border-amber-200/70 rounded-xl p-2 leading-snug">
+                  If your UPI app shows a bank limit error, tap <strong>Copy UPI ID</strong> below, pay <strong>₹{amountText}</strong> directly in Google Pay/PhonePe, then enter the 12-digit UTR.
+                </p>
               </>
             )}
 

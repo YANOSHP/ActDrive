@@ -7,7 +7,14 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-actdrive-secret',
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
 }
 
 serve(async (req) => {
@@ -16,6 +23,31 @@ serve(async (req) => {
   }
 
   try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || ''
+    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+    const expectedSecret = Deno.env.get('DISPATCH_WEBHOOK_SECRET') || Deno.env.get('PUSH_WEBHOOK_SECRET') || ''
+    const providedSecret = req.headers.get('x-actdrive-secret') || ''
+    const authHeader = req.headers.get('authorization') || ''
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+
+    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+
+    let authorized =
+      (expectedSecret && constantTimeEqual(providedSecret, expectedSecret)) ||
+      (supabaseServiceKey && constantTimeEqual(bearer, supabaseServiceKey))
+
+    if (!authorized && bearer) {
+      const { data: userData } = await supabase.auth.getUser(bearer)
+      authorized = Boolean(userData?.user?.id)
+    }
+
+    if (!authorized) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
     const { to, channel, body, bookingId, driverId, round } = await req.json()
 
     if (!to || !channel || !body) {
@@ -30,10 +62,6 @@ serve(async (req) => {
     const whatsappFrom = Deno.env.get('TWILIO_WHATSAPP_FROM') || 'whatsapp:+14155238886'
     const smsFrom = Deno.env.get('TWILIO_SMS_FROM') || '+14155238886'
     const notifyMode = Deno.env.get('NOTIFY_MODE') || 'sandbox'
-
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') || ''
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
     // Format phone numbers
     let formattedTo = to.trim()

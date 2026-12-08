@@ -8,12 +8,18 @@ import {
   subscribeToSupabaseDriver,
 } from '@/services/supabaseService'
 
+const isDemoLoginEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
+
 export function useAuthInit() {
   const { setUser, setUserDoc, setDriverDoc, setLoading } = useAuthStore()
 
   useEffect(() => {
-    // 1. Check if running a test role session
-    const mockSession = localStorage.getItem('actdrive_mock_session')
+    // 1. Check if running a test role session (only permitted in DEV or explicit demo builds)
+    const mockSession = isDemoLoginEnabled ? localStorage.getItem('actdrive_mock_session') : null
+    if (!isDemoLoginEnabled && localStorage.getItem('actdrive_mock_session')) {
+      localStorage.removeItem('actdrive_mock_session')
+    }
     if (mockSession) {
       try {
         const parsed = JSON.parse(mockSession)
